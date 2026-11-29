@@ -573,6 +573,18 @@ export class MapRenderer {
                 : '#8fd6c0';
         d.beginPath(); d.arc((n.x - room.cx) * sc, (n.z - room.cz) * sc, 3.4, 0, 7); d.fill();
       }
+      // Live online players inside the same interior
+      if (g.onlineClient?.connected) {
+        for (const op of g.onlinePlayers) {
+          if (op.id === g.onlineClient.selfId) continue;
+          if (op.interiorKind !== room.kind) continue;
+          const ox = (op.x - room.cx) * sc, oz = (op.z - room.cz) * sc;
+          d.fillStyle = op.color;
+          d.strokeStyle = '#ffffff';
+          d.lineWidth = 2;
+          d.beginPath(); d.arc(ox, oz, 5, 0, Math.PI * 2); d.fill(); d.stroke();
+        }
+      }
       const px = (g.playerX - room.cx) * sc, pz = (g.playerZ - room.cz) * sc;
       d.fillStyle = '#ffffff';
       d.beginPath(); d.moveTo(px, pz - 7); d.lineTo(px + 5, pz + 6); d.lineTo(px, pz + 2.5); d.lineTo(px - 5, pz + 6); d.closePath(); d.fill();
@@ -612,6 +624,36 @@ export class MapRenderer {
       d.scale(1 / zoom, 1 / zoom);
       this.icon(d, b.kind, b.label, 1, t);
       d.restore();
+    }
+    // Live online players on outdoor circular minimap
+    if (g.onlineClient?.connected) {
+      for (const op of g.onlinePlayers) {
+        if (op.id === g.onlineClient.selfId) continue;
+        if (op.interiorKind) continue;
+        const bx = toX(op.x), bz = toZ(op.z);
+        const dx = bx - px, dz = bz - pz;
+        const dist = Math.hypot(dx, dz);
+        const lim = (W / 2 - 14) / zoom;
+        let x = bx, z = bz;
+        if (dist > lim) { x = px + (dx / dist) * lim; z = pz + (dz / dist) * lim; }
+        d.save();
+        d.translate(x, z);
+        d.rotate(-rot);
+        d.scale(1 / zoom, 1 / zoom);
+        d.fillStyle = op.color;
+        d.strokeStyle = '#ffffff';
+        d.lineWidth = 2.2;
+        d.beginPath(); d.arc(0, 0, 5.8, 0, Math.PI * 2); d.fill(); d.stroke();
+        d.font = 'bold 8.5px system-ui, sans-serif';
+        d.textAlign = 'center';
+        d.textBaseline = 'top';
+        d.strokeStyle = '#000000';
+        d.lineWidth = 2.5;
+        d.strokeText(op.name.slice(0, 10), 0, 7.5);
+        d.fillStyle = '#ffffff';
+        d.fillText(op.name.slice(0, 10), 0, 7.5);
+        d.restore();
+      }
     }
     d.restore();
 
@@ -870,6 +912,37 @@ export class MapRenderer {
       // Inner dark-red dot
       d.fillStyle = '#7f1d1d';
       d.beginPath(); d.arc(0, -18, 4.2, 0, Math.PI * 2); d.fill();
+      d.restore();
+    }
+
+    // Live SAN NOVA ONLINE Remote Players on Google Maps Explorer
+    if (g.onlineClient?.connected && g.onlinePlayers.length > 0) {
+      d.save();
+      for (const op of g.onlinePlayers) {
+        if (op.id === g.onlineClient.selfId) continue;
+        const [ox, oy] = worldToScreen(vp, W, H, op.x, op.z);
+        if (ox < -40 || ox > W + 40 || oy < -40 || oy > H + 40) continue;
+        // Soft colored pulse ring
+        d.fillStyle = `${op.color}38`;
+        d.beginPath(); d.arc(ox, oy, 15, 0, Math.PI * 2); d.fill();
+        // Crisp white outer border + player color core
+        d.fillStyle = '#ffffff';
+        d.beginPath(); d.arc(ox, oy, 8.5, 0, Math.PI * 2); d.fill();
+        d.fillStyle = op.color;
+        d.beginPath(); d.arc(ox, oy, 6.2, 0, Math.PI * 2); d.fill();
+        // Callsign pill right above marker
+        const label = op.inVehicle ? `${op.name} 🚗` : op.name;
+        d.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        const tw = d.measureText(label).width + 12;
+        d.fillStyle = 'rgba(9, 13, 22, 0.9)';
+        d.strokeStyle = op.color;
+        d.lineWidth = 1.6;
+        d.beginPath(); d.roundRect(ox - tw / 2, oy - 28, tw, 18, 6); d.fill(); d.stroke();
+        d.fillStyle = '#ffffff';
+        d.textAlign = 'center';
+        d.textBaseline = 'middle';
+        d.fillText(label, ox, oy - 19);
+      }
       d.restore();
     }
 

@@ -34,6 +34,14 @@ import {
 } from './terrain';
 import { DEFAULT_GLB_BUDGET, runBudgetedBatch, selectNearestBatch } from './glbBudget';
 import {
+  MAX_PLAYERS_PER_ROOM,
+  OnlineRoomManager,
+  generatePrivateRoomCode,
+  sanitizeChatText,
+  sanitizePlayerName,
+  sanitizeRoomCode,
+} from './onlineProtocol';
+import {
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
   computeScaleBar,
@@ -1876,3 +1884,108 @@ test('World colliders respect vertical minY so Level 2 railings never block grou
   w.resolve(hosp.cx - 5.0, hosp.cz - 4.46, 0.4, 3.32, po);
   assert.equal(po.hit, true, 'Level 2 glass overlook railing must still keep players safe when standing on Level 2');
 });
+
+test('SAN NOVA ONLINE OnlineRoomManager handles public auto-scaling, private invite codes, input sanitization, chat buffer, and authoritative PvP validation', () => {
+  // Input sanitizers strip control chars, brackets, and cap lengths safely
+  assert.equal(sanitizePlayerName('  <Viper>\n\t  '), 'Viper');
+  assert.equal(sanitizePlayerName('x', 'Fallback'), 'Fallback');
+  assert.equal(sanitizeRoomCode('sn-9k!@#'), 'SN-9K');
+  assert.equal(sanitizeChatText('  hello\nworld  '), 'hello world');
+  const gen = generatePrivateRoomCode(() => 0.25);
+  assert.match(gen, /^SN[A-Z0-9]{4}$/);
+
+  const mgr = new OnlineRoomManager();
+  assert.equal(mgr.listPublicRooms().length, 1);
+  assert.equal(mgr.listPublicRooms()[0].code, 'PUBLIC-1');
+
+  // Join two players into PUBLIC-1 and test idempotency
+  const j1 = mgr.joinPlayer(null, 'public', 'p1', 'Viper', '#38bdf8', false, true, 1000);
+  assert.equal(j1.ok, true);
+  if (!j1.ok) return;
+  assert.equal(j1.room.code, 'PUBLIC-1');
+
+  const j2 = mgr.joinPlayer('PUBLIC-1', 'public', 'p2', 'Nova', '#f43f5e', false, true, 1010);
+  assert.equal(j2.ok, true);
+  if (!j2.ok) return;
+  assert.equal(j2.room.players.size, 2);
+
+  // Idempotent re-join updates name without duplicating player count
+  const j1Again = mgr.joinPlayer('PUBLIC-1', 'public', 'p1', 'ViperPrime', '#22c55e', false, true, 1020);
+  assert.equal(j1Again.ok, true);
+  assert.equal(j1.room.players.size, 2);
+  assert.equal(j1.room.players.get('p1')?.name, 'ViperPrime');
+
+  // Coordinates, weapon allowlist & vehicle allowlist are clamped/validated on update
+  const upd = mgr.updatePlayer('PUBLIC-1', 'p1', {
+    x: 999999,
+    y: -999,
+    z: NaN,
+    weapon: 'hacked_laser',
+    vehicleType: 'ufo',
+    inVehicle: true,
+    district: 'OCEAN BEACH',
+  });
+  assert.ok(upd);
+  assert.equal(upd.x, 7400);
+  assert.equal(upd.y, -20);
+  assert.equal(upd.weapon, 'pistol', 'Unknown weapon must fall back to prior valid weapon');
+  assert.equal(upd.vehicleType, 'sedan', 'Unknown vehicle must fall back to prior valid vehicle');
+
+  // Position p1 & p2 near each other for PvP validation
+  mgr.updatePlayer('PUBLIC-1', 'p1', { x: 10, y: 0.2, z: 10, weapon: 'pistol', inVehicle: false });
+  mgr.updatePlayer('PUBLIC-1', 'p2', { x: 25, y: 0.2, z: 10, weapon: 'pistol', inVehicle: false });
+
+  // Server-authoritative PvP hit clamps excessive damage & applies headshot multiplier
+  const hit1 = mgr.processHit('PUBLIC-1', 'p1', 'p2', 9999, 'pistol', true, 2000);
+  assert.equal(hit1.accepted, true);
+  assert.ok(hit1.damage <= 100 && hit1.damage > 40, `Clamped pistol headshot should be realistic, got ${hit1.damage}`);
+
+  // Rapid-fire spam within <70ms is rejected
+  const spamHit = mgr.processHit('PUBLIC-1', 'p1', 'p2', 30, 'pistol', false, 2020);
+  assert.equal(spamHit.accepted, false);
+
+  // Passive mode blocks PvP hits completely
+  j2.player.passive = true;
+  const passiveHit = mgr.processHit('PUBLIC-1', 'p1', 'p2', 30, 'pistol', false, 2200);
+  assert.equal(passiveHit.accepted, false);
+  j2.player.passive = false;
+
+  // Out-of-range (>260m) hit is rejected
+  mgr.updatePlayer('PUBLIC-1', 'p2', { x: 400, y: 0.2, z: 10 });
+  const farHit = mgr.processHit('PUBLIC-1', 'p1', 'p2', 30, 'pistol', false, 2400);
+  assert.equal(farHit.accepted, false);
+
+  // Finishing hit records kill & death accurately
+  mgr.updatePlayer('PUBLIC-1', 'p2', { x: 20, y: 0.2, z: 10 });
+  const finishHit = mgr.processHit('PUBLIC-1', 'p1', 'p2', 42, 'pistol', true, 2600);
+  assert.equal(finishHit.accepted, true);
+  assert.equal(finishHit.killed, true);
+  assert.equal(j1.room.players.get('p1')?.kills, 1);
+  assert.equal(j1.room.players.get('p2')?.deaths, 1);
+
+  // Chat history ring buffer caps cleanly at 40 messages
+  for (let i = 0; i < 48; i++) {
+    mgr.addChatMessage('PUBLIC-1', 'p1', 'ViperPrime', '#22c55e', `msg ${i}`, false, 3000 + i);
+  }
+  assert.equal(j1.room.chat.length, 40);
+  assert.equal(j1.room.chat[39].text, 'msg 47');
+
+  // Private rooms are hidden from listPublicRooms and pruned when last player leaves
+  const priv = mgr.joinPlayer('SN77AA', 'private', 'p99', 'Host', '#f59e0b', false, true, 4000);
+  assert.equal(priv.ok, true);
+  assert.equal(mgr.listPublicRooms().some((r) => r.code === 'SN77AA'), false);
+  mgr.leavePlayer('SN77AA', 'p99');
+  assert.equal(mgr.rooms.has('SN77AA'), false, 'Empty private room should be pruned');
+
+  // Public auto-scaling creates PUBLIC-2 once PUBLIC-1 reaches MAX_PLAYERS_PER_ROOM
+  for (let i = 3; i <= MAX_PLAYERS_PER_ROOM; i++) {
+    const r = mgr.joinPlayer('PUBLIC-1', 'public', `p${i}`, `User${i}`, '#38bdf8', false, true, 5000 + i);
+    assert.equal(r.ok, true);
+  }
+  const overflow = mgr.joinPlayer(null, 'public', 'p_overflow', 'Extra', '#38bdf8', false, true, 6000);
+  assert.equal(overflow.ok, true);
+  if (overflow.ok) {
+    assert.equal(overflow.room.code, 'PUBLIC-2', 'Full PUBLIC-1 should auto-scale into PUBLIC-2');
+  }
+});
+

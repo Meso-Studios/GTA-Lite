@@ -218,8 +218,13 @@ export function playerFire(g: Game) {
     const l = Math.hypot(dx, dy, dz);
     dx /= l; dy /= l; dz /= l;
     const h = castRay(g, ox, oy, oz, dx, dy, dz, w.range, p.vehicle, null);
-    applyHit(g, h, ox, oy, oz, dx, dy, dz, w.dmg, true, w.pellets > 1);
-    if (i < 3 || w.pellets === 1) g.fx.tracer(mx, my, mzz, ox + dx * h.t, oy + dy * h.t, oz + dz * h.t);
+    const hitOnline = g.hitOnlinePlayerAtRay(ox, oy, oz, dx, dy, dz, h.t, w.dmg, p.weapon);
+    if (!hitOnline) {
+      applyHit(g, h, ox, oy, oz, dx, dy, dz, w.dmg, true, w.pellets > 1);
+    }
+    const tx = ox + dx * h.t, ty = oy + dy * h.t, tz = oz + dz * h.t;
+    if (i < 3 || w.pellets === 1) g.fx.tracer(mx, my, mzz, tx, ty, tz);
+    if (i === 0) g.broadcastOnlineShot(mx, my, mzz, tx, ty, tz, p.weapon);
   }
   const silenced = 'silenced' in w && w.silenced;
   if (!silenced) g.fx.muzzle(mx, my, mzz);

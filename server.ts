@@ -11,6 +11,13 @@ import {
   type FunctionDeclaration,
   type LiveServerMessage,
 } from '@google/genai';
+import crypto from 'crypto';
+import {
+  OnlineRoomManager,
+  ONLINE_EMOTES,
+  sanitizeChatText,
+  type OnlineEmoteId,
+} from './src/game/onlineProtocol';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -352,6 +359,13 @@ async function startServer() {
     }
   });
 
+  // ── SAN NOVA ONLINE: Real-Time Server-Authoritative Multiplayer ──
+  const onlineManager = new OnlineRoomManager();
+
+  app.get('/api/online/rooms', (_req, res) => {
+    res.json({ rooms: onlineManager.listPublicRooms() });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -368,7 +382,29 @@ async function startServer() {
   }
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/api/gemini-live' });
+  const wss = new WebSocketServer({ noServer: true });
+  const onlineWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+  server.on('upgrade', (req, socket, head) => {
+    let pathname = '/';
+    try {
+      pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+    } catch {
+      socket.destroy();
+      return;
+    }
+    if (pathname === '/api/gemini-live') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    } else if (pathname === '/api/online') {
+      onlineWss.handleUpgrade(req, socket, head, (ws) => {
+        onlineWss.emit('connection', ws, req);
+      });
+    } else {
+      socket.destroy();
+    }
+  });
 
   const npcWorldReactionTool: FunctionDeclaration = {
     name: 'setNpcReaction',
@@ -583,6 +619,319 @@ async function startServer() {
       }
     });
   });
+
+  // ── SAN NOVA ONLINE: WebSocket connection & authoritative room tick ──
+  interface OnlineSocketMeta {
+    ws: WebSocket;
+    playerId: string;
+    roomCode: string | null;
+    lastChatAt: number;
+    lastShootAt: number;
+    lastEmoteAt: number;
+    stateCountWindowStart: number;
+    stateCountInWindow: number;
+  }
+
+  const roomSockets = new Map<string, Set<OnlineSocketMeta>>();
+
+  const sendToSocket = (ws: WebSocket, payload: Record<string, unknown>) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // Ignore send errors on closing sockets
+    }
+  };
+
+  const broadcastRoom = (roomCode: string, payload: Record<string, unknown>, excludePlayerId?: string) => {
+    const set = roomSockets.get(roomCode);
+    if (!set || set.size === 0) return;
+    const raw = JSON.stringify(payload);
+    for (const meta of set) {
+      if (excludePlayerId && meta.playerId === excludePlayerId) continue;
+      if (meta.ws.readyState === WebSocket.OPEN) {
+        try {
+          meta.ws.send(raw);
+        } catch {
+          // Ignore send errors
+        }
+      }
+    }
+  };
+
+  const detachSocket = (meta: OnlineSocketMeta) => {
+    if (!meta.roomCode) return;
+    const prevRoom = meta.roomCode;
+    meta.roomCode = null;
+    const set = roomSockets.get(prevRoom);
+    if (set) {
+      set.delete(meta);
+      if (set.size === 0) roomSockets.delete(prevRoom);
+    }
+    const { room, removed } = onlineManager.leavePlayer(prevRoom, meta.playerId);
+    if (removed) {
+      broadcastRoom(prevRoom, { type: 'player:leave', id: removed.id, name: removed.name });
+      if (room && room.players.size > 0) {
+        const sysMsg = onlineManager.addChatMessage(
+          prevRoom,
+          'system',
+          'SAN NOVA',
+          '#94a3b8',
+          `${removed.name} left the session.`,
+          true,
+        );
+        if (sysMsg) broadcastRoom(prevRoom, { type: 'chat', message: sysMsg });
+      }
+    }
+  };
+
+  onlineWss.on('connection', (ws: WebSocket) => {
+    const meta: OnlineSocketMeta = {
+      ws,
+      playerId: `p_${crypto.randomBytes(6).toString('hex')}`,
+      roomCode: null,
+      lastChatAt: 0,
+      lastShootAt: 0,
+      lastEmoteAt: 0,
+      stateCountWindowStart: Date.now(),
+      stateCountInWindow: 0,
+    };
+
+    ws.on('close', () => detachSocket(meta));
+    ws.on('error', () => detachSocket(meta));
+
+    ws.on('message', (raw) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      const now = Date.now();
+      const type = typeof msg.type === 'string' ? msg.type : '';
+
+      if (type === 'ping') {
+        const sentAt = Number(msg.t ?? 0);
+        if (meta.roomCode) {
+          const r = onlineManager.rooms.get(meta.roomCode);
+          const p = r?.players.get(meta.playerId);
+          if (p && Number.isFinite(sentAt) && sentAt > 0) {
+            p.pingMs = Math.max(1, Math.min(999, Math.abs(now - sentAt)));
+          }
+        }
+        sendToSocket(ws, { type: 'pong', t: sentAt });
+        return;
+      }
+
+      if (type === 'hello') {
+        detachSocket(meta);
+        const mode = msg.mode === 'private' ? 'private' : 'public';
+        const requestedCode = typeof msg.roomCode === 'string' ? msg.roomCode : null;
+        const passive = Boolean(msg.passive);
+        const pvpEnabled = msg.pvpEnabled !== false;
+        const res = onlineManager.joinPlayer(
+          requestedCode,
+          mode,
+          meta.playerId,
+          msg.name,
+          msg.color,
+          passive,
+          pvpEnabled,
+          now,
+        );
+        if (!res.ok) {
+          sendToSocket(ws, { type: 'error', error: res.error });
+          return;
+        }
+        const { room, player } = res;
+        meta.roomCode = room.code;
+        let set = roomSockets.get(room.code);
+        if (!set) {
+          set = new Set();
+          roomSockets.set(room.code, set);
+        }
+        set.add(meta);
+
+        const worldHour = onlineManager.advanceClock(room, now);
+        sendToSocket(ws, {
+          type: 'welcome',
+          selfId: player.id,
+          roomCode: room.code,
+          isPrivate: room.isPrivate,
+          pvpEnabled: room.pvpEnabled,
+          worldHour,
+          players: Array.from(room.players.values()),
+          chat: room.chat,
+        });
+
+        broadcastRoom(room.code, { type: 'player:join', player }, player.id);
+        const joinMsg = onlineManager.addChatMessage(
+          room.code,
+          'system',
+          'SAN NOVA',
+          '#38bdf8',
+          `${player.name} joined ${room.code}.`,
+          true,
+          now,
+        );
+        if (joinMsg) broadcastRoom(room.code, { type: 'chat', message: joinMsg });
+        return;
+      }
+
+      if (!meta.roomCode) return;
+
+      if (type === 'state') {
+        if (now - meta.stateCountWindowStart >= 1000) {
+          meta.stateCountWindowStart = now;
+          meta.stateCountInWindow = 0;
+        }
+        meta.stateCountInWindow += 1;
+        if (meta.stateCountInWindow > 28) return; // per-socket state flood cap
+        onlineManager.updatePlayer(meta.roomCode, meta.playerId, msg);
+        return;
+      }
+
+      if (type === 'chat') {
+        if (now - meta.lastChatAt < 650) return;
+        meta.lastChatAt = now;
+        const room = onlineManager.rooms.get(meta.roomCode);
+        const sender = room?.players.get(meta.playerId);
+        if (!sender) return;
+        const cleanText = sanitizeChatText(msg.text);
+        if (!cleanText) return;
+        const chatMsg = onlineManager.addChatMessage(
+          meta.roomCode,
+          sender.id,
+          sender.name,
+          sender.color,
+          cleanText,
+          false,
+          now,
+        );
+        if (chatMsg) broadcastRoom(meta.roomCode, { type: 'chat', message: chatMsg });
+        return;
+      }
+
+      if (type === 'emote') {
+        if (now - meta.lastEmoteAt < 1200) return;
+        meta.lastEmoteAt = now;
+        const room = onlineManager.rooms.get(meta.roomCode);
+        const sender = room?.players.get(meta.playerId);
+        if (!sender) return;
+        const emoteId = typeof msg.emoteId === 'string' && msg.emoteId in ONLINE_EMOTES
+          ? (msg.emoteId as OnlineEmoteId)
+          : 'wave';
+        const text = ONLINE_EMOTES[emoteId];
+        sender.lastEmote = { id: emoteId, text, at: now };
+        broadcastRoom(meta.roomCode, {
+          type: 'emote',
+          playerId: sender.id,
+          playerName: sender.name,
+          emoteId,
+          text,
+        });
+        return;
+      }
+
+      if (type === 'passive') {
+        const room = onlineManager.rooms.get(meta.roomCode);
+        const sender = room?.players.get(meta.playerId);
+        if (!sender) return;
+        sender.passive = Boolean(msg.passive);
+        return;
+      }
+
+      if (type === 'shoot') {
+        if (now - meta.lastShootAt < 70) return;
+        meta.lastShootAt = now;
+        const room = onlineManager.rooms.get(meta.roomCode);
+        const sender = room?.players.get(meta.playerId);
+        if (!sender || sender.dead) return;
+        const ox = Number(msg.ox);
+        const oy = Number(msg.oy);
+        const oz = Number(msg.oz);
+        const tx = Number(msg.tx);
+        const ty = Number(msg.ty);
+        const tz = Number(msg.tz);
+        if (![ox, oy, oz, tx, ty, tz].every(Number.isFinite)) return;
+        broadcastRoom(
+          meta.roomCode,
+          {
+            type: 'shoot',
+            shooterId: sender.id,
+            weapon: sender.weapon,
+            ox: Math.max(-5200, Math.min(7500, ox)),
+            oy: Math.max(-20, Math.min(600, oy)),
+            oz: Math.max(-5200, Math.min(7500, oz)),
+            tx: Math.max(-5200, Math.min(7500, tx)),
+            ty: Math.max(-20, Math.min(600, ty)),
+            tz: Math.max(-5200, Math.min(7500, tz)),
+          },
+          sender.id,
+        );
+        return;
+      }
+
+      if (type === 'hit') {
+        const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
+        const res = onlineManager.processHit(
+          meta.roomCode,
+          meta.playerId,
+          targetId,
+          msg.damage,
+          msg.weapon,
+          Boolean(msg.headshot),
+          now,
+        );
+        if (!res.accepted) return;
+        broadcastRoom(meta.roomCode, {
+          type: 'player:damaged',
+          attackerId: meta.playerId,
+          attackerName: res.attackerName,
+          targetId,
+          damage: res.damage,
+          targetHp: res.targetHp,
+          weapon: res.weapon,
+          headshot: res.headshot,
+        });
+        if (res.killed) {
+          broadcastRoom(meta.roomCode, {
+            type: 'player:killed',
+            attackerId: meta.playerId,
+            attackerName: res.attackerName,
+            victimId: targetId,
+            victimName: res.targetName,
+            weapon: res.weapon,
+            headshot: res.headshot,
+          });
+        }
+      }
+    });
+  });
+
+  // Authoritative 15 Hz state broadcast for every active online room
+  const onlineTickInterval = setInterval(() => {
+    const now = Date.now();
+    for (const [code, set] of roomSockets.entries()) {
+      if (set.size === 0) continue;
+      const room = onlineManager.rooms.get(code);
+      if (!room || room.players.size === 0) continue;
+      const worldHour = onlineManager.advanceClock(room, now);
+      // Expire stale emote bubbles after 5s
+      for (const p of room.players.values()) {
+        if (p.lastEmote && now - p.lastEmote.at > 5000) {
+          p.lastEmote = null;
+        }
+      }
+      broadcastRoom(code, {
+        type: 'world:tick',
+        worldHour,
+        players: Array.from(room.players.values()),
+      });
+    }
+  }, 66);
+
+  server.on('close', () => clearInterval(onlineTickInterval));
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`SAN NOVA server running on http://0.0.0.0:${PORT}`);

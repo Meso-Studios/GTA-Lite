@@ -5,6 +5,7 @@ import { PhoneOverlay } from './components/PhoneOverlay';
 import { BankModal } from './components/BankModal';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
+import { OnlineOverlay } from './components/OnlineOverlay';
 
 type Toast = { id: number; text: string; kind: string };
 type Banner = { kind: 'wasted' | 'passed' | 'failed'; title: string; sub?: string } | null;
@@ -26,6 +27,7 @@ const CONTROLS: [string, string][] = [
   ['R / H', 'Radio station · Horn'],
   ['G / T', 'Scope · Package finder'],
   ['M', '10km Map, Banks & GPS'],
+  ['O / T', 'Online Mode Lobby · Live Chat'],
   ['V', 'Talk to nearby Gemini AI NPC'],
   ['Esc / P', 'Pause · RTX / GLB / Gemini AI'],
 ];
@@ -123,9 +125,16 @@ export default function App() {
 
   const startingRef = useRef(false);
   const startTimerRef = useRef<number | null>(null);
+  const openOnlineAfterStartRef = useRef<{ openLobby: boolean; roomCode: string | null }>({ openLobby: false, roomCode: null });
 
-  const start = useCallback(() => {
+  const start = useCallback((onlineLaunch?: { openLobby?: boolean; roomCode?: string | null }) => {
     if (gameRef.current || startingRef.current) return;
+    if (onlineLaunch) {
+      openOnlineAfterStartRef.current = {
+        openLobby: Boolean(onlineLaunch.openLobby),
+        roomCode: onlineLaunch.roomCode ?? null,
+      };
+    }
     startingRef.current = true;
     setPhase('loading');
     setError(null);
@@ -160,6 +169,19 @@ export default function App() {
         (window as any).__game = g;
         g.attachMinimap(miniRef.current);
         g.start();
+        const launch = openOnlineAfterStartRef.current;
+        if (launch.roomCode) {
+          g.joinOnline({
+            name: g.onlineSelfName,
+            color: g.onlineSelfColor,
+            roomCode: launch.roomCode,
+            mode: launch.roomCode.startsWith('PUBLIC-') ? 'public' : 'private',
+            passive: false,
+          });
+          g.setOnlineLobbyOpen(true);
+        } else if (launch.openLobby) {
+          g.setOnlineLobbyOpen(true);
+        }
         setPhase('playing');
       } catch (e: any) {
         console.error(e);
@@ -170,11 +192,16 @@ export default function App() {
     }, 60);
   }, [quality, mobileMode, rtxEnabled, goreEnabled, voicesEnabled, hdGlbMode, microtexturesEnabled, microFidelity, carSensitivity, motionBlurEnabled, motionBlurIntensity, experimentalBodyLogic, geminiNpcsEnabled, volume]);
 
-  // Support ?autostart=1 and Enter/Space to start on title screen
+  // Support ?autostart=1, ?room=CODE invite links, and Enter/Space to start on title screen
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1' && phase === 'title') {
-      start();
+    const roomParam = params.get('room');
+    if (phase === 'title') {
+      if (roomParam && roomParam.trim().length >= 3) {
+        start({ openLobby: true, roomCode: roomParam.trim().toUpperCase() });
+      } else if (params.get('autostart') === '1') {
+        start();
+      }
     }
   }, [phase, start]);
 
@@ -751,17 +778,17 @@ export default function App() {
         )}
 
         {/* click to capture (desktop only) */}
-        {phase === 'playing' && hud && !hud.mobileMode && !hud.locked && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.geminiTalk && !banner && !hud.scope && (
+        {phase === 'playing' && hud && !hud.mobileMode && !hud.locked && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.online.chatOpen && !banner && !hud.scope && (
           <div className="pointer-events-auto absolute inset-x-0 bottom-4 flex justify-center">
             <div className="rounded-full bg-black/80 px-5 py-1.5 text-center text-[11px] tracking-wide border border-white/15">
               <span className="font-bold text-amber-300">CLICK TO CAPTURE MOUSE</span>
-              <span className="ml-2 text-white/70">Tab for Phone · E for Banks/Events{hud.geminiNpcsEnabled ? ' · V to Talk to NPCs' : ''} · Esc for Settings</span>
+              <span className="ml-2 text-white/70">O for Online · Tab for Phone · E for Banks/Events{hud.geminiNpcsEnabled ? ' · V to Talk to NPCs' : ''} · Esc for Settings</span>
             </div>
           </div>
         )}
 
         {/* Quick Phone Button */}
-        {playing && !hud.phoneOpen && !hud.paused && !hud.mapOpen && !hud.bankOpen && !hud.geminiTalk && !hud.scope && !isMobileHud && (
+        {playing && !hud.phoneOpen && !hud.paused && !hud.mapOpen && !hud.bankOpen && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.scope && !isMobileHud && (
           <button
             type="button"
             aria-label="Open Smartphone"
@@ -817,6 +844,23 @@ export default function App() {
         <GoogleMapsModal game={g} onClose={() => g.setMapOpen(false)} />
       )}
 
+      {/* ------------------------------------------------------------ SAN NOVA ONLINE Multiplayer Overlay */}
+      {playing && g && (
+        <OnlineOverlay
+          online={hud.online}
+          isPlaying={!hud.paused && !hud.mapOpen}
+          onJoin={(opts) => g.joinOnline(opts)}
+          onLeave={() => g.leaveOnline()}
+          onSendChat={(text) => g.sendOnlineChat(text)}
+          onSendEmote={(id) => g.sendOnlineEmote(id)}
+          onTogglePassive={(passive) => g.setOnlinePassive(passive)}
+          onSetLobbyOpen={(open) => g.setOnlineLobbyOpen(open)}
+          onSetChatOpen={(open) => g.setOnlineChatOpen(open)}
+          onRouteToPlayer={(id) => g.routeToOnlinePlayer(id)}
+          onMeetUpPlayer={(id) => g.teleportToOnlinePlayer(id)}
+        />
+      )}
+
       {/* ------------------------------------------------------------ pause */}
       {playing && hud.paused && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/85 p-4 overflow-y-auto">
@@ -826,7 +870,16 @@ export default function App() {
                 <div className="gta-font text-4xl sm:text-5xl text-amber-300">PAUSED</div>
                 <div className="text-sm text-white/65">San Nova · {hud.district} · {hud.time} · {hud.trafficSummary} · {hud.storeCount} Stores</div>
               </div>
-              <button onClick={resume} className="rounded-lg bg-amber-400 px-7 py-2.5 text-base sm:text-lg font-extrabold tracking-wider text-black transition hover:bg-amber-300">RESUME</button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => g?.setOnlineLobbyOpen(true)}
+                  className="rounded-lg border border-sky-400/70 bg-sky-500/20 px-4 py-2.5 text-sm font-extrabold tracking-wider text-sky-200 transition hover:bg-sky-500/30"
+                >
+                  {hud.online.connected ? `ONLINE (${hud.online.roomCode})` : 'PLAY ONLINE'}
+                </button>
+                <button onClick={resume} className="rounded-lg bg-amber-400 px-7 py-2.5 text-base sm:text-lg font-extrabold tracking-wider text-black transition hover:bg-amber-300">RESUME</button>
+              </div>
             </div>
 
             {/* Quick Mode & Graphics Toggles */}
@@ -1246,13 +1299,24 @@ export default function App() {
                 </div>
 
                 <div className="mt-1.5 text-[11px] text-white/75">Graphics quality · toggle Mobile Mode, Ray-Traced RTX, Handcrafted .GLB Pack, PBR Microtextures, Beta Body-Logic & Optional Gemini AI NPCs</div>
-                <button
-                  data-start="true"
-                  onClick={start}
-                  className="gta-font mt-5 rounded-md bg-gradient-to-b from-amber-300 to-orange-500 px-14 py-3.5 text-3xl tracking-[0.2em] text-black shadow-[0_8px_40px_rgba(255,140,0,0.55)] transition hover:scale-105 active:scale-95"
-                >
-                  START GAME
-                </button>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    data-start="true"
+                    onClick={() => start()}
+                    className="gta-font rounded-md bg-gradient-to-b from-amber-300 to-orange-500 px-12 py-3.5 text-3xl tracking-[0.2em] text-black shadow-[0_8px_40px_rgba(255,140,0,0.55)] transition hover:scale-105 active:scale-95 cursor-pointer"
+                  >
+                    PLAY SOLO
+                  </button>
+                  <button
+                    type="button"
+                    data-start-online="true"
+                    onClick={() => start({ openLobby: true })}
+                    className="gta-font rounded-md border-2 border-sky-300 bg-gradient-to-b from-sky-400 to-blue-600 px-10 py-3.5 text-3xl tracking-[0.18em] text-white shadow-[0_8px_40px_rgba(56,189,248,0.45)] transition hover:scale-105 active:scale-95 cursor-pointer"
+                  >
+                    PLAY ONLINE
+                  </button>
+                </div>
                 {error && <div className="mt-4 max-w-xl rounded bg-red-900/90 px-4 py-2 text-sm">Could not start: {error}</div>}
                 <div className="mt-6 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-black/65 px-5 py-3.5 text-left text-xs text-white/85 sm:grid-cols-3">
                   {CONTROLS.slice(0, 12).map(([k, v]) => (

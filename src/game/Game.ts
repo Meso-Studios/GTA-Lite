@@ -108,6 +108,19 @@ import {
   startPhoneCall,
   togglePostLike,
 } from './phoneSystem';
+import { OnlineClient } from './onlineClient';
+import { OnlineWorldSync } from './onlineSync';
+import {
+  MAX_PLAYERS_PER_ROOM,
+  ONLINE_EMOTES,
+  PLAYER_COLORS,
+  sanitizePlayerName,
+  type OnlineChatMessage,
+  type OnlineEmoteId,
+  type OnlineHudSnapshot,
+  type OnlineKillEntry,
+  type OnlinePlayerState,
+} from './onlineProtocol';
 
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
 export const QUALITY: Record<string, Quality> = {
@@ -190,6 +203,7 @@ export interface HudState {
     timeScale: number;
   };
   sideQuests: SideQuestHudSummary;
+  online: OnlineHudSnapshot;
 }
 export interface GameEvents {
   onHud(h: HudState): void;
@@ -309,6 +323,24 @@ export class Game {
   bankModalInfo: { kind: 'bank' | 'atm'; id: string; name: string } | null = null;
   randomEvents: RandomEventManager = createRandomEventManager();
   phone: PhoneState = createPhoneState();
+  // ── SAN NOVA ONLINE Multiplayer State ──
+  onlineClient!: OnlineClient;
+  onlineSync!: OnlineWorldSync;
+  onlinePlayers: OnlinePlayerState[] = [];
+  onlineChat: OnlineChatMessage[] = [];
+  onlineKillFeed: OnlineKillEntry[] = [];
+  onlineStatusText = 'Offline (Solo)';
+  onlineError: string | null = null;
+  onlineIsPrivate = false;
+  onlinePvpEnabled = true;
+  onlinePassive = false;
+  onlinePingMs = 0;
+  onlineSelfName = `Driver${Math.floor(100 + Math.random() * 899)}`;
+  onlineSelfColor: string = PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)];
+  onlineLobbyOpen = false;
+  onlineChatOpen = false;
+  onlineUnreadChat = 0;
+  private onlineKillSeq = 0;
   private npcLifePlanT = 2.5;
   private npcPosMap = new Map<number, { x: number; z: number }>();
   private meleeTokenOwner = 0;
@@ -577,7 +609,299 @@ export class Game {
     }
     this.sayLater('Sal', 'Welcome to San Nova. Explore the 10km region, hit the Golden Dunes, or step into the yellow marker for work.', 7, 2);
     this.audio.setStation(0);
+    this.initOnlineMultiplayer();
     window.addEventListener('resize', this.onResize);
+  }
+
+  private initOnlineMultiplayer() {
+    try {
+      const savedName = window.localStorage.getItem('sannova_online_name');
+      const savedColor = window.localStorage.getItem('sannova_online_color');
+      if (savedName) this.onlineSelfName = sanitizePlayerName(savedName, this.onlineSelfName);
+      if (savedColor && /^#[0-9a-fA-F]{6}$/.test(savedColor)) this.onlineSelfColor = savedColor;
+    } catch {
+      // Ignore storage access errors
+    }
+
+    this.onlineSync = new OnlineWorldSync(this.scene);
+    this.onlineClient = new OnlineClient({
+      onStatusChange: (st) => {
+        this.onlineStatusText = st.statusText;
+        this.onlineError = st.error;
+        if (!st.connected && !st.connecting) {
+          this.onlinePlayers = [];
+          this.onlineSync.clear();
+          this.onlinePingMs = 0;
+        }
+        this.emitHud(true);
+      },
+      onWelcome: (data) => {
+        this.onlineIsPrivate = data.isPrivate;
+        this.onlinePvpEnabled = data.pvpEnabled;
+        this.onlinePlayers = data.players;
+        this.onlineChat = data.chat;
+        this.onlineUnreadChat = 0;
+        this.hour = data.worldHour;
+        this.onlineSync.syncPlayers(data.players, data.selfId);
+        this.ev.onToast(`Connected to San Nova Online (${data.roomCode})`, 'good');
+        this.pushOnlineState(true);
+        this.emitHud(true);
+      },
+      onWorldTick: (data) => {
+        this.onlinePlayers = data.players;
+        // Gently align world sky clock with shared session clock
+        const diff = data.worldHour - this.hour;
+        if (Math.abs(diff) > 0.05 && Math.abs(diff) < 12) {
+          this.hour = (this.hour + diff * 0.2 + 24) % 24;
+        }
+        this.onlineSync.syncPlayers(data.players, this.onlineClient.selfId);
+      },
+      onPlayerJoin: (player) => {
+        if (!this.onlinePlayers.some((q) => q.id === player.id)) {
+          this.onlinePlayers = [...this.onlinePlayers, player];
+        }
+        this.onlineSync.syncPlayers(this.onlinePlayers, this.onlineClient.selfId);
+        this.ev.onToast(`${player.name} joined ${this.onlineClient.roomCode ?? 'session'}`, 'info');
+        this.emitHud(true);
+      },
+      onPlayerLeave: (id, name) => {
+        this.onlinePlayers = this.onlinePlayers.filter((q) => q.id !== id);
+        this.onlineSync.removePlayer(id);
+        this.ev.onToast(`${name} left the session`, 'info');
+        this.emitHud(true);
+      },
+      onChat: (msg) => {
+        this.onlineChat = [...this.onlineChat.slice(-39), msg];
+        if (!this.onlineChatOpen && !msg.system && msg.senderId !== this.onlineClient.selfId) {
+          this.onlineUnreadChat += 1;
+        }
+        this.emitHud(true);
+      },
+      onShoot: (ev) => {
+        this.onlineSync.triggerShootRecoil(ev.shooterId);
+        this.fx.tracer(ev.ox, ev.oy, ev.oz, ev.tx, ev.ty, ev.tz);
+        this.fx.muzzle(ev.ox, ev.oy, ev.oz);
+        const dist = Math.hypot(ev.ox - this.player.x, ev.oz - this.player.z);
+        if (dist < 110) {
+          const vol = Math.max(0.12, 1 - dist / 110);
+          this.audio.shot(ev.weapon as WeaponId, vol, 0);
+        }
+      },
+      onDamaged: (ev) => {
+        if (ev.targetId === this.onlineClient.selfId) {
+          if (this.player.alive && !this.onlinePassive) {
+            this.hurtPlayer(ev.damage, ev.attackerName);
+            this.ev.onToast(`Hit by ${ev.attackerName} (-${ev.damage} HP)`, 'warn');
+          }
+        } else {
+          this.onlineSync.triggerFlinch(ev.targetId);
+        }
+      },
+      onKilled: (ev) => {
+        const entry: OnlineKillEntry = {
+          id: `k_${Date.now()}_${++this.onlineKillSeq}`,
+          killerName: ev.attackerName,
+          victimName: ev.victimName,
+          weapon: ev.weapon,
+          headshot: ev.headshot,
+          at: Date.now(),
+        };
+        this.onlineKillFeed = [...this.onlineKillFeed.slice(-5), entry];
+        if (ev.victimId === this.onlineClient.selfId && this.player.alive) {
+          this.killPlayer();
+        }
+        this.emitHud(true);
+      },
+      onEmote: (ev) => {
+        this.onlineSync.triggerEmote(ev.playerId, ev.text);
+        if (ev.playerId !== this.onlineClient.selfId) {
+          this.ev.onToast(`${ev.playerName}: ${ev.text}`, 'info');
+        }
+      },
+      onPong: (pingMs) => {
+        this.onlinePingMs = pingMs;
+      },
+    });
+  }
+
+  joinOnline(opts: { name: string; color: string; roomCode?: string; mode: 'public' | 'private'; passive: boolean }) {
+    const cleanName = sanitizePlayerName(opts.name, this.onlineSelfName);
+    this.onlineSelfName = cleanName;
+    this.onlineSelfColor = opts.color;
+    this.onlinePassive = opts.passive;
+    this.onlineError = null;
+    try {
+      window.localStorage.setItem('sannova_online_name', cleanName);
+      window.localStorage.setItem('sannova_online_color', opts.color);
+    } catch {
+      // Ignore storage access errors
+    }
+    this.onlineClient.connect({
+      name: cleanName,
+      color: opts.color,
+      roomCode: opts.roomCode,
+      mode: opts.mode,
+      passive: opts.passive,
+      pvpEnabled: true,
+    });
+    this.emitHud(true);
+  }
+
+  leaveOnline() {
+    this.onlineClient.disconnect(true);
+    this.onlinePlayers = [];
+    this.onlineChat = [];
+    this.onlineKillFeed = [];
+    this.onlineUnreadChat = 0;
+    this.onlineChatOpen = false;
+    this.onlineSync.clear();
+    this.ev.onToast('Returned to Solo Mode', 'info');
+    this.emitHud(true);
+  }
+
+  sendOnlineChat(text: string) {
+    this.onlineClient.sendChat(text);
+  }
+
+  sendOnlineEmote(emoteId: OnlineEmoteId) {
+    this.onlineClient.sendEmote(emoteId);
+    const label = ONLINE_EMOTES[emoteId];
+    if (label) this.ev.onToast(`You: ${label}`, 'info');
+  }
+
+  setOnlinePassive(passive: boolean) {
+    this.onlinePassive = passive;
+    this.onlineClient.sendPassive(passive);
+    this.ev.onToast(passive ? 'Passive Mode ON — Protected from PvP' : 'Passive Mode OFF — PvP Active', 'info');
+    this.emitHud(true);
+  }
+
+  setOnlineLobbyOpen(open: boolean) {
+    this.onlineLobbyOpen = open;
+    if (open) {
+      this.onlineChatOpen = false;
+      this.phone.open = false;
+      this.bankOpen = false;
+      this.mapOpen = false;
+      if (this.state === 'paused') this.state = 'playing';
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen) {
+      this.requestLock();
+    }
+    this.emitHud(true);
+  }
+
+  setOnlineChatOpen(open: boolean) {
+    if (open && !this.onlineClient.connected) {
+      this.setOnlineLobbyOpen(true);
+      return;
+    }
+    this.onlineChatOpen = open;
+    if (open) {
+      this.onlineUnreadChat = 0;
+      this.onlineLobbyOpen = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen) {
+      this.requestLock();
+    }
+    this.emitHud(true);
+  }
+
+  routeToOnlinePlayer(playerId: string) {
+    const target = this.onlinePlayers.find((q) => q.id === playerId);
+    if (!target) return;
+    this.setWaypointWorld(target.x, target.z, target.name);
+  }
+
+  teleportToOnlinePlayer(playerId: string) {
+    const target = this.onlinePlayers.find((q) => q.id === playerId);
+    if (!target) return;
+    if (target.interiorKind) {
+      this.ev.onToast(`${target.name} is inside ${target.interiorName ?? 'a building'} — GPS routed to area`, 'info');
+      this.setWaypointWorld(target.x, target.z, target.name);
+      return;
+    }
+    if (this.interior) this.exitInterior();
+    if (this.player.vehicle) {
+      this.exitVehicle();
+    }
+    const tx = target.x + 2.8;
+    const tz = target.z + 2.8;
+    this.player.x = tx;
+    this.player.z = tz;
+    this.player.y = groundHeight(tx, tz) + 0.16;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.rig.root.position.set(this.player.x, this.player.y, this.player.z);
+    this.pushOnlineState(true);
+    this.ev.onToast(`Met up with ${target.name}`, 'good');
+    this.emitHud(true);
+  }
+
+  broadcastOnlineShot(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, weapon: string) {
+    if (!this.onlineClient.connected) return;
+    this.onlineClient.sendShoot(weapon, ox, oy, oz, tx, ty, tz);
+  }
+
+  hitOnlinePlayerAtRay(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+    dmg: number,
+    weapon: string,
+  ): boolean {
+    if (!this.onlineClient.connected || this.onlinePassive) return false;
+    const hit = this.onlineSync.raycastPlayers(
+      ox,
+      oy,
+      oz,
+      dx,
+      dy,
+      dz,
+      maxDist,
+      this.interior ? this.interior.room.kind : null,
+    );
+    if (!hit) return false;
+    this.fx.spark(hit.hitPoint.x, hit.hitPoint.y, hit.hitPoint.z, 0xf43f5e);
+    this.aimLock.hitmarkerT = 0.24;
+    this.aimLock.hitmarkerHead = hit.headshot;
+    this.onlineClient.sendHit(hit.playerId, dmg, weapon, hit.headshot);
+    return true;
+  }
+
+  private pushOnlineState(force = false) {
+    if (!this.onlineClient.connected) return;
+    const p = this.player;
+    const pv = p.vehicle;
+    this.onlineClient.sendState(
+      {
+        x: pv ? pv.x : p.x,
+        y: pv ? pv.y : p.y,
+        z: pv ? pv.z : p.z,
+        yaw: p.yaw,
+        vx: pv ? pv.vx : p.vx,
+        vz: pv ? pv.vz : p.vz,
+        wanted: this.wanted,
+        weapon: p.weapon,
+        inVehicle: Boolean(pv),
+        vehicleType: pv ? pv.type : 'sedan',
+        vehiclePaint: pv ? pv.model.paint : 0xdc2626,
+        vehicleYaw: pv ? pv.yaw : p.yaw,
+        vehicleSpeed: pv ? pv.fwd : 0,
+        interiorKind: this.interior ? this.interior.room.kind : null,
+        interiorName: this.interior ? this.interior.name : null,
+        district: this.interior ? this.interior.name.toUpperCase() : districtNameAt(p.x, p.z, p.y),
+        crouching: p.move.crouching,
+        aiming: !pv && (this.input.aim || this.touch.aim || this.scope),
+        dead: !p.alive,
+      },
+      force,
+    );
   }
 
   // =============================================================== setup helpers
@@ -645,19 +969,32 @@ export class Game {
         if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
         if (this.phone.open) this.togglePhone(false);
         if (this.bankOpen) this.closeBankModal();
+        if (this.onlineChatOpen) this.setOnlineChatOpen(false);
+        if (this.onlineLobbyOpen) this.setOnlineLobbyOpen(false);
       }
       return;
     }
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen) {
+    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.onlineLobbyOpen && !this.onlineChatOpen) {
       if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
       this.togglePhone();
       return;
     }
+    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineChatOpen) {
+      this.setOnlineLobbyOpen(!this.onlineLobbyOpen);
+      return;
+    }
+    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
+      e.preventDefault();
+      this.setOnlineChatOpen(!this.onlineChatOpen);
+      return;
+    }
     this.input.keys.add(e.code);
     this.input.pressed.add(e.code);
-    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null) { this.setMapOpen(!this.mapOpen); return; }
+    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
+    if (e.code === 'Escape' && this.onlineChatOpen) { this.setOnlineChatOpen(false); return; }
+    if (e.code === 'Escape' && this.onlineLobbyOpen) { this.setOnlineLobbyOpen(false); return; }
     if (e.code === 'Escape' && this.geminiTalkPedId !== null) { this.closeGeminiTalk(); return; }
     if (e.code === 'Escape' && this.phone.open) { this.togglePhone(false); return; }
     if (e.code === 'Escape' && this.bankOpen) { this.closeBankModal(); return; }
@@ -670,7 +1007,7 @@ export class Game {
     if (this.input.locked) { this.input.dx += e.movementX; this.input.dy += e.movementY; }
   };
   onMouseDown = (e: MouseEvent) => {
-    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null) return;
+    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (e.button === 0) this.input.fire = true;
     if (e.button === 2) this.input.aim = true;
   };
@@ -679,7 +1016,7 @@ export class Game {
     if (e.button === 2) this.input.aim = false;
   };
   onWheel = (e: WheelEvent) => {
-    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null) return;
+    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.scope) {
       this.scopeZoom = e.deltaY < 0 ? 8 : 4;
       this.audio.beep(this.scopeZoom === 8 ? 1020 : 760, 0.05);
@@ -693,12 +1030,12 @@ export class Game {
     const locked = document.pointerLockElement === this.renderer.domElement;
     this.input.locked = locked;
     this.ev.onLock(locked);
-    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null) this.setPaused(true);
+    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
   };
   onLockError = () => { this.lockFailed = true; };
   onCanvasClick = () => {
     this.audio.init();
-    if (this.mobileMode || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null) return;
+    if (this.mobileMode || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.state === 'playing' && !this.input.locked) this.requestLock();
   };
   onResize = () => {
@@ -1586,6 +1923,8 @@ export class Game {
   destroy() {
     this.running = false;
     cancelAnimationFrame(this.raf);
+    this.onlineClient?.disconnect(false);
+    this.onlineSync?.clear();
     this.glbUnsub?.();
     this.glbUnsub = null;
     this.voices.dispose();
@@ -2079,12 +2418,12 @@ export class Game {
       this.aimLock.hitmarkerT = Math.max(0, this.aimLock.hitmarkerT - dt);
     }
     p.hurtT = Math.max(0, p.hurtT - dt * 1.4);
-    // toggles (suppressed while typing in smartphone, bank modal, or Gemini NPC talk)
-    const uiBlockingKeys = this.phone.open || this.bankOpen || this.geminiTalkPedId !== null;
+    // toggles (suppressed while typing in smartphone, bank modal, Gemini NPC talk, or online lobby/chat)
+    const uiBlockingKeys = this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
     if (!uiBlockingKeys && this.geminiNpcsEnabled && k.pressed.has('KeyV') && !p.vehicle) {
       this.openGeminiTalk();
     }
-    if (!uiBlockingKeys && k.pressed.has('KeyT')) { this.finderOn = !this.finderOn; this.ev.onToast(this.finderOn ? 'Package finder ON' : 'Package finder OFF', 'info'); }
+    if (!uiBlockingKeys && !this.onlineClient.connected && k.pressed.has('KeyT')) { this.finderOn = !this.finderOn; this.ev.onToast(this.finderOn ? 'Package finder ON' : 'Package finder OFF', 'info'); }
     if (!uiBlockingKeys && k.pressed.has('KeyG') && !p.vehicle) {
       if (!isMeleeWeapon(p.weapon)) {
         this.scope = !this.scope;
@@ -2150,6 +2489,16 @@ export class Game {
     this.updateLightsAndAudio(dt);
     this.city.update(dt, this.time);
     this.updateCamera(dt, false);
+    if (this.onlineClient.connected) {
+      this.pushOnlineState(false);
+      this.onlineSync.update(dt, this.interior ? this.interior.room.kind : null, this.camera.position);
+      if (this.onlineKillFeed.length > 0) {
+        const cutoff = Date.now() - 10000;
+        if (this.onlineKillFeed[0].at < cutoff) {
+          this.onlineKillFeed = this.onlineKillFeed.filter((entry) => entry.at >= cutoff);
+        }
+      }
+    }
     this.fx.update(dt, this.renderer.domElement.height, this.camera.fov);
     this.updateMarkers();
     this.mapT -= dt;
@@ -4130,7 +4479,7 @@ export class Game {
       packages: [this.packagesFound, this.packagesTotal],
       finder,
       aiming: !pv && (this.input.aim || this.touch.aim || this.scope),
-      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen,
+      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.onlineLobbyOpen && !this.onlineChatOpen,
       scope: this.scope,
       scopeZoom: this.scopeZoom,
       scopeRangeM: this.scopeRangeM,
@@ -4225,6 +4574,28 @@ export class Game {
         timeScale: this.slomoKillcam.timeScale,
       },
       sideQuests: this.sideQuests.getSnapshot(),
+      online: {
+        connected: this.onlineClient.connected,
+        connecting: this.onlineClient.connecting,
+        statusText: this.onlineStatusText,
+        error: this.onlineError,
+        selfId: this.onlineClient.selfId,
+        selfName: this.onlineSelfName,
+        selfColor: this.onlineSelfColor,
+        roomCode: this.onlineClient.roomCode,
+        isPrivate: this.onlineIsPrivate,
+        pvpEnabled: this.onlinePvpEnabled,
+        passive: this.onlinePassive,
+        pingMs: this.onlinePingMs,
+        playerCount: this.onlinePlayers.length,
+        maxPlayers: MAX_PLAYERS_PER_ROOM,
+        players: this.onlinePlayers,
+        chat: this.onlineChat,
+        killFeed: this.onlineKillFeed,
+        lobbyOpen: this.onlineLobbyOpen,
+        chatOpen: this.onlineChatOpen,
+        unreadChat: this.onlineUnreadChat,
+      },
     });
   }
 }
