@@ -193,6 +193,15 @@ export function nurseLook(r: Rng): Look {
     build: r.range(0.92, 1.04), glasses: r.chance(0.25), height: gender === 'f' ? 0.95 : 1.02,
   };
 }
+export function patientLook(r: Rng): Look {
+  const gender = r.chance(0.5) ? 'f' : 'm';
+  return {
+    gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
+    hairStyle: gender === 'f' ? r.pick(['short', 'bun', 'long'] as const) : r.pick(['short', 'crew', 'bald'] as const),
+    top: r.pick([0xbbe0f5, 0xd4eaf7, 0xc8e6df]), topStyle: 'tee', bottom: 0xaad4eb, bottomStyle: 'jeans', shoe: 0xe6ecf2,
+    build: r.range(0.90, 1.06), glasses: r.chance(0.2), height: gender === 'f' ? 0.95 : 1.01,
+  };
+}
 export function chefLook(r: Rng): Look {
   const gender = r.chance(0.35) ? 'f' : 'm';
   return {
@@ -847,7 +856,22 @@ function getHumanPartMat(hex: number, rough: number, metal = 0.04): THREE.MeshSt
   return m;
 }
 
-/** Upgrades a character rig with sculpted anatomical .glb parts & skeletal Model-Site .glb models (Soldier/CesiumMan) cleanly. */
+// Module-scope shared unit-scale geometries so upgrading 100+ peds allocates ZERO duplicate GPU buffers!
+let sharedCollarGeo: THREE.CylinderGeometry | null = null;
+let sharedPelvisGeo: THREE.CylinderGeometry | null = null;
+let sharedSkirtGeo: THREE.CylinderGeometry | null = null;
+let sharedDeltGeo: THREE.SphereGeometry | null = null;
+function getSharedGlbHumanGeos() {
+  if (!sharedCollarGeo) {
+    sharedCollarGeo = new THREE.CylinderGeometry(0.058, 0.092, 0.078, 12);
+    sharedPelvisGeo = new THREE.CylinderGeometry(0.146, 0.136, 0.17, 12);
+    sharedSkirtGeo = new THREE.CylinderGeometry(0.142, 0.21, 0.34, 12);
+    sharedDeltGeo = new THREE.SphereGeometry(0.048, 10, 8);
+  }
+  return { sharedCollarGeo, sharedPelvisGeo: sharedPelvisGeo!, sharedSkirtGeo: sharedSkirtGeo!, sharedDeltGeo: sharedDeltGeo! };
+}
+
+/** Upgrades a character rig with sculpted anatomical .glb parts cleanly using zero per-ped geometry leaks. */
 export function upgradeHumanToGlb(
   r: HumanRig,
   hdGlbMode = isGlbWorldMode(),
@@ -863,6 +887,7 @@ export function upgradeHumanToGlb(
 
     const torsoGlb = cloneHumanGlbPart('torso', L.top, topRough);
     if (torsoGlb) {
+      const geos = getSharedGlbHumanGeos();
       for (let i = 0; i < r.meshes.length; i++) {
         if (i !== 1) r.meshes[i].visible = false;
       }
@@ -877,30 +902,27 @@ export function upgradeHumanToGlb(
       r.armL.position.x = Math.abs(r.armL.position.x) * 0.86;
       r.armR.position.x = -Math.abs(r.armR.position.x) * 0.86;
 
-      // Solid collar & upper-chest seal so there is zero gap around the neck
-      const collarGeo = new THREE.CylinderGeometry(0.058 * b, 0.092 * b, 0.078, 14);
-      const collarMesh = new THREE.Mesh(collarGeo, topMat);
+      // Solid collar & upper-chest seal (reuses shared geometry -> zero GPU buffer leak)
+      const collarMesh = new THREE.Mesh(geos.sharedCollarGeo, topMat);
       collarMesh.position.set(0, 0.495, 0);
-      collarMesh.scale.set(1.0, 1.0, 0.72);
+      collarMesh.scale.set(b, 1.0, b * 0.72);
       collarMesh.castShadow = true;
       collarMesh.receiveShadow = true;
       r.spine.add(collarMesh);
       r.head.position.y = 0.58;
 
-      // Grounded pelvis hip bridge matching trousers/skirt with natural anatomical depth
-      const pelvisGeo = new THREE.CylinderGeometry(0.146 * b, 0.136 * b, 0.17, 14);
-      const pelvisMesh = new THREE.Mesh(pelvisGeo, botMat);
+      // Grounded pelvis hip bridge matching trousers/skirt (reuses shared geometry)
+      const pelvisMesh = new THREE.Mesh(geos.sharedPelvisGeo, botMat);
       pelvisMesh.position.set(0, 0.012, 0);
-      pelvisMesh.scale.set(0.96, 1.0, 0.68);
+      pelvisMesh.scale.set(b * 0.96, 1.0, b * 0.68);
       pelvisMesh.castShadow = true;
       pelvisMesh.receiveShadow = true;
       r.hips.add(pelvisMesh);
 
       if (L.bottomStyle === 'skirt') {
-        const skirtGeo = new THREE.CylinderGeometry(0.142 * b, 0.21 * b, 0.34, 14);
-        const skirtMesh = new THREE.Mesh(skirtGeo, botMat);
+        const skirtMesh = new THREE.Mesh(geos.sharedSkirtGeo, botMat);
         skirtMesh.position.set(0, -0.17, 0);
-        skirtMesh.scale.set(0.96, 1.0, 0.74);
+        skirtMesh.scale.set(b * 0.96, 1.0, b * 0.74);
         skirtMesh.castShadow = true;
         skirtMesh.receiveShadow = true;
         r.hips.add(skirtMesh);
@@ -912,12 +934,11 @@ export function upgradeHumanToGlb(
       const foreHex = L.topStyle === 'long' || L.topStyle === 'jacket' || L.topStyle === 'suit' || L.topStyle === 'uniform' ? L.top : L.skin;
       const foreRough = foreHex === L.skin ? 0.58 : topRough;
       // Sleek tapered deltoid transition tucked slightly inward toward the clavicle
-      const deltGeo = new THREE.SphereGeometry(0.048 * b, 12, 10);
       for (const arm of [r.armL, r.armR]) {
         const inward = arm === r.armL ? -0.022 * b : 0.022 * b;
-        const delt = new THREE.Mesh(deltGeo, sleeveMat);
+        const delt = new THREE.Mesh(geos.sharedDeltGeo, sleeveMat);
         delt.position.set(inward, -0.016, 0);
-        delt.scale.set(0.84, 0.9, 0.72);
+        delt.scale.set(b * 0.84, b * 0.9, b * 0.72);
         delt.castShadow = true;
         arm.add(delt);
         const ua = cloneHumanGlbPart('arm_u', sleeveHex, sleeveRough);

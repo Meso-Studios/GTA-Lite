@@ -217,8 +217,8 @@ void main() {
       giAccum += sCol * occ * 0.58;
     }
   }
-  float ao = 1.0 - clamp((aoAccum / float(AO_SAMPLES)) * 0.85, 0.0, 0.46) * distFade * uRtxStrength;
-  vec3 giBounce = (giAccum / float(AO_SAMPLES)) * 0.36 * distFade * uRtxStrength;
+  float ao = 1.0 - clamp((aoAccum / float(AO_SAMPLES)) * 0.52, 0.0, 0.22) * distFade * uRtxStrength;
+  vec3 giBounce = (giAccum / float(AO_SAMPLES)) * 0.48 * distFade * uRtxStrength;
 
   // -------------------------------------------------------------------------
   // 2. SCREEN-SPACE RAY-MARCHED SUN CONTACT SHADOWS (SSRT)
@@ -245,7 +245,7 @@ void main() {
       rayStep *= 1.12;
     }
     float shadowFade = (1.0 - smoothstep(45.0, 95.0, viewDist)) * (1.0 - uIsNight * 0.85);
-    contactShadow = 1.0 - occHit * 0.32 * shadowFade * uRtxStrength;
+    contactShadow = 1.0 - occHit * 0.18 * shadowFade * uRtxStrength;
   }
 
   // -------------------------------------------------------------------------
@@ -307,23 +307,25 @@ void main() {
   }
 
   // -------------------------------------------------------------------------
-  // 4. COMPOSE NATURAL NON-SHINY ARCHITECTURAL LIGHTING
+  // 4. COMPOSE BRIGHT NATURAL NON-SHINY ARCHITECTURAL LIGHTING
   // -------------------------------------------------------------------------
-  float softAo = mix(0.82, 1.0, ao);
-  float softContact = mix(0.84, 1.0, contactShadow);
-  vec3 lit = col * softAo * softContact + giBounce * (0.42 + 0.30 * col);
+  float softAo = mix(0.90, 1.0, ao);
+  float softContact = mix(0.90, 1.0, contactShadow);
+  // Subtle daytime sky-fill bounce lift so sunlit streets & interiors never look dim
+  float skyLift = (1.0 - uIsNight * 0.82) * 0.045 * uRtxStrength;
+  vec3 lit = col * softAo * softContact + giBounce * (0.52 + 0.32 * col) + col * skyLift;
   lit = mix(lit, reflCol, reflMask);
 
   // Subtle sunlit atmospheric perspective on distant skyline
-  float aerial = smoothstep(160.0, 820.0, viewDist) * (1.0 - uIsNight * 0.72) * 0.05 * uRtxStrength;
-  vec3 sunScatter = mix(vec3(0.56, 0.76, 0.96), vec3(1.0, 0.86, 0.68), clamp(dot(normalize(P), uSunDirView) * 0.5 + 0.5, 0.0, 1.0));
+  float aerial = smoothstep(180.0, 880.0, viewDist) * (1.0 - uIsNight * 0.72) * 0.05 * uRtxStrength;
+  vec3 sunScatter = mix(vec3(0.62, 0.82, 0.98), vec3(1.0, 0.90, 0.74), clamp(dot(normalize(P), uSunDirView) * 0.5 + 0.5, 0.0, 1.0));
   lit = mix(lit, lit + sunScatter * 0.16, aerial);
 
-  // Clean grounded color balance (zero glossy washout)
+  // Clean vibrant grounded color balance (zero glossy washout)
   float outLuma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
-  lit = mix(vec3(outLuma), lit, 1.04);
+  lit = mix(vec3(outLuma), lit, 1.05);
   vec2 vig = vUv * 2.0 - 1.0;
-  lit *= 1.0 - dot(vig, vig) * 0.015;
+  lit *= 1.0 - dot(vig, vig) * 0.008;
 
   gl_FragColor = vec4(applyCinematicPost(lit, vUv), 1.0);
 }
@@ -332,9 +334,9 @@ void main() {
 export const RTX_LIGHTING_LIMITS = {
   maxDryReflectionBlend: 0.0,
   maxWetReflectionBlend: 0.20,
-  filmicSaturation: 1.04,
-  dayExposure: 1.08,
-  indoorEnvIntensity: 0.16,
+  filmicSaturation: 1.05,
+  dayExposure: 1.34,
+  indoorEnvIntensity: 0.36,
 } as const;
 
 export class RayTracePipeline {

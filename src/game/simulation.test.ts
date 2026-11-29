@@ -7,6 +7,13 @@ import {
   OUTER_HIGHWAYS,
   SUBURBAN_ZONES,
   RURAL_GAS_STATIONS,
+  BEACH_ZONES,
+  FOREST_ZONES,
+  HILL_ZONES,
+  COASTAL_ISLETS,
+  coastlineZAt,
+  beachAt,
+  forestAt,
   deckHeight,
   isOceanAt,
   isOnOuterHighway,
@@ -25,6 +32,17 @@ import {
   WEAPON_SHOP_ORDER,
   isMeleeWeapon,
 } from './terrain';
+import { DEFAULT_GLB_BUDGET, runBudgetedBatch, selectNearestBatch } from './glbBudget';
+import {
+  MAP_MAX_ZOOM,
+  MAP_MIN_ZOOM,
+  computeScaleBar,
+  createInitialMapViewport,
+  panMapByPixels,
+  screenToWorld,
+  worldToScreen,
+  zoomMapAtPoint,
+} from './mapViewport';
 import {
   BARE_HAND_MOVES,
   BARE_HAND_SEQUENCE,
@@ -35,7 +53,9 @@ import {
   shouldNpcFightBack,
   stepMotionSubAnim,
 } from './subAnimations';
-import { ROOM_SPECS } from './interiors';
+import { ROOM_SPECS, buildInteriors } from './interiors';
+import { Batcher } from './geo';
+import { World } from './world';
 import { STORES, STORE_COUNT, getStoreByIndex, getStoreIndexByName } from './stores';
 import {
   PISTOL_HEADSHOT_MIN_METERS,
@@ -1020,7 +1040,7 @@ test('all 12 interior kinds (including casino & dealership) define unique handcr
   let basementCount = 0;
   for (const k of kinds) {
     const s = ROOM_SPECS[k];
-    assert.ok(s.w >= 20 && s.d >= 17 && s.h >= 3.2 && s.h <= 6.5, `Invalid human-scaled dimensions for ${k}: ${s.w}x${s.d}x${s.h}`);
+    assert.ok(s.w >= 20 && s.d >= 17 && s.h >= 3.2 && s.h <= 7.2, `Invalid human-scaled dimensions for ${k}: ${s.w}x${s.d}x${s.h}`);
     assert.ok(s.mezzY >= 2.4 && s.mezzY < s.h, `Invalid mezzanine/floor height for ${k}`);
     if (s.hasEscalator) escalatorCount++;
     if (s.hasBasement) basementCount++;
@@ -1549,7 +1569,8 @@ test('multi-floor basements, stairwell cutouts, moving escalators, and natural n
   assert.ok(RTX_LIGHTING_LIMITS.maxDryReflectionBlend <= 0.18, 'Dry SSR blend must stay subtle and non-glassy');
   assert.ok(RTX_LIGHTING_LIMITS.maxWetReflectionBlend <= 0.32, 'Wet SSR blend must stay physically realistic');
   assert.ok(RTX_LIGHTING_LIMITS.filmicSaturation <= 1.06, 'Filmic saturation must avoid oversaturated plastic sheen');
-  assert.ok(RTX_LIGHTING_LIMITS.indoorEnvIntensity <= 0.32, 'Indoor environment reflections must stay matte and grounded');
+  assert.ok(RTX_LIGHTING_LIMITS.indoorEnvIntensity <= 0.42, 'Indoor environment reflections must stay bright yet matte and grounded');
+  assert.ok(RTX_LIGHTING_LIMITS.dayExposure >= 1.25, 'Daytime exposure must keep scenes bright and sunlit');
 });
 
 test('car physics sensitivity slider scales steering responsiveness cleanly from 0.25x to 2.0x', () => {
@@ -1692,10 +1713,166 @@ test('3D grass field builds multi-segment tapered curved blades with vertex colo
   assert.equal(isGrassEligible(0, -1400), false, 'North rural highway pavement must not spawn grass');
 });
 
+test('GLB frame-budget scheduler prioritizes nearest entities, enforces CPU budget cap, and isolates faults', () => {
+  const candidates = [
+    { item: 'far', x: 500, z: 500 },
+    { item: 'mid', x: 40, z: 20 },
+    { item: 'near', x: 4, z: 3 },
+    { item: 'second', x: 10, z: 8 },
+  ];
+  const nearest2 = selectNearestBatch(candidates, 0, 0, 2);
+  assert.deepEqual(nearest2, ['near', 'second']);
 
+  let clock = 0;
+  const processed: string[] = [];
+  const stats = runBudgetedBatch(
+    candidates,
+    0,
+    0,
+    4,
+    DEFAULT_GLB_BUDGET.frameBudgetMs,
+    () => clock,
+    (name) => {
+      processed.push(name);
+      clock += 3.0;
+      if (name === 'near') throw new Error('simulated corrupt mesh');
+      return true;
+    },
+  );
+  assert.equal(stats.processed, 2);
+  assert.equal(stats.remaining, 2);
+  assert.equal(stats.hitBudget, true);
+  assert.deepEqual(processed, ['near', 'second']);
+});
 
+test('Google Maps viewport math supports cursor-anchored zoom, clamping, pan, and metric scale bar', () => {
+  const vp0 = createInitialMapViewport(0, 0, 1.5);
+  const [sx, sy] = worldToScreen(vp0, 1200, 800, 450, -320);
+  const [wx, wz] = screenToWorld(vp0, 1200, 800, sx, sy);
+  assert.ok(Math.abs(wx - 450) < 0.01 && Math.abs(wz - (-320)) < 0.01, 'Round-trip projection must be exact');
 
+  const cursorX = 820;
+  const cursorY = 260;
+  const [beforeX, beforeZ] = screenToWorld(vp0, 1200, 800, cursorX, cursorY);
+  const vpZoomed = zoomMapAtPoint(vp0, 1200, 800, cursorX, cursorY, 2.2);
+  const [afterX, afterZ] = screenToWorld(vpZoomed, 1200, 800, cursorX, cursorY);
+  assert.ok(Math.abs(beforeX - afterX) < 0.5 && Math.abs(beforeZ - afterZ) < 0.5, 'World point under cursor must stay anchored on zoom');
+  assert.ok(vpZoomed.zoom <= MAP_MAX_ZOOM && vpZoomed.zoom >= MAP_MIN_ZOOM);
 
+  const vpPanned = panMapByPixels(vpZoomed, 1200, 800, 120, -80);
+  assert.ok(vpPanned.centerX < vpZoomed.centerX && vpPanned.centerZ > vpZoomed.centerZ);
+  const sbWide = computeScaleBar(1200, 800, 1.0);
+  const sbClose = computeScaleBar(1200, 800, 8.0);
+  assert.ok(sbClose.meters < sbWide.meters, `Zoomed-in scale bar (${sbClose.meters}m) must be smaller than wide (${sbWide.meters}m)`);
+});
 
+test('every escalator interior connects cleanly to a Level 2 mezzanine with headroom AND hospital rooms are staffed with patients & doctors', () => {
+  const b = new Batcher();
+  const w = new World();
+  const rooms = buildInteriors({
+    b,
+    world: w,
+    rng: { next: () => 0.5, range: (a: number, c: number) => (a + c) * 0.5, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0], chance: () => false } as any,
+    mapRects: [],
+    places: {},
+    props: [],
+    chunk: () => 'test',
+    collect: [],
+    lampBulbs: [],
+    doors: [],
+    storeUsed: new Set<number>(),
+    storeCursor: 0,
+  });
+  assert.ok(rooms.length >= 12, `Expected at least 12 interior rooms, got ${rooms.length}`);
 
+  for (const room of rooms) {
+    const spec = ROOM_SPECS[room.kind];
+    if (!spec.hasEscalator) continue;
+    assert.ok(room.elevation.escalators.length >= 2, `${room.kind} must have twin up/down escalators`);
+    assert.ok(room.elevation.mezzanines.length >= 1, `${room.kind} escalators must lead onto a real Level 2 mezzanine`);
+    assert.ok(room.h - spec.mezzY >= 2.6, `${room.kind} Level 2 mezzanine headroom must be >= 2.6m (got ${(room.h - spec.mezzY).toFixed(2)}m)`);
+    for (const esc of room.elevation.escalators) {
+      const topZ = esc.dir === -1 ? esc.z0 - 0.15 : esc.z1 + 0.15;
+      const topX = (esc.x0 + esc.x1) * 0.5;
+      const landedY = interiorFloorHeight(room.elevation, topX, topZ, esc.y1);
+      assert.ok(Math.abs(landedY - esc.y1) < 0.25, `${room.kind} escalator top landing (${topX.toFixed(1)}, ${topZ.toFixed(1)}) must connect to mezzanine y=${esc.y1}, got ${landedY}`);
+    }
+    const upperNpcs = room.npcSpots.filter((s) => (s.y ?? 0.26) >= spec.mezzY - 0.2);
+    assert.ok(upperNpcs.length >= 2, `${room.kind} Level 2 mezzanine should be populated with >= 2 NPCs, got ${upperNpcs.length}`);
+  }
 
+  const hosp = rooms.find((r) => r.kind === 'hospital');
+  assert.ok(hosp, 'Hospital room must exist');
+  const patients = hosp!.npcSpots.filter((s) => s.role === 'patient');
+  const doctors = hosp!.npcSpots.filter((s) => s.role === 'doctor');
+  const nurses = hosp!.npcSpots.filter((s) => s.role === 'nurse');
+  assert.ok(patients.length >= 4, `Hospital must have >= 4 patients (3 patient rooms + Level 2 recovery), got ${patients.length}`);
+  assert.ok(doctors.length >= 4, `Hospital must have >= 4 doctors attending rooms & Level 2 diagnostics, got ${doctors.length}`);
+  assert.ok(nurses.length >= 3, `Hospital must have >= 3 nurses, got ${nurses.length}`);
+});
+
+test('restructured 10km natural world has rugged coastline, 6 beaches, 5 forests, offshore islets, and sculpted hills', () => {
+  assert.ok(BEACH_ZONES.length >= 6, `Expected >= 6 beaches, got ${BEACH_ZONES.length}`);
+  assert.ok(FOREST_ZONES.length >= 5, `Expected >= 5 forests, got ${FOREST_ZONES.length}`);
+  assert.ok(HILL_ZONES.length >= 5, `Expected >= 5 hill zones, got ${HILL_ZONES.length}`);
+  assert.ok(COASTAL_ISLETS.length >= 2, `Expected >= 2 coastal islets, got ${COASTAL_ISLETS.length}`);
+
+  const samples = [800, 1400, 2100, 2800, 3500].map((x) => coastlineZAt(x));
+  const spread = Math.max(...samples) - Math.min(...samples);
+  assert.ok(spread > 350, `Eastern/southern coastline must vary organically (>350m), got spread=${spread.toFixed(1)}m`);
+
+  assert.equal(isOceanAt(-4950, 0), true, 'Far west perimeter edge should meet ocean');
+  assert.equal(isOceanAt(4950, -1500), true, 'Far east perimeter edge should meet ocean');
+  assert.equal(isOceanAt(0, -4950), true, 'Far north perimeter edge should meet ocean');
+
+  assert.ok(forestAt(-1720, -2280)?.id === 'whispering_pines');
+  assert.ok(forestAt(1520, -2340)?.id === 'redwood_ridge');
+  assert.ok(beachAt(1580, 590)?.id === 'emerald_cove');
+  assert.ok(terrainHeightAt(-1240, -3620) > 45, `Mount Nova Ridge peak must exceed 45m, got ${terrainHeightAt(-1240, -3620).toFixed(1)}m`);
+  assert.equal(isOceanAt(COASTAL_ISLETS[0].cx, COASTAL_ISLETS[0].cz), false, 'Pelican Key islet must be dry land');
+});
+
+test('World colliders respect vertical minY so Level 2 railings never block ground floor AND all 3 hospital patient rooms are cleanly enterable', () => {
+  const b = new Batcher();
+  const w = new World();
+  w.boundsOff = true;
+  const rooms = buildInteriors({
+    b,
+    world: w,
+    rng: { next: () => 0.5, range: (a: number, c: number) => (a + c) * 0.5, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0], chance: () => false } as any,
+    mapRects: [],
+    places: {},
+    props: [],
+    chunk: () => 'test',
+    collect: [],
+    lampBulbs: [],
+    doors: [],
+    storeUsed: new Set<number>(),
+    storeCursor: 0,
+  });
+  const hosp = rooms.find((r) => r.kind === 'hospital')!;
+  assert.ok(hosp, 'Hospital must exist');
+
+  const po = { x: 0, z: 0, nx: 0, nz: 0, hit: false, depth: 0 };
+
+  // 1. Walk through the clinical double door from lobby (z=+1.6) to clinical corridor (z=-1.0)
+  for (let dz = 1.6; dz >= -1.0; dz -= 0.2) {
+    w.resolve(hosp.cx - 0.8, hosp.cz + dz, 0.4, 0.26, po);
+    assert.equal(po.hit, false, `Clinical double door should be unobstructed at dz=${dz.toFixed(2)}`);
+  }
+
+  // 2. Walk straight through EVERY Hospital Patient Room doorway (101, 102, 103) from corridor (z=-3.0) deep into room (z=-6.2)
+  const roomDoors = hosp.swingDoors.filter((d) => d.id.startsWith('pt_room_'));
+  assert.equal(roomDoors.length, 3, 'Hospital must have 3 patient room doors');
+  for (const d of roomDoors) {
+    const doorCenterX = d.hingeX + d.width * 0.5;
+    for (let dz = -3.0; dz >= -6.2; dz -= 0.2) {
+      w.resolve(doorCenterX, hosp.cz + dz, 0.4, 0.26, po);
+      assert.equal(po.hit, false, `Patient room door ${d.id} must be completely passable at dz=${dz.toFixed(2)} (x=${doorCenterX.toFixed(2)})`);
+    }
+  }
+
+  // 3. Meanwhile, standing ON Level 2 mezzanine (y=3.32) right against the glass overlook railing (z=-4.46) MUST still collide safely
+  w.resolve(hosp.cx - 5.0, hosp.cz - 4.46, 0.4, 3.32, po);
+  assert.equal(po.hit, true, 'Level 2 glass overlook railing must still keep players safe when standing on Level 2');
+});

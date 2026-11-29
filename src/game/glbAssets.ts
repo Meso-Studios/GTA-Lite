@@ -111,7 +111,7 @@ function notifyLoaded(): void {
         console.warn('[GLB] listener error isolated:', err);
       }
     }
-  }, 110);
+  }, 260);
 }
 
 function resolveModelUrl(relPath: string): string {
@@ -120,73 +120,73 @@ function resolveModelUrl(relPath: string): string {
   return `${cleanBase}${relPath}`;
 }
 
-function enhanceMaterial(mat: THREE.Material, role: 'car' | 'building' | 'human' | 'prop'): THREE.Material {
+function enhanceMaterial(
+  mat: THREE.Material,
+  role: 'car' | 'heroCar' | 'building' | 'human' | 'prop',
+): THREE.Material {
   if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
   const n = (mat.name || '').toLowerCase();
   let out: THREE.MeshStandardMaterial = mat;
 
-  if (role === 'car' && (n === 'paint' || n === 'body_color' || n === 'body')) {
+  // Use clearcoat MeshPhysicalMaterial ONLY on hero/sports cars so traffic sedans/vans don't compile redundant heavy shaders
+  if (role === 'heroCar' && (n === 'paint' || n === 'body_color' || n === 'body')) {
     const phys = new THREE.MeshPhysicalMaterial({
       color: mat.color.clone(),
       map: mat.map ?? null,
       normalMap: mat.normalMap ?? null,
       roughnessMap: mat.roughnessMap ?? null,
       metalness: Math.max(0.44, mat.metalness),
-      roughness: Math.min(0.22, Math.max(0.09, mat.roughness)),
-      clearcoat: rtxEnabledState ? 0.98 : 0.35,
-      clearcoatRoughness: rtxEnabledState ? 0.06 : 0.24,
-      envMapIntensity: rtxEnabledState ? 1.5 : 0.72,
+      roughness: Math.min(0.24, Math.max(0.10, mat.roughness)),
+      clearcoat: rtxEnabledState ? 0.92 : 0.35,
+      clearcoatRoughness: rtxEnabledState ? 0.08 : 0.24,
+      envMapIntensity: rtxEnabledState ? 1.35 : 0.72,
       name: mat.name || 'paint',
     });
     mat.dispose();
     out = phys;
-  } else if (role === 'car' && (n === 'glass' || n.includes('glass') || n.includes('windshield'))) {
-    const phys = new THREE.MeshPhysicalMaterial({
-      color: mat.color.clone(),
-      metalness: 0.16,
-      roughness: 0.05,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      transparent: true,
-      opacity: 0.66,
-      envMapIntensity: rtxEnabledState ? 1.9 : 0.9,
-      name: mat.name || 'glass',
-    });
-    mat.dispose();
-    out = phys;
-  } else if (role === 'car' && (n === 'chrome' || n.includes('rim') || n.includes('alloy') || n.includes('metal'))) {
-    out.metalness = Math.max(0.88, out.metalness);
-    out.roughness = Math.min(0.18, out.roughness);
-    out.envMapIntensity = rtxEnabledState ? 1.65 : 0.8;
-  } else if (role === 'car' && (n === 'headlight' || n === 'taillight' || n === 'siren_red' || n === 'siren_blue' || n.includes('light') || n.includes('led'))) {
+  } else if (role === 'car' && (n === 'paint' || n === 'body_color' || n === 'body')) {
+    out.metalness = Math.max(0.38, out.metalness);
+    out.roughness = Math.min(0.26, Math.max(0.14, out.roughness));
+    out.envMapIntensity = rtxEnabledState ? 1.18 : 0.68;
+  } else if ((role === 'car' || role === 'heroCar') && (n === 'glass' || n.includes('glass') || n.includes('windshield'))) {
+    out.metalness = 0.22;
+    out.roughness = 0.08;
+    out.transparent = true;
+    out.opacity = 0.68;
+    out.envMapIntensity = rtxEnabledState ? 1.45 : 0.82;
+  } else if ((role === 'car' || role === 'heroCar') && (n === 'chrome' || n.includes('rim') || n.includes('alloy') || n.includes('metal'))) {
+    out.metalness = Math.max(0.85, out.metalness);
+    out.roughness = Math.min(0.20, out.roughness);
+    out.envMapIntensity = rtxEnabledState ? 1.4 : 0.78;
+  } else if ((role === 'car' || role === 'heroCar') && (n === 'headlight' || n === 'taillight' || n === 'siren_red' || n === 'siren_blue' || n.includes('light') || n.includes('led'))) {
     out.emissiveIntensity = Math.max(out.emissiveIntensity || 1.0, 1.25);
-    out.envMapIntensity = rtxEnabledState ? 1.15 : 0.7;
+    out.envMapIntensity = rtxEnabledState ? 1.05 : 0.7;
   } else if (role === 'building') {
     if (n.includes('glass')) {
-      out.metalness = 0.76;
-      out.roughness = 0.12;
-      out.envMapIntensity = rtxEnabledState ? 1.65 : 0.75;
+      out.metalness = 0.68;
+      out.roughness = 0.16;
+      out.envMapIntensity = rtxEnabledState ? 1.25 : 0.72;
     } else if (n.includes('neon')) {
       out.emissiveIntensity = Math.max(out.emissiveIntensity || 1.15, 1.35);
-      out.envMapIntensity = 1.0;
+      out.envMapIntensity = 0.95;
     } else if (n.includes('gold') || n.includes('bronze')) {
-      out.metalness = 0.85;
-      out.roughness = 0.22;
-      out.envMapIntensity = rtxEnabledState ? 1.45 : 0.8;
+      out.metalness = 0.82;
+      out.roughness = 0.24;
+      out.envMapIntensity = rtxEnabledState ? 1.25 : 0.75;
     } else {
-      out.envMapIntensity = rtxEnabledState ? 0.9 : 0.52;
+      out.envMapIntensity = rtxEnabledState ? 0.65 : 0.45;
     }
   } else if (role === 'prop') {
-    out.envMapIntensity = rtxEnabledState ? 1.1 : 0.65;
+    out.envMapIntensity = rtxEnabledState ? 0.85 : 0.55;
   } else {
-    out.envMapIntensity = rtxEnabledState ? 0.88 : 0.55;
+    out.envMapIntensity = rtxEnabledState ? 0.75 : 0.48;
   }
 
   trackedGlbMats.add(out);
   return out;
 }
 
-function prepareScene(scene: THREE.Group, role: 'car' | 'building' | 'human' | 'prop', castShadow = true): THREE.Group {
+function prepareScene(scene: THREE.Group, role: 'car' | 'heroCar' | 'building' | 'human' | 'prop', castShadow = true): THREE.Group {
   scene.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
@@ -228,7 +228,8 @@ export function preloadGlbAssets(): void {
     jobs.push({
       relPath,
       onSuccess: (gltf) => {
-        carTemplates.set(k, prepareScene(gltf.scene, 'car', true));
+        const role = k === 'hyper' || k === 'sports' ? 'heroCar' : 'car';
+        carTemplates.set(k, prepareScene(gltf.scene, role, true));
       },
     });
   }
@@ -316,7 +317,12 @@ export function preloadGlbAssets(): void {
 
   let cursor = 0;
   let inFlight = 0;
-  const MAX_CONCURRENT = 4;
+  // Stream max 2 handcrafted .glb files concurrently with a gentle main-thread breather between parses
+  const MAX_CONCURRENT = 2;
+
+  const schedulePump = () => {
+    setTimeout(pump, 42);
+  };
 
   const runJob = (job: LoadJob, attempt: number) => {
     const url = resolveModelUrl(job.relPath);
@@ -332,17 +338,17 @@ export function preloadGlbAssets(): void {
           console.warn(`[GLB] Post-process failed for ${job.relPath}:`, err);
         } finally {
           inFlight--;
-          pump();
+          schedulePump();
         }
       },
       undefined,
       () => {
         if (attempt < 2) {
-          setTimeout(() => runJob(job, attempt + 1), 150 * attempt);
+          setTimeout(() => runJob(job, attempt + 1), 180 * attempt);
         } else {
           failedCount++;
           inFlight--;
-          pump();
+          schedulePump();
         }
       },
     );
@@ -418,9 +424,20 @@ function getCachedPaintMat(templateKey: string, src: THREE.Material, paintHex: n
   const isPaint = n === 'paint' || n === 'body_color' || n === 'body' || n === 'main';
   if (!isPaint) return src;
 
-  const cacheKey = `${templateKey}|${src.uuid}|${paintHex.toString(16)}`;
+  // Quantize color subtly into 4-bit channels so repeated traffic spawns share cached GPU shaders cleanly
+  const qr = ((paintHex >> 16) & 0xf0) | 0x08;
+  const qg = ((paintHex >> 8) & 0xf0) | 0x08;
+  const qb = (paintHex & 0xf0) | 0x08;
+  const qHex = (qr << 16) | (qg << 8) | qb;
+
+  const cacheKey = `${templateKey}|${src.uuid}|${qHex.toString(16)}`;
   const existing = sharedPaintMats.get(cacheKey);
   if (existing) return existing;
+  // Cap total cached paint shader variants to guarantee flat VRAM footprint
+  if (sharedPaintMats.size >= 64) {
+    const fallback = sharedPaintMats.values().next().value;
+    if (fallback) return fallback;
+  }
 
   const cloned = src.clone() as THREE.MeshStandardMaterial;
   cloned.color.setHex(paintHex);

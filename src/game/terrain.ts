@@ -205,43 +205,232 @@ export function deckHeight(x: number, z: number, curY = 0): number {
   return best > 0 ? best : 0;
 }
 
-// ------------------------------------------------------------------ 10km terrain height & biomes
-/** True if (x, z) is in the open ocean bay (non-land water). */
+// ------------------------------------------------------------------ 10km natural rugged coastline, beaches, forests & hills
+
+export interface BeachZone {
+  id: string;
+  name: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  style: 'boardwalk' | 'cove' | 'lagoon' | 'headland' | 'island';
+}
+
+export interface ForestZone {
+  id: string;
+  name: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  biome: 'pine' | 'redwood' | 'oak' | 'palm';
+  density: number;
+}
+
+export interface HillZone {
+  id: string;
+  name: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  peakHeight: number;
+}
+
+export interface CoastalIslet {
+  id: string;
+  name: string;
+  cx: number;
+  cz: number;
+  r: number;
+  peakY: number;
+}
+
+export const COASTAL_ISLETS: readonly CoastalIslet[] = [
+  { id: 'pelican_key', name: 'PELICAN KEY', cx: 1080, cz: 1960, r: 165, peakY: 9.5 },
+  { id: 'palm_cay', name: 'PALM CAY', cx: -480, cz: 2180, r: 135, peakY: 7.2 },
+];
+
+export const BEACH_ZONES: readonly BeachZone[] = [
+  { id: 'ocean_beach', name: 'OCEAN BEACH BOARDWALK', cx: -40, cz: 568, rx: 640, rz: 58, style: 'boardwalk' },
+  { id: 'sunset_cove', name: 'SUNSET COVE BEACH', cx: -1120, cz: 2150, rx: 460, rz: 540, style: 'cove' },
+  { id: 'emerald_cove', name: 'EMERALD COVE BEACH', cx: 1580, cz: 590, rx: 720, rz: 155, style: 'lagoon' },
+  { id: 'coral_point', name: 'CORAL POINT BEACH', cx: 3060, cz: 1420, rx: 620, rz: 290, style: 'headland' },
+  { id: 'nova_keys_beach', name: 'NOVA KEYS WHITE SANDS', cx: 300, cz: 2740, rx: 380, rz: 155, style: 'island' },
+  { id: 'pelican_beach', name: 'PELICAN KEY COVE', cx: 1080, cz: 1960, rx: 170, rz: 170, style: 'island' },
+];
+
+export const FOREST_ZONES: readonly ForestZone[] = [
+  { id: 'whispering_pines', name: 'WHISPERING PINES FOREST', cx: -1720, cz: -2280, rx: 1080, rz: 960, biome: 'pine', density: 1.0 },
+  { id: 'redwood_ridge', name: 'REDWOOD RIDGE NATIONAL FOREST', cx: 1520, cz: -2340, rx: 1240, rz: 1020, biome: 'redwood', density: 1.05 },
+  { id: 'emerald_woodland', name: 'EMERALD HILLS WOODLAND', cx: 2380, cz: -960, rx: 940, rz: 450, biome: 'oak', density: 0.9 },
+  { id: 'palm_hammock', name: 'PALM HAMMOCK COASTAL RESERVE', cx: 3020, cz: 620, rx: 620, rz: 520, biome: 'palm', density: 0.85 },
+  { id: 'pinecrest_woods', name: 'PINECREST FOOTHILLS WOODS', cx: -1780, cz: -920, rx: 620, rz: 430, biome: 'pine', density: 0.85 },
+];
+
+export const HILL_ZONES: readonly HillZone[] = [
+  { id: 'mount_nova', name: 'MOUNT NOVA RIDGE', cx: -1240, cz: -3620, rx: 1450, rz: 920, peakHeight: 68 },
+  { id: 'north_ridge', name: 'NORTH RIDGE HIGHLANDS', cx: 1280, cz: -3580, rx: 1520, rz: 960, peakHeight: 64 },
+  { id: 'emerald_bluffs', name: 'EMERALD COASTAL BLUFFS', cx: 3420, cz: -1480, rx: 980, rz: 940, peakHeight: 48 },
+  { id: 'redrock_mesas', name: 'REDROCK CANYON MESAS', cx: -3520, cz: -1180, rx: 980, rz: 1080, peakHeight: 42 },
+  { id: 'coral_overlook', name: 'CORAL POINT OVERLOOK', cx: 3180, cz: 820, rx: 560, rz: 460, peakHeight: 26 },
+];
+
+/** Deterministic smooth 2D trigonometric fractal noise in [-1, 1] for organic jagged coastlines & ridges. */
+function coastFbm(u: number, seed = 0): number {
+  return (
+    Math.sin(u * 0.00145 + seed) * 0.52 +
+    Math.sin(u * 0.0037 - seed * 1.7 + 1.1) * 0.28 +
+    Math.cos(u * 0.0089 + seed * 0.6) * 0.14 +
+    Math.sin(u * 0.0195 - seed * 2.1) * 0.06
+  );
+}
+
+/** Organic sculpted radius for Nova Keys Resort Island and offshore islets. */
+export function islandRadiusAt(baseR: number, angle: number, seed = 0): number {
+  const lobe =
+    Math.sin(angle * 3 + seed) * 0.095 +
+    Math.cos(angle * 5 - seed * 1.4) * 0.055 +
+    Math.sin(angle * 8 + seed * 2.2) * 0.025;
+  return baseR * (1 + lobe);
+}
+
+/**
+ * Organic southern coastline Z coordinate at world X — replaces a ruler-straight shoreline
+ * with natural coves, bays, rocky headlands, and peninsulas while keeping downtown Ocean Beach flush.
+ */
+export function coastlineZAt(x: number): number {
+  // Downtown Ocean Beach crescent stays right around z = 612 (curving gently at edges)
+  if (x >= -640 && x <= 560) {
+    const gentle = Math.sin((x + 60) * 0.0042) * 6 + Math.cos(x * 0.011) * 3;
+    return 612 + gentle;
+  }
+  // West: Sunset Cove Bay sweeps south into the rugged Golden Dunes Peninsula
+  if (x < -640) {
+    const t = smoothVal(-640, -1420, x);
+    const peninsulaBase = lerpVal(612, 3920, t);
+    // Natural jagged western coves & coastal promontories
+    const sunsetCoveIndent = -Math.exp(-Math.pow((x + 1140) / 310, 2)) * 540;
+    const rugged = coastFbm(x, 0.7) * 420 * smoothVal(-640, -1100, x);
+    return peninsulaBase + sunsetCoveIndent + rugged;
+  }
+  // East: Emerald Cove Lagoon -> Coral Point Peninsula -> Driftwood Bay
+  const emeraldBay = -Math.exp(-Math.pow((x - 1560) / 480, 2)) * 125;
+  const coralPeninsula = Math.exp(-Math.pow((x - 3080) / 560, 2)) * 1120;
+  const eastFade = smoothVal(560, 1050, x);
+  const rugged = coastFbm(x, 2.3) * 245 * eastFade;
+  return 616 + emeraldBay + coralPeninsula + rugged;
+}
+
+/** True if (x, z) is beyond the rugged natural ocean perimeter of the 10 km San Nova peninsula. */
+export function isOuterPerimeterOcean(x: number, z: number): boolean {
+  // Rugged western ocean edge (carved cliffs & sandy bays along x ~ -4520)
+  const westEdge = -4540 + coastFbm(z, 3.1) * 290;
+  if (x < westEdge) return true;
+  // Rugged eastern ocean edge (coastal headland cliffs & coves along x ~ +4520)
+  const eastEdge = 4540 + coastFbm(z, 5.2) * 310;
+  if (x > eastEdge) return true;
+  // Rugged northern fjord / sea cliff edge (z ~ -4580, keeping highway end at -4650 clear near x=0)
+  const northEdge = -4580 + coastFbm(x, 1.9) * 240;
+  if (z < -4760) return true;
+  if (z < northEdge && Math.abs(x) > 160) return true;
+  return false;
+}
+
+/** True if (x, z) is in the open ocean bay or rugged perimeter sea (non-land water). */
 export function isOceanAt(x: number, z: number): boolean {
-  // Nova Keys Resort Island in the southern ocean
+  // Nova Keys Resort Island (organic sculpted island shore)
   const isl = DECK.ISLAND;
-  const di = Math.hypot(x - isl.cx, z - isl.cz);
-  if (di < isl.r) return false;
-  // West Golden Dunes Peninsula extends south down to z = 4500 for x < -920
-  const coastLineZ = x < -920
-    ? 4450 + Math.sin(x * 0.0022) * 180
-    : x < -680
-      ? lerpVal(4450, 612, smoothVal(-920, -680, x))
-      : x > 3200
-        ? 612 + smoothVal(3200, 3900, x) * 1400
-        : 612;
-  return z > coastLineZ;
+  const dxI = x - isl.cx;
+  const dzI = z - isl.cz;
+  const di = Math.hypot(dxI, dzI);
+  if (di < islandRadiusAt(isl.r, Math.atan2(dzI, dxI), 0.4)) return false;
+
+  // Offshore natural coastal islets (Pelican Key & Palm Cay)
+  for (let i = 0; i < COASTAL_ISLETS.length; i++) {
+    const it = COASTAL_ISLETS[i];
+    const dx = x - it.cx;
+    const dz = z - it.cz;
+    if (Math.hypot(dx, dz) < islandRadiusAt(it.r, Math.atan2(dz, dx), 1.7 + i * 2.1)) return false;
+  }
+
+  if (isOuterPerimeterOcean(x, z)) return true;
+  return z > coastlineZAt(x);
+}
+
+/** Returns the named forest biome covering (x, z), if any, with organic natural woodland borders. */
+export function forestAt(x: number, z: number): ForestZone | null {
+  for (let i = 0; i < FOREST_ZONES.length; i++) {
+    const f = FOREST_ZONES[i];
+    const dx = x - f.cx;
+    const dz = z - f.cz;
+    const nx = dx / f.rx;
+    const nz = dz / f.rz;
+    const r2 = nx * nx + nz * nz;
+    if (r2 > 1.75) continue;
+    const ang = Math.atan2(nz, nx);
+    const seed = 1.3 + i * 2.17;
+    // Multi-frequency angular peninsulas + 2D spatial noise so forest borders look natural, never oval
+    const lobes =
+      Math.sin(ang * 3 + seed) * 0.16 +
+      Math.cos(ang * 5 - seed * 1.3) * 0.11 +
+      Math.sin(ang * 7 + seed * 0.8) * 0.06;
+    const spatial =
+      coastFbm(x * 1.35 + z * 0.65, seed) * 0.16 +
+      coastFbm(z * 1.4 - x * 0.75, seed + 4.1) * 0.12;
+    const boundary = Math.max(0.45, 0.94 + lobes + spatial);
+    if (r2 <= boundary * boundary) return f;
+  }
+  return null;
+}
+
+/** Returns the named beach zone covering (x, z), if any. */
+export function beachAt(x: number, z: number): BeachZone | null {
+  for (const b of BEACH_ZONES) {
+    const nx = (x - b.cx) / b.rx;
+    const nz = (z - b.cz) / b.rz;
+    if (nx * nx + nz * nz <= 1.0) return b;
+  }
+  return null;
 }
 
 /** Smooth continuous procedural terrain height for the 10km x 10km map. Core city is 0. */
 export function terrainHeightAt(x: number, z: number): number {
   // Core city + inner beach strip stays flat at 0 so all buildings/roads/missions sit flush
-  if (Math.abs(x) <= 720 && z >= -720 && z <= 660) return 0;
+  if (Math.abs(x) <= 720 && z >= -720 && z <= 610) return 0;
 
   // Nova Keys Island (southern ocean causeway destination)
   const isl = DECK.ISLAND;
-  const di = Math.hypot(x - isl.cx, z - isl.cz);
-  if (di < isl.r + 60) {
-    const islandT = 1 - smoothVal(isl.r * 0.72, isl.r + 45, di);
-    const mound = Math.sin(x * 0.012) * Math.cos(z * 0.012) * 2.2 + 2.4;
+  const dxI = x - isl.cx;
+  const dzI = z - isl.cz;
+  const di = Math.hypot(dxI, dzI);
+  const islR = islandRadiusAt(isl.r, Math.atan2(dzI, dxI), 0.4);
+  if (di < islR + 70) {
+    const islandT = 1 - smoothVal(islR * 0.68, islR + 48, di);
+    const mound = Math.sin(x * 0.011) * Math.cos(z * 0.011) * 2.6 + 3.2;
     return Math.max(-1.2, lerpVal(-1.2, mound, islandT));
+  }
+
+  // Offshore scenic islets
+  for (let i = 0; i < COASTAL_ISLETS.length; i++) {
+    const it = COASTAL_ISLETS[i];
+    const dx = x - it.cx;
+    const dz = z - it.cz;
+    const d = Math.hypot(dx, dz);
+    const r = islandRadiusAt(it.r, Math.atan2(dz, dx), 1.7 + i * 2.1);
+    if (d < r + 55) {
+      const t = 1 - smoothVal(r * 0.35, r + 35, d);
+      const ridge = it.peakY * t + Math.sin(x * 0.025 + z * 0.02) * 1.2 * t;
+      return Math.max(-1.2, lerpVal(-1.2, ridge, smoothVal(r + 35, r * 0.72, d)));
+    }
   }
 
   if (isOceanAt(x, z)) return -1.2;
 
   // Smooth transition away from the flat city core
   const dxCore = Math.max(0, Math.abs(x) - 720);
-  const dzCore = z < -720 ? -720 - z : z > 660 ? z - 660 : 0;
+  const dzCore = z < -720 ? -720 - z : z > 610 ? z - 610 : 0;
   const coreFade = smoothVal(0, 260, Math.hypot(dxCore, dzCore));
 
   // Flatten smoothly along all outer expressways & interchanges so terrain triangles never clip road shoulders
@@ -282,29 +471,55 @@ export function terrainHeightAt(x: number, z: number): number {
   );
   const lmFlatten = smoothVal(90, 210, landmarkDist);
 
+  // Base biome undulation with organic undulating desert-to-meadow transitions
+  const desertWestEdge = -880 + coastFbm(z, 4.1) * 160;
   let h = 0;
-  if (x < -740) {
-    // Golden Dunes & Western Desert: wind-swept rolling sand dunes (drivable)
-    const d1 = Math.sin(x * 0.0055 + z * 0.0028) * 6.5;
-    const d2 = Math.cos(x * 0.011 - z * 0.0075) * 3.2;
-    const d3 = Math.sin((x + z) * 0.022) * 1.1;
-    h = Math.max(0.2, 6.2 + d1 + d2 + d3);
+  if (x < desertWestEdge) {
+    // Golden Dunes & Western Desert: wind-swept rolling dunes + Redrock foothills
+    const d1 = Math.sin(x * 0.0052 + z * 0.0029) * 7.2;
+    const d2 = Math.cos(x * 0.0108 - z * 0.0072) * 3.5;
+    const d3 = Math.sin((x + z) * 0.021) * 1.25;
+    h = Math.max(0.25, 6.8 + d1 + d2 + d3);
   } else if (z < -740) {
-    // Northern San Nova Hills & Mountain Passes
-    const n1 = Math.sin(x * 0.0032) * Math.cos(z * 0.0038) * 18;
-    const n2 = Math.sin(x * 0.0078 + z * 0.0064) * 7.5;
-    const rise = smoothVal(-900, -4200, z) * 26;
-    h = Math.max(0, 5.0 + n1 + n2 + rise);
+    // Northern San Nova Hills & Alpine Forest Valleys
+    const n1 = Math.sin(x * 0.0031 + 0.4) * Math.cos(z * 0.0036) * 19;
+    const n2 = Math.sin(x * 0.0076 + z * 0.0062) * 8.2;
+    const ridgeNoise = Math.abs(Math.sin(x * 0.0022 - z * 0.0028)) * 11;
+    const rise = smoothVal(-880, -4150, z) * 28;
+    h = Math.max(0, 6.2 + n1 + n2 + ridgeNoise + rise);
   } else {
-    // Eastern Coastal Plains & Mesas
-    const e1 = Math.sin(x * 0.0045 + z * 0.004) * 8.0;
-    const e2 = Math.cos(x * 0.009 - z * 0.006) * 3.4;
-    h = Math.max(0, 4.2 + e1 + e2);
+    // Eastern Coastal Hills, Emerald Bluffs & Coral Point Headland
+    const e1 = Math.sin(x * 0.0042 + z * 0.0038) * 10.5;
+    const e2 = Math.cos(x * 0.0088 - z * 0.0064) * 4.4;
+    h = Math.max(0, 5.2 + e1 + e2);
   }
 
-  // Coastal slope down to sea level near z = 612 (east of dunes)
-  if (x >= -740 && z > 420 && z <= 640) {
-    h *= 1 - smoothVal(420, 610, z);
+  // Sculpted Named Mountain Ridges & Coastal Hills (ridged Gaussian domes + micro-strata)
+  for (const hz of HILL_ZONES) {
+    const nx = (x - hz.cx) / hz.rx;
+    const nz = (z - hz.cz) / hz.rz;
+    const r2 = nx * nx + nz * nz;
+    if (r2 < 1.35) {
+      const dome = Math.exp(-r2 * 2.15);
+      const ridgeCrest = 0.78 + 0.22 * (1 - Math.abs(Math.sin(x * 0.0045 - z * 0.0039)));
+      h += hz.peakHeight * dome * ridgeCrest;
+    }
+  }
+
+  // Natural tapering down toward every rugged coastline & beach cove (creates natural beaches + coastal cliffs)
+  const coastZ = coastlineZAt(x);
+  const distToSouthCoast = coastZ - z;
+  if (distToSouthCoast < 210) {
+    const beachSlope = smoothVal(0, 195, Math.max(0, distToSouthCoast));
+    h *= beachSlope;
+  }
+  // Steep dramatic coastal bluffs along west/east/north perimeter edges tapering into ocean
+  const westEdgeDist = x - (-4540 + coastFbm(z, 3.1) * 290);
+  const eastEdgeDist = (4540 + coastFbm(z, 5.2) * 310) - x;
+  const northEdgeDist = z - (-4580 + coastFbm(x, 1.9) * 240);
+  const edgeDist = Math.min(westEdgeDist, eastEdgeDist, Math.abs(x) > 160 ? northEdgeDist : 999);
+  if (edgeDist < 220) {
+    h *= smoothVal(0, 180, Math.max(0, edgeDist));
   }
 
   return h * coreFade * hwFlatten * lmFlatten * apFlatten * subFlatten * gasFlatten;
@@ -360,23 +575,43 @@ export function surfaceAt(x: number, z: number, curY = 0): SurfaceType {
   }
   // Nova Keys Resort Island beach rim
   const isl = DECK.ISLAND;
-  const di = Math.hypot(x - isl.cx, z - isl.cz);
-  if (di < isl.r) {
-    if (di > isl.r - 45) return 'wet_sand';
-    if (di > isl.r - 170) return 'sand';
+  const dxI = x - isl.cx, dzI = z - isl.cz;
+  const di = Math.hypot(dxI, dzI);
+  const islR = islandRadiusAt(isl.r, Math.atan2(dzI, dxI), 0.4);
+  if (di < islR) {
+    if (di > islR - 42) return 'wet_sand';
+    if (di > islR - 155) return 'sand';
     return 'grass';
   }
-  // Main San Nova Beachfront strip (south of downtown)
-  if (z >= 522 && z <= 616 && x >= -920) {
+  // Offshore coastal islets
+  for (let i = 0; i < COASTAL_ISLETS.length; i++) {
+    const it = COASTAL_ISLETS[i];
+    const dx = x - it.cx, dz = z - it.cz;
+    const d = Math.hypot(dx, dz);
+    const r = islandRadiusAt(it.r, Math.atan2(dz, dx), 1.7 + i * 2.1);
+    if (d < r) return d > r - 28 ? 'wet_sand' : d > r - 76 ? 'sand' : 'grass';
+  }
+  // Dynamic natural sandy shoreline band along EVERY southern cove & beach (Ocean Beach, Sunset Cove, Emerald Cove, Coral Point)
+  const coastZ = coastlineZAt(x);
+  const shoreDist = coastZ - z;
+  if (x >= -640 && x <= 560 && z >= 522 && z <= coastZ + 4) {
     return z >= 596 ? 'wet_sand' : 'sand';
   }
-  // Vast Western Golden Dunes & Desert Biome
-  if (x < -740) {
-    if (z > 4320) return 'wet_sand';
+  if (shoreDist >= -2 && shoreDist <= 135) {
+    return shoreDist <= 28 ? 'wet_sand' : 'sand';
+  }
+  // Western sandy perimeter bays & Vast Western Golden Dunes (organic undulating boundary)
+  const desertWestEdge = -880 + coastFbm(z, 4.1) * 190;
+  const desertNorthEdge = -520 + coastFbm(x, 2.7) * 250;
+  if (x < desertWestEdge) {
+    if (shoreDist < 180) return 'wet_sand';
+    // Northern Whispering Pines & Pinecrest Foothills are lush forest grass/dirt, south is Golden Dunes
+    if (z < desertNorthEdge) return terrainHeightAt(x, z) > 26 ? 'dirt' : 'grass';
     return 'sand';
   }
-  // Northern Hills & Eastern Plains
-  if (z < -740) return terrainHeightAt(x, z) > 22 ? 'dirt' : 'grass';
+  // Northern & Eastern Highlands / Rocky Mountain Peaks
+  const h = terrainHeightAt(x, z);
+  if (h > 28) return 'dirt';
   return 'grass';
 }
 
@@ -385,8 +620,7 @@ export function sandFactorAt(x: number, z: number, curY = 0): number {
   const s = surfaceAt(x, z, curY);
   if (s === 'wet_sand') return 0.4;
   if (s === 'sand') {
-    // Deeper, looser sand further out in the Golden Dunes
-    const duneDepth = x < -950 ? clampVal(0.8 + Math.abs(Math.sin(x * 0.013 + z * 0.011)) * 0.2, 0.8, 1.0) : 0.72;
+    const duneDepth = x < -950 && z > -480 ? clampVal(0.8 + Math.abs(Math.sin(x * 0.013 + z * 0.011)) * 0.2, 0.8, 1.0) : 0.72;
     return duneDepth;
   }
   return 0;
@@ -412,10 +646,16 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
   if (x >= ap.x0 - 30 && x <= ap.x1 + 30 && z >= ap.z0 - 30 && z <= ap.z1 + 50) return 'SAN NOVA INTL AIRPORT';
   const isl = DECK.ISLAND;
   if (Math.hypot(x - isl.cx, z - isl.cz) < isl.r + 30) return 'NOVA KEYS RESORT ISLAND';
-  if (z > 522 && z < 650 && x >= -800 && x <= 800) return 'OCEAN BEACH BOARDWALK';
-  if (x < -740) return z > 1200 ? 'SOUTH GOLDEN DUNES' : 'WEST GOLDEN DUNES';
+  for (const it of COASTAL_ISLETS) {
+    if (Math.hypot(x - it.cx, z - it.cz) < it.r + 25) return it.name;
+  }
+  const b = beachAt(x, z);
+  if (b && !isOceanAt(x, z)) return b.name;
+  const f = forestAt(x, z);
+  if (f && !isOceanAt(x, z)) return f.name;
+  if (x < -740 && z >= -480) return z > 1200 ? 'SOUTH GOLDEN DUNES' : 'WEST GOLDEN DUNES';
   if (z < -740) return 'NORTH SAN NOVA HILLS';
-  if (x > 740) return 'EAST HARBOR & PLAINS';
+  if (x > 740) return 'EMERALD COAST & HILLS';
   if (z >= 360 && x <= 220) return 'OCEAN BEACH ART DECO';
   if (z >= 320 && x > 220) return 'VICE MARINA & PORT';
   if (Math.abs(x) < 200 && Math.abs(z) < 200) return 'DOWNTOWN FINANCIAL CORE';

@@ -4,6 +4,7 @@ import { MobileControls } from './components/MobileControls';
 import { PhoneOverlay } from './components/PhoneOverlay';
 import { BankModal } from './components/BankModal';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
+import { GoogleMapsModal } from './components/GoogleMapsModal';
 
 type Toast = { id: number; text: string; kind: string };
 type Banner = { kind: 'wasted' | 'passed' | 'failed'; title: string; sub?: string } | null;
@@ -256,12 +257,6 @@ export default function App() {
     setGeminiNpcsEnabled(next);
     g?.setGeminiNpcsEnabled(next);
   };
-  const onMapClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const c = e.currentTarget;
-    const r = c.getBoundingClientRect();
-    g?.mapClick(((e.clientX - r.left) / r.width) * c.width, ((e.clientY - r.top) / r.height) * c.height);
-  };
-
   const playing = phase === 'playing' && hud;
   const isMobileHud = Boolean(hud?.mobileMode);
   const bannerColors = { wasted: 'text-red-600', passed: 'text-amber-300', failed: 'text-red-500' } as const;
@@ -817,33 +812,9 @@ export default function App() {
         <MobileControls game={g} hud={hud} />
       )}
 
-      {/* ------------------------------------------------------------ full map */}
-      {playing && hud.mapOpen && !hud.paused && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/85 p-4">
-          <div className="flex h-full max-h-[850px] w-full max-w-[820px] flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="gta-font whitespace-nowrap text-xl tracking-widest text-white sm:text-2xl">SAN NOVA · 10 KM × 10 KM</div>
-              <div className="flex flex-wrap gap-2.5 text-xs text-white/85">
-                <span><b className="text-yellow-300">●</b> Mission</span>
-                <span><b className="text-emerald-400">$</b> NovaBank</span>
-                <span><b className="text-amber-300">?</b> Random Event</span>
-                <span><b className="text-sky-400">●</b> Police</span>
-                <span><b className="text-red-400">●</b> Hospital</span>
-                <span><b className="text-orange-300">●</b> Ammu-Nation</span>
-                <span><b className="text-sky-300">✈</b> Airport</span>
-                <span><b className="text-fuchsia-400">●</b> GPS</span>
-              </div>
-              <button onClick={() => g?.setMapOpen(false)} className="whitespace-nowrap rounded bg-white/15 px-4 py-1.5 text-sm font-semibold hover:bg-white/25">Close (M)</button>
-            </div>
-            <canvas
-              ref={(c) => g?.attachFullmap(c)}
-              width={800}
-              height={800}
-              onClick={onMapClick}
-              className="mx-auto aspect-square min-h-0 max-h-full w-auto flex-1 cursor-crosshair rounded-lg border border-white/20 bg-black"
-            />
-          </div>
-        </div>
+      {/* ------------------------------------------------------------ Google Maps-style Zoomable 10km Explorer */}
+      {playing && hud.mapOpen && !hud.paused && g && (
+        <GoogleMapsModal game={g} onClose={() => g.setMapOpen(false)} />
       )}
 
       {/* ------------------------------------------------------------ pause */}
@@ -1061,7 +1032,7 @@ export default function App() {
                 </div>
                 <div>
                   <div className="mb-1 text-xs font-bold tracking-[0.3em] text-white/50">TIME OF DAY · {hud.time}</div>
-                  <input type="range" min={0} max={23.9} step={0.1} defaultValue={g?.hour ?? 9.4} onChange={(e) => { if (g) g.hour = +e.target.value; }} className="w-full accent-amber-400" />
+                  <input type="range" min={0} max={23.9} step={0.1} defaultValue={g?.hour ?? 11.2} onChange={(e) => { if (g) g.hour = +e.target.value; }} className="w-full accent-amber-400" />
                 </div>
                 <div>
                   <div className="mb-1 text-xs font-bold tracking-[0.26em] text-amber-300">

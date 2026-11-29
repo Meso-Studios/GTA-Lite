@@ -1,13 +1,39 @@
-// 10km x 10km Minimap, full map, and GPS route rendering on a 2048x2048 offscreen canvas.
-import { DECK, HALF, NB, OUTER_HIGHWAYS, P, WORLD_HALF, roadLine } from './config';
+// 10km x 10km Minimap, Google Maps-style Zoomable Explorer (Default / Terrain / Satellite),
+// and GPS route rendering backed by crisp rugged-coastline offscreen raster layers.
+import {
+  BEACH_ZONES,
+  COASTAL_ISLETS,
+  DECK,
+  FOREST_ZONES,
+  HALF,
+  HILL_ZONES,
+  NB,
+  OUTER_HIGHWAYS,
+  P,
+  RURAL_GAS_STATIONS,
+  SUBURBAN_ZONES,
+  WORLD_HALF,
+  beachAt,
+  forestAt,
+  isOceanAt,
+  roadLine,
+  surfaceAt,
+  terrainHeightAt,
+} from './config';
 import { ATM_LOCATIONS, BANK_BRANCHES } from './bankingSystem';
+import {
+  MapLayerStyle,
+  MapViewportState,
+  pixelsPerMeter,
+  worldToScreen,
+} from './mapViewport';
 import type { CityData } from './city';
 import type { Game } from './Game';
 
 const MIN_X = -WORLD_HALF, MIN_Z = -WORLD_HALF, MAX_X = WORLD_HALF, MAX_Z = WORLD_HALF;
 const MW = MAX_X - MIN_X; // 10000 x 10000 m
-const TEX = 2048;
-const SCALE = TEX / MW; // 0.2048 px per meter
+const TEX = 1024; // Crisp fast offscreen raster resolution (1px ≈ 9.76m) + vector overlays at native DPR
+const SCALE = TEX / MW;
 const SLABS = new Set(['#5b6b4a', '#6c675e', '#4f7a3a', '#5b5d60', '#8a8160', '#55575c']);
 
 function shade(hex: string, k: number) {
@@ -18,121 +44,405 @@ function shade(hex: string, k: number) {
 const toX = (x: number) => (x - MIN_X) * SCALE;
 const toZ = (z: number) => (z - MIN_Z) * SCALE;
 
+export type MapPoiCategory =
+  | 'all'
+  | 'beaches'
+  | 'forests'
+  | 'services'
+  | 'entertainment'
+  | 'missions';
+
+export interface MapPoi {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: Exclude<MapPoiCategory, 'all'>;
+  kind: string;
+  x: number;
+  z: number;
+  badge: string;
+  color: string;
+  minZoom: number;
+}
+
+function renderTerrainPixels(
+  d: CanvasRenderingContext2D,
+  style: MapLayerStyle,
+) {
+  // Sample terrain at 512x512 (~19.5m/px) and scale cleanly into 1024x1024 for fast smooth coastlines (<25ms!)
+  const S = 512;
+  const off = document.createElement('canvas');
+  off.width = S;
+  off.height = S;
+  const od = off.getContext('2d')!;
+  const img = od.createImageData(S, S);
+  const data = img.data;
+  const step = MW / S;
+
+  for (let py = 0; py < S; py++) {
+    const wz = MIN_Z + (py + 0.5) * step;
+    for (let px = 0; px < S; px++) {
+      const wx = MIN_X + (px + 0.5) * step;
+      const idx = (py * S + px) * 4;
+      const ocean = isOceanAt(wx, wz);
+
+      if (ocean) {
+        const h = terrainHeightAt(wx, wz);
+        const shoal = Math.max(0, Math.min(1, (h + 4.8) / 4.5));
+        if (style === 'default') {
+          data[idx] = Math.round(162 + shoal * 24);
+          data[idx + 1] = Math.round(211 + shoal * 18);
+          data[idx + 2] = Math.round(252);
+        } else if (style === 'terrain') {
+          data[idx] = Math.round(148 + shoal * 30);
+          data[idx + 1] = Math.round(199 + shoal * 22);
+          data[idx + 2] = Math.round(244);
+        } else {
+          // Satellite deep navy fading to vibrant turquoise coastal shoals
+          data[idx] = Math.round(14 + shoal * 24);
+          data[idx + 1] = Math.round(58 + shoal * 88);
+          data[idx + 2] = Math.round(96 + shoal * 72);
+        }
+        data[idx + 3] = 255;
+        continue;
+      }
+
+      const h = terrainHeightAt(wx, wz);
+      const surf = surfaceAt(wx, wz, h);
+      const fz = forestAt(wx, wz);
+      const bz = beachAt(wx, wz);
+
+      let r = 242, g = 239, b = 233;
+
+      if (style === 'default') {
+        if (bz || surf === 'sand' || surf === 'wet_sand') {
+          r = bz ? 248 : 244;
+          g = bz ? 236 : 228;
+          b = bz ? 200 : 194;
+        } else if (fz) {
+          r = fz.biome === 'redwood' ? 182 : 196;
+          g = fz.biome === 'redwood' ? 222 : 232;
+          b = fz.biome === 'redwood' ? 180 : 194;
+        } else if (h > 20) {
+          const t = Math.min(1, (h - 20) / 45);
+          r = Math.round(234 - t * 18);
+          g = Math.round(236 - t * 18);
+          b = Math.round(226 - t * 16);
+        } else {
+          r = 242; g = 240; b = 234;
+        }
+      } else if (style === 'terrain') {
+        // Directional hillshade from NW sun
+        const hx = terrainHeightAt(wx + 24, wz) - h;
+        const hz = terrainHeightAt(wx, wz + 24) - h;
+        const shadeFactor = Math.max(0.76, Math.min(1.16, 1.0 - (hx * 0.025 + hz * 0.025)));
+        const contour = h > 6 && Math.abs((h % 12) - 6) < 0.55 ? 0.91 : 1.0;
+
+        if (bz || surf === 'sand' || surf === 'wet_sand') {
+          r = 247; g = 235; b = 198;
+        } else if (fz) {
+          r = 178; g = 216; b = 166;
+        } else if (h > 36) {
+          const t = Math.min(1, (h - 36) / 36);
+          r = Math.round(218 + t * 24);
+          g = Math.round(210 + t * 24);
+          b = Math.round(196 + t * 32);
+        } else if (h > 10) {
+          const t = Math.min(1, (h - 10) / 26);
+          r = Math.round(202 + t * 16);
+          g = Math.round(224 - t * 14);
+          b = Math.round(186 + t * 10);
+        } else {
+          r = 226; g = 236; b = 212;
+        }
+        r = Math.min(255, Math.round(r * shadeFactor * contour));
+        g = Math.min(255, Math.round(g * shadeFactor * contour));
+        b = Math.min(255, Math.round(b * shadeFactor * contour));
+      } else {
+        // Satellite aerial photography palette with subtle grain & hillshade
+        const hx = terrainHeightAt(wx + 22, wz) - h;
+        const hz = terrainHeightAt(wx, wz + 22) - h;
+        const sh = Math.max(0.75, Math.min(1.18, 1.0 - (hx * 0.028 + hz * 0.028)));
+        const grain = ((Math.sin(wx * 0.07 + wz * 0.05) + Math.cos(wx * 0.03 - wz * 0.08)) * 5);
+        if (bz || surf === 'sand' || surf === 'wet_sand') {
+          r = surf === 'wet_sand' ? 168 : 214;
+          g = surf === 'wet_sand' ? 150 : 194;
+          b = surf === 'wet_sand' ? 108 : 144;
+        } else if (fz) {
+          r = fz.biome === 'redwood' ? 42 : 48;
+          g = fz.biome === 'redwood' ? 84 : 98;
+          b = fz.biome === 'redwood' ? 44 : 52;
+        } else if (h > 32) {
+          const t = Math.min(1, (h - 32) / 36);
+          r = Math.round(108 + t * 44);
+          g = Math.round(112 + t * 40);
+          b = Math.round(104 + t * 42);
+        } else {
+          r = 82; g = 122; b = 68;
+        }
+        r = Math.max(0, Math.min(255, Math.round(r * sh + grain)));
+        g = Math.max(0, Math.min(255, Math.round(g * sh + grain)));
+        b = Math.max(0, Math.min(255, Math.round(b * sh + grain)));
+      }
+
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 255;
+    }
+  }
+  od.putImageData(img, 0, 0);
+  d.imageSmoothingEnabled = true;
+  d.drawImage(off, 0, 0, TEX, TEX);
+}
+
+function drawRoadsAndCity(
+  d: CanvasRenderingContext2D,
+  city: CityData,
+  style: MapLayerStyle,
+) {
+  const isSat = style === 'satellite';
+
+  // Core city blocks, parks & urban footprint
+  for (const r of city.mapRects) {
+    if (r.c === '#2a2d33') {
+      d.fillStyle = isSat ? '#586270' : '#ffffff';
+    } else if (r.c === '#4f7a3a') {
+      d.fillStyle = isSat ? '#3c7a38' : '#b7e4b2';
+    } else if (r.c === '#3b6f90') {
+      d.fillStyle = isSat ? '#216e96' : '#aadaff';
+    } else if (SLABS.has(r.c)) {
+      d.fillStyle = isSat ? shade(r.c, 0.55) : '#e5e7eb';
+    } else {
+      d.fillStyle = isSat ? shade(r.c, 0.82) : '#dcdfe4';
+    }
+    d.fillRect(toX(r.x0), toZ(r.z0), Math.max(1, (r.x1 - r.x0) * SCALE), Math.max(1, (r.z1 - r.z0) * SCALE));
+  }
+
+  // Pier
+  d.fillStyle = isSat ? '#8d6a42' : '#d6c6a8';
+  d.fillRect(toX(-154.5), toZ(606), Math.max(1.5, 9 * SCALE), 99 * SCALE);
+
+  // Outer 10km Expressways & Outer Beltway (Google Maps highway amber-yellow with casing!)
+  for (const h of OUTER_HIGHWAYS) {
+    const pad = isSat ? 0 : 1.4;
+    if (h.axis === 'x') {
+      const x = toX(h.a0);
+      const y = toZ(h.fixed - h.halfW);
+      const w = (h.a1 - h.a0) * SCALE;
+      const ht = Math.max(2.6, h.halfW * 2 * SCALE);
+      if (!isSat) {
+        d.fillStyle = '#e5b143';
+        d.fillRect(x, y - pad * 0.5, w, ht + pad);
+      }
+      d.fillStyle = isSat ? '#6f7885' : '#fde293';
+      d.fillRect(x, y, w, ht);
+    } else {
+      const x = toX(h.fixed - h.halfW);
+      const y = toZ(h.a0);
+      const w = Math.max(2.6, h.halfW * 2 * SCALE);
+      const ht = (h.a1 - h.a0) * SCALE;
+      if (!isSat) {
+        d.fillStyle = '#e5b143';
+        d.fillRect(x - pad * 0.5, y, w + pad, ht);
+      }
+      d.fillStyle = isSat ? '#6f7885' : '#fde293';
+      d.fillRect(x, y, w, ht);
+    }
+  }
+
+  // Cable-stayed Nova Keys Causeway Bridge
+  d.fillStyle = isSat ? '#7a8390' : '#fde293';
+  d.fillRect(toX(DECK.BRIDGE.x - 14), toZ(DECK.BRIDGE.z0), Math.max(2.4, 28 * SCALE), (DECK.BRIDGE.z1 - DECK.BRIDGE.z0) * SCALE);
+
+  // San Nova International Airport apron & runway
+  d.fillStyle = isSat ? '#404650' : '#dfe3e8';
+  d.fillRect(toX(DECK.AIRPORT.x0), toZ(DECK.AIRPORT.z0), (DECK.AIRPORT.x1 - DECK.AIRPORT.x0) * SCALE, (DECK.AIRPORT.z1 - DECK.AIRPORT.z0) * SCALE);
+  d.fillStyle = isSat ? '#22272f' : '#adb5bd';
+  d.fillRect(toX(DECK.AIRPORT.x0 + 35), toZ(DECK.AIRPORT.runwayZ - DECK.AIRPORT.runwayW / 2), (DECK.AIRPORT.x1 - DECK.AIRPORT.x0 - 70) * SCALE, Math.max(3, DECK.AIRPORT.runwayW * SCALE));
+  d.strokeStyle = 'rgba(255,255,255,0.85)';
+  d.lineWidth = 1.2;
+  d.setLineDash([4, 4]);
+  d.beginPath();
+  d.moveTo(toX(DECK.AIRPORT.x0 + 48), toZ(DECK.AIRPORT.runwayZ));
+  d.lineTo(toX(DECK.AIRPORT.x1 - 48), toZ(DECK.AIRPORT.runwayZ));
+  d.stroke();
+  d.setLineDash([]);
+}
+
 export class MapRenderer {
   base: HTMLCanvasElement;
+  private city: CityData;
+  private layers: Partial<Record<MapLayerStyle, HTMLCanvasElement>> = {};
 
   constructor(city: CityData) {
+    this.city = city;
+    // Build satellite/dark radar base immediately for the circular HUD minimap
+    this.base = this.getLayerCanvas('satellite');
+  }
+
+  /** Lazily generates and caches the 1024x1024 rugged-world base canvas for Default, Terrain, or Satellite view. */
+  getLayerCanvas(style: MapLayerStyle): HTMLCanvasElement {
+    const existing = this.layers[style];
+    if (existing) return existing;
     const c = document.createElement('canvas');
-    c.width = TEX; c.height = TEX;
+    c.width = TEX;
+    c.height = TEX;
     const d = c.getContext('2d')!;
+    renderTerrainPixels(d, style);
+    drawRoadsAndCity(d, this.city, style);
+    this.layers[style] = c;
+    return c;
+  }
 
-    // Base biome: Northern hills & Eastern plains (deep forest/meadow green)
-    d.fillStyle = '#1b2c21';
-    d.fillRect(0, 0, TEX, TEX);
+  /** Returns all searchable & clickable POIs across the 10km San Nova region for the Google Maps modal. */
+  getMapPois(g: Game): MapPoi[] {
+    const list: MapPoi[] = [];
+    const seen = new Set<string>();
+    const add = (poi: MapPoi) => {
+      const k = `${poi.kind}_${Math.round(poi.x / 10)}_${Math.round(poi.z / 10)}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      list.push(poi);
+    };
 
-    // Subtle elevation shading in North Hills
-    const hillGrad = d.createLinearGradient(0, 0, 0, toZ(-740));
-    hillGrad.addColorStop(0, '#2a342c');
-    hillGrad.addColorStop(1, '#1d3124');
-    d.fillStyle = hillGrad;
-    d.fillRect(toX(-740), 0, (MAX_X + 740) * SCALE, toZ(-740));
-
-    // Western Golden Dunes & Desert Biome (x < -740)
-    d.fillStyle = '#8b774d';
-    d.fillRect(0, 0, toX(-740), toZ(4450));
-    // Soft dune ripples
-    d.strokeStyle = 'rgba(220, 198, 148, 0.14)';
-    d.lineWidth = 3;
-    for (let z = -4800; z < 4400; z += 220) {
-      d.beginPath();
-      d.moveTo(0, toZ(z));
-      d.quadraticCurveTo(toX(-2900), toZ(z + 90), toX(-760), toZ(z - 40));
-      d.stroke();
+    // Missions
+    for (const m of g.missionGivers()) {
+      add({
+        id: `mission_${m.def.id}`,
+        name: m.def.title || m.name || 'Mission Giver',
+        subtitle: `Story Mission · ${m.name}`,
+        category: 'missions',
+        kind: 'mission',
+        x: m.x,
+        z: m.z,
+        badge: 'M',
+        color: '#f59e0b',
+        minZoom: 0.85,
+      });
+    }
+    if (g.randomEvents?.active && !g.randomEvents.active.resolved) {
+      add({
+        id: 'active_event',
+        name: g.randomEvents.active.def.title || 'Live World Event',
+        subtitle: 'Active Random Event',
+        category: 'missions',
+        kind: 'event',
+        x: g.randomEvents.active.x,
+        z: g.randomEvents.active.z,
+        badge: '?',
+        color: '#eab308',
+        minZoom: 0.85,
+      });
     }
 
-    // Southern Ocean Bay
-    d.fillStyle = '#0e344f';
-    d.fillRect(toX(-740), toZ(612), (MAX_X + 740) * SCALE, (MAX_Z - 612) * SCALE);
-    d.fillRect(0, toZ(4450), toX(-740), (MAX_Z - 4450) * SCALE);
+    // Beaches (6 distinct natural beaches)
+    for (const bz of BEACH_ZONES) {
+      add({
+        id: `beach_${bz.id}`,
+        name: bz.name,
+        subtitle: bz.style === 'island' ? 'Island Beach' : 'Coastal Beach',
+        category: 'beaches',
+        kind: 'beach',
+        x: bz.cx,
+        z: bz.cz,
+        badge: '☀',
+        color: '#0284c7',
+        minZoom: 0.85,
+      });
+    }
 
-    // Main San Nova Beachfront strip
-    d.fillStyle = '#8b7a52';
-    d.fillRect(toX(-740), toZ(522), (MAX_X + 740) * SCALE, 92 * SCALE);
+    // Forests & Hills
+    for (const fz of FOREST_ZONES) {
+      add({
+        id: `forest_${fz.id}`,
+        name: fz.name,
+        subtitle: `${fz.biome.charAt(0).toUpperCase() + fz.biome.slice(1)} Forest Reserve`,
+        category: 'forests',
+        kind: 'forest',
+        x: fz.cx,
+        z: fz.cz,
+        badge: '♣',
+        color: '#16a34a',
+        minZoom: 0.85,
+      });
+    }
+    for (const hz of HILL_ZONES) {
+      add({
+        id: `hill_${hz.id}`,
+        name: hz.name,
+        subtitle: `Peak Elevation ${hz.peakHeight}m`,
+        category: 'forests',
+        kind: 'hill',
+        x: hz.cx,
+        z: hz.cz,
+        badge: '▲',
+        color: '#65a30d',
+        minZoom: 1.0,
+      });
+    }
+    for (const isl of COASTAL_ISLETS) {
+      add({
+        id: `islet_${isl.id}`,
+        name: isl.name,
+        subtitle: 'Offshore Islet',
+        category: 'beaches',
+        kind: 'beach',
+        x: isl.cx,
+        z: isl.cz,
+        badge: '☀',
+        color: '#0ea5e9',
+        minZoom: 1.15,
+      });
+    }
 
-    // Nova Keys Resort Island
-    d.fillStyle = '#9c8a5c';
-    d.beginPath();
-    d.arc(toX(DECK.ISLAND.cx), toZ(DECK.ISLAND.cz), DECK.ISLAND.r * SCALE, 0, Math.PI * 2);
-    d.fill();
-    d.fillStyle = '#2a5a34';
-    d.beginPath();
-    d.arc(toX(DECK.ISLAND.cx), toZ(DECK.ISLAND.cz), (DECK.ISLAND.r - 120) * SCALE, 0, Math.PI * 2);
-    d.fill();
+    // City Services, Casinos, Dealerships, Airport, Landmarks & Gas Stations
+    for (const [n, p] of Object.entries(g.city.places)) {
+      if (n === 'hospital') add({ id: 'hospital', name: 'San Nova General Hospital', subtitle: '24/7 ER · Patient Rooms & Level 2 Wing', category: 'services', kind: 'hospital', x: p.x, z: p.z, badge: 'H', color: '#dc2626', minZoom: 0.85 });
+      else if (n === 'police') add({ id: 'police', name: 'San Nova Police HQ', subtitle: 'Law Enforcement Precinct', category: 'services', kind: 'police', x: p.x, z: p.z, badge: 'P', color: '#2563eb', minZoom: 0.85 });
+      else if (n === 'payspray') add({ id: 'payspray', name: "Pay 'n' Spray Customs", subtitle: 'Repair & Repaint Garage', category: 'services', kind: 'spray', x: p.x, z: p.z, badge: 'S', color: '#ea580c', minZoom: 1.4 });
+      else if (n === 'gunshop') add({ id: 'gunshop', name: 'Ammu-Nation Armory', subtitle: 'Firearms & Tactical Gear', category: 'services', kind: 'gun', x: p.x, z: p.z, badge: 'G', color: '#475569', minZoom: 1.4 });
+      else if (n === 'parking') add({ id: 'parking', name: 'Downtown Parking Garage', subtitle: 'Multi-Floor Structure', category: 'services', kind: 'parking', x: p.x, z: p.z, badge: 'PK', color: '#0284c7', minZoom: 1.8 });
+      else if (n === 'airport') add({ id: 'airport', name: 'San Nova International Airport', subtitle: 'Runway & Hangars', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
+      else if (n === 'resort') add({ id: 'resort', name: 'Nova Keys Ocean Resort', subtitle: 'Island Luxury Hotel', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'R', color: '#0d9488', minZoom: 0.85 });
+      else if (n === 'oasis') add({ id: 'oasis', name: 'Golden Dunes Oasis Motel', subtitle: 'Western Desert Outpost', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'O', color: '#d97706', minZoom: 0.9 });
+      else if (n === 'observatory') add({ id: 'observatory', name: 'North Ridge Observatory', subtitle: 'Mountain Peak Overlook', category: 'forests', kind: 'landmark', x: p.x, z: p.z, badge: '★', color: '#7c3aed', minZoom: 0.85 });
+    }
 
-    // Pier
-    d.fillStyle = '#7b5835';
-    d.fillRect(toX(-154.5), toZ(606), 9 * SCALE, 99 * SCALE);
-
-    // Outer 10km Expressways & Outer Beltway
-    d.fillStyle = '#5f697a';
-    for (const h of OUTER_HIGHWAYS) {
-      if (h.axis === 'x') {
-        d.fillRect(toX(h.a0), toZ(h.fixed - h.halfW), (h.a1 - h.a0) * SCALE, h.halfW * 2 * SCALE);
-      } else {
-        d.fillRect(toX(h.fixed - h.halfW), toZ(h.a0), h.halfW * 2 * SCALE, (h.a1 - h.a0) * SCALE);
+    // Enterable Casinos & Luxury Car Dealerships from doors
+    for (const door of g.city.doors) {
+      if (door.kind === 'casino') {
+        add({ id: `casino_${Math.round(door.x)}_${Math.round(door.z)}`, name: door.name, subtitle: 'Grand Casino & VIP Lounge', category: 'entertainment', kind: 'casino', x: door.x, z: door.z, badge: '♠', color: '#9333ea', minZoom: 1.1 });
+      } else if (door.kind === 'dealership') {
+        add({ id: `dealer_${Math.round(door.x)}_${Math.round(door.z)}`, name: door.name, subtitle: 'Exotic Car Dealership', category: 'entertainment', kind: 'dealership', x: door.x, z: door.z, badge: '🚗', color: '#db2777', minZoom: 1.1 });
       }
     }
 
-    // Core city blocks, roads, inner ring & bridge
-    for (const r of city.mapRects) {
-      if (r.c === '#2a2d33') d.fillStyle = '#7a879d';
-      else if (r.c === '#4f7a3a') d.fillStyle = '#2f5a2c';
-      else if (r.c === '#3b6f90') d.fillStyle = '#2d6a92';
-      else if (SLABS.has(r.c)) d.fillStyle = shade(r.c, 0.42);
-      else d.fillStyle = shade(r.c, 0.78);
-      d.fillRect(toX(r.x0), toZ(r.z0), Math.max(1, (r.x1 - r.x0) * SCALE), Math.max(1, (r.z1 - r.z0) * SCALE));
+    // Banks
+    for (const b of BANK_BRANCHES) {
+      add({ id: `bank_${b.id}`, name: b.name, subtitle: 'NovaBank Branch & Vault', category: 'services', kind: 'bank', x: b.x, z: b.z, badge: '$', color: '#059669', minZoom: 1.1 });
+    }
+    // Rural Gas Stations
+    for (const st of RURAL_GAS_STATIONS) {
+      add({ id: st.id, name: st.name, subtitle: 'Highway Fuel & Convenience', category: 'services', kind: 'gas', x: st.x, z: st.z, badge: '⛽', color: '#ea580c', minZoom: 1.3 });
+    }
+    // Suburbs
+    for (const sub of SUBURBAN_ZONES) {
+      add({
+        id: `sub_${sub.id}`,
+        name: sub.name,
+        subtitle: 'Residential Suburb',
+        category: 'entertainment',
+        kind: 'suburb',
+        x: (sub.x0 + sub.x1) * 0.5,
+        z: (sub.z0 + sub.z1) * 0.5,
+        badge: '⌂',
+        color: '#64748b',
+        minZoom: 1.25,
+      });
     }
 
-    // Subtle 1km grid lines across outer map for sense of 10km scale
-    d.strokeStyle = 'rgba(255,255,255,0.06)';
-    d.lineWidth = 1;
-    for (let g = -4000; g <= 4000; g += 1000) {
-      d.beginPath(); d.moveTo(toX(g), 0); d.lineTo(toX(g), TEX); d.stroke();
-      d.beginPath(); d.moveTo(0, toZ(g)); d.lineTo(TEX, toZ(g)); d.stroke();
-    }
-
-    // San Nova International Airport apron & runway
-    d.fillStyle = '#383d46';
-    d.fillRect(toX(DECK.AIRPORT.x0), toZ(DECK.AIRPORT.z0), (DECK.AIRPORT.x1 - DECK.AIRPORT.x0) * SCALE, (DECK.AIRPORT.z1 - DECK.AIRPORT.z0) * SCALE);
-    d.fillStyle = '#1b1f26';
-    d.fillRect(toX(DECK.AIRPORT.x0 + 35), toZ(DECK.AIRPORT.runwayZ - DECK.AIRPORT.runwayW / 2), (DECK.AIRPORT.x1 - DECK.AIRPORT.x0 - 70) * SCALE, DECK.AIRPORT.runwayW * SCALE);
-    d.strokeStyle = 'rgba(255,255,255,0.65)';
-    d.lineWidth = 1.5;
-    d.setLineDash([6, 6]);
-    d.beginPath();
-    d.moveTo(toX(DECK.AIRPORT.x0 + 50), toZ(DECK.AIRPORT.runwayZ));
-    d.lineTo(toX(DECK.AIRPORT.x1 - 50), toZ(DECK.AIRPORT.runwayZ));
-    d.stroke();
-    d.setLineDash([]);
-
-    // District labels on full map canvas
-    d.fillStyle = 'rgba(255,255,255,0.45)';
-    d.font = 'bold 26px sans-serif';
-    d.textAlign = 'center';
-    d.fillText('NORTH SAN NOVA HILLS', toX(1200), toZ(-2200));
-    d.fillText('GOLDEN DUNES', toX(-2600), toZ(1500));
-    d.fillText('SAN NOVA INTL AIRPORT', toX(1700), toZ(-455));
-    d.fillText('NOVA KEYS ISLAND', toX(DECK.ISLAND.cx), toZ(DECK.ISLAND.cz + 580));
-    d.fillStyle = 'rgba(210,235,215,0.58)';
-    d.font = 'bold 20px sans-serif';
-    d.fillText('NORTH PALMS SUBURBS', toX(0), toZ(-1180));
-    d.fillText('PALMETTO HEIGHTS', toX(-1040), toZ(-340));
-    d.fillText('BAYVIEW SUBURBS', toX(980), toZ(260));
-    d.fillStyle = 'rgba(255,235,170,0.65)';
-    d.font = 'bold 22px sans-serif';
-    d.fillText('SAN NOVA METRO · LEONIDA', toX(0), toZ(-680));
-
-    this.base = c;
+    return list;
   }
 
   private blips(g: Game) {
@@ -152,7 +462,6 @@ export class MapRenderer {
       else if (n === 'airport') list.push({ x: p.x, z: p.z, kind: 'airport', label: '✈' });
       else if (n.startsWith('gas_')) list.push({ x: p.x, z: p.z, kind: 'gas', label: 'F' });
     }
-    // NovaBank branches, ATMs & pulsing Random World Events
     for (const b of BANK_BRANCHES) list.push({ x: b.x, z: b.z, kind: 'bank', label: '$' });
     for (const a of ATM_LOCATIONS) list.push({ x: a.x, z: a.z, kind: 'atm', label: 'A' });
     if (g.randomEvents?.active && !g.randomEvents.active.resolved) {
@@ -170,7 +479,7 @@ export class MapRenderer {
       mission: '#ffd23d', goal: '#ffd23d', enemy: '#ff4040', vehicle: '#3dd6ff', item: '#ffd23d',
       hospital: '#ff5a5a', police: '#4a90ff', spray: '#ffb347', gun: '#e0e0e0', bank: '#34d399',
       parking: '#0ea5e9', atm: '#38bdf8', event: '#fbbf24',
-      waypoint: '#ff2fd0', package: '#ff9d2e', cop: '#ff3030', landmark: '#38d9a9', airport: '#38bdf8', gas: '#ff7b2e',
+      waypoint: '#ea4335', package: '#ff9d2e', cop: '#ff3030', landmark: '#38d9a9', airport: '#38bdf8', gas: '#ff7b2e',
     };
     const col = colors[kind] ?? '#fff';
     d.fillStyle = col;
@@ -195,8 +504,8 @@ export class MapRenderer {
       return;
     }
     if (kind === 'waypoint') {
-      d.beginPath(); d.arc(0, 0, 5 * s, 0, 7); d.fill(); d.stroke();
-      d.fillStyle = '#fff'; d.beginPath(); d.arc(0, 0, 1.8 * s, 0, 7); d.fill();
+      d.beginPath(); d.arc(0, 0, 5.2 * s, 0, 7); d.fill(); d.stroke();
+      d.fillStyle = '#fff'; d.beginPath(); d.arc(0, 0, 2 * s, 0, 7); d.fill();
       return;
     }
     d.beginPath(); d.arc(0, 0, 6 * s, 0, 7); d.fill(); d.stroke();
@@ -211,7 +520,7 @@ export class MapRenderer {
   private route(d: CanvasRenderingContext2D, g: Game, lw: number) {
     const r = g.route;
     if (!r || r.length < 2) return;
-    d.strokeStyle = '#ff2fd0';
+    d.strokeStyle = '#1a73e8';
     d.lineWidth = lw;
     d.lineJoin = 'round';
     d.lineCap = 'round';
@@ -246,7 +555,7 @@ export class MapRenderer {
         case 'office': box(-4, 1.8, 8, 1, '#2f4858'); for (let i = 0; i < 4; i++) box(-7.2 + (i % 2) * 6, -3.6 + Math.floor(i / 2) * 3.6, 2.4, 1.2, '#9a8a74'); break;
         case 'apartment': box(-8.4, -6.5, 4.8, 3.2, '#8a6a45'); box(3.8, 0.8, 3.6, 1.4, '#3f5a6a'); box(-8, 3.5, 6, 1.4, '#8a6a45'); break;
         case 'police': box(-4.5, 2.9, 9, 1, '#24365c'); for (let i = 0; i < 7; i++) box(2.4 + i * 0.55, -6.6, 0.1, 3.2, '#9aa0a5'); break;
-        case 'hospital': box(-4, 2.9, 8, 1, '#9fd6cf'); for (let i = 0; i < 4; i++) box(-8.1 + i * 1.5, -3.4, 1, 2.1, '#cfd4d8'); break;
+        case 'hospital': box(-4, 2.9, 8, 1, '#9fd6cf'); for (let i = 0; i < 3; i++) box(-8.5 + i * 5.6, -9.8, 3.2, 2.1, '#cfd4d8'); break;
         case 'gun': box(-6.6, 2.1, 10, 1, '#6b2b2b'); for (let i = 0; i < 5; i++) box(-8.15 + i * 1.9, -7.5, 1.5, 0.5, '#5a4434'); break;
         case 'garage': box(-3.4, -4, 6.8, 3.2, '#3a3d42'); for (let i = 0; i < 5; i++) box(-8.6 + (i % 3) * 2.6, -7 + Math.floor(i / 3) * 1.4, 2.4, 0.7, '#6b5a3a'); break;
         case 'parking': for (let i = 0; i < 4; i++) box(-12 + i * 6.5, -8.5, 3.6, 5.2, '#5a6370'); box(-12.5, 4.8, 3.8, 3.2, '#1e3a8a'); break;
@@ -257,9 +566,11 @@ export class MapRenderer {
           ? '#ff5a5a'
           : n.role === 'doctor' || n.role === 'nurse'
             ? '#38d9a9'
-            : n.role === 'chef' || n.role === 'attendant' || n.role === 'clerk' || n.role === 'server'
-              ? '#ffd23d'
-              : '#8fd6c0';
+            : n.role === 'patient'
+              ? '#93c5fd'
+              : n.role === 'chef' || n.role === 'attendant' || n.role === 'clerk' || n.role === 'server'
+                ? '#ffd23d'
+                : '#8fd6c0';
         d.beginPath(); d.arc((n.x - room.cx) * sc, (n.z - room.cz) * sc, 3.4, 0, 7); d.fill();
       }
       const px = (g.playerX - room.cx) * sc, pz = (g.playerZ - room.cz) * sc;
@@ -275,9 +586,8 @@ export class MapRenderer {
     d.beginPath();
     d.arc(W / 2, H / 2, W / 2 - 3, 0, Math.PI * 2);
     d.clip();
-    d.fillStyle = '#0c141c';
+    d.fillStyle = '#0c2d48';
     d.fillRect(0, 0, W, H);
-    // Zoom in tex-space so ~220m radius is visible on foot, ~340m when driving
     const pxPerMeter = g.playerVehicle ? 0.56 : 0.85;
     const zoom = pxPerMeter / SCALE;
     const px = toX(g.playerX), pz = toZ(g.playerZ);
@@ -324,42 +634,291 @@ export class MapRenderer {
     d.beginPath(); d.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); d.stroke();
   }
 
+  /**
+   * Renders the interactive Google Maps-style full map at arbitrary zoom (0.85x - 14x) and pan,
+   * with Default / Terrain / Satellite layers, crisp vector labels, POI markers, GPS route & red pin.
+   */
+  drawGoogleMap(
+    canvas: HTMLCanvasElement,
+    g: Game,
+    vp: MapViewportState,
+    style: MapLayerStyle,
+    pois: MapPoi[],
+    selectedPoiId: string | null,
+    activeCategory: MapPoiCategory,
+  ) {
+    const d = canvas.getContext('2d')!;
+    const W = canvas.width;
+    const H = canvas.height;
+    const isSat = style === 'satellite';
+
+    // Fill outer ocean background matching layer style
+    d.fillStyle = style === 'default' ? '#a2d3fc' : style === 'terrain' ? '#94c7f4' : '#0e3a60';
+    d.fillRect(0, 0, W, H);
+
+    // Draw cached rugged-world raster layer transformed cleanly to viewport
+    const layerImg = this.getLayerCanvas(style);
+    const [x0, y0] = worldToScreen(vp, W, H, MIN_X, MIN_Z);
+    const [x1, y1] = worldToScreen(vp, W, H, MAX_X, MAX_Z);
+    d.imageSmoothingEnabled = true;
+    d.drawImage(layerImg, x0, y0, x1 - x0, y1 - y0);
+
+    // Crisp vector core street grid lines when zoomed in (> 2.2x)
+    const ppm = pixelsPerMeter(W, H, vp.zoom);
+    if (vp.zoom >= 2.0) {
+      d.save();
+      d.strokeStyle = isSat ? 'rgba(255,255,255,0.22)' : 'rgba(218,220,224,0.85)';
+      d.lineWidth = Math.max(1, 2.2 * ppm);
+      for (let k = 0; k <= NB; k++) {
+        const rx = roadLine(k);
+        const [sx0, sy0] = worldToScreen(vp, W, H, rx, -HALF);
+        const [sx1, sy1] = worldToScreen(vp, W, H, rx, HALF);
+        d.beginPath(); d.moveTo(sx0, sy0); d.lineTo(sx1, sy1); d.stroke();
+        const [hx0, hy0] = worldToScreen(vp, W, H, -HALF, rx);
+        const [hx1, hy1] = worldToScreen(vp, W, H, HALF, rx);
+        d.beginPath(); d.moveTo(hx0, hy0); d.lineTo(hx1, hy1); d.stroke();
+      }
+      d.restore();
+    }
+
+    // Screen-space bounding-box collision tracker so map labels never pile on top of each other
+    const placedBoxes: [number, number, number, number][] = [];
+    const overlapsBox = (x0: number, y0: number, x1: number, y1: number) => {
+      for (const [bx0, by0, bx1, by1] of placedBoxes) {
+        if (x0 < bx1 && x1 > bx0 && y0 < by1 && y1 > by0) return true;
+      }
+      return false;
+    };
+    const claimBox = (x0: number, y0: number, x1: number, y1: number) => {
+      placedBoxes.push([x0, y0, x1, y1]);
+    };
+
+    // Highway route shield pills (Google Maps style US/State route badges)
+    const shields: { label: string; x: number; z: number }[] = [
+      { label: 'I-95', x: 0, z: -2150 },
+      { label: 'I-4', x: -1950, z: 0 },
+      { label: 'I-4', x: 1950, z: 0 },
+      { label: 'SR-1', x: -3000, z: -1150 },
+      { label: 'SR-826', x: 0, z: -3000 },
+      { label: 'CAUSEWAY', x: 300, z: 1320 },
+    ];
+    d.save();
+    d.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    d.textAlign = 'center';
+    d.textBaseline = 'middle';
+    for (const sh of shields) {
+      const [sx, sy] = worldToScreen(vp, W, H, sh.x, sh.z);
+      if (sx < -40 || sx > W + 40 || sy < -20 || sy > H + 20) continue;
+      const tw = d.measureText(sh.label).width + 12;
+      d.fillStyle = '#ffffff';
+      d.strokeStyle = '#9aa0a6';
+      d.lineWidth = 1;
+      d.beginPath();
+      d.roundRect(sx - tw / 2, sy - 9, tw, 18, 4);
+      d.fill();
+      d.stroke();
+      d.fillStyle = '#202124';
+      d.fillText(sh.label, sx, sy + 0.5);
+      claimBox(sx - tw / 2 - 4, sy - 11, sx + tw / 2 + 4, sy + 11);
+    }
+    d.restore();
+
+    // Regional & coastal watermark labels (offset below co-located POI pins so icons never cover text)
+    const regionLabels: { text: string; x: number; z: number; kind: 'city' | 'nature' | 'water' | 'beach'; minZ: number; dy?: number }[] = [
+      { text: 'SAN NOVA METRO', x: 0, z: -20, kind: 'city', minZ: 0.85, dy: -22 },
+      { text: 'GOLDEN DUNES', x: -2550, z: 1050, kind: 'nature', minZ: 0.85 },
+      { text: 'SAN NOVA BAY', x: -200, z: 1350, kind: 'water', minZ: 0.85 },
+      { text: 'EMERALD SEA', x: 2400, z: 2650, kind: 'water', minZ: 0.85 },
+      { text: 'NOVA KEYS ISLAND', x: 300, z: 2420, kind: 'city', minZ: 0.85, dy: 22 },
+      { text: 'WHISPERING PINES', x: -1720, z: -2280, kind: 'nature', minZ: 0.85, dy: 21 },
+      { text: 'REDWOOD RIDGE FOREST', x: 1520, z: -2340, kind: 'nature', minZ: 0.85, dy: 21 },
+      { text: 'MOUNT NOVA (68m)', x: -1240, z: -3620, kind: 'nature', minZ: 0.95, dy: 21 },
+      { text: 'NORTH RIDGE HIGHLANDS', x: 1280, z: -3580, kind: 'nature', minZ: 0.95, dy: 21 },
+      { text: 'OCEAN BEACH', x: -40, z: 575, kind: 'beach', minZ: 1.0, dy: 20 },
+      { text: 'EMERALD COVE BEACH', x: 1580, z: 590, kind: 'beach', minZ: 0.95, dy: 21 },
+      { text: 'SUNSET COVE BEACH', x: -1120, z: 2150, kind: 'beach', minZ: 0.95, dy: 21 },
+      { text: 'CORAL POINT BEACH', x: 3060, z: 1420, kind: 'beach', minZ: 0.95, dy: 21 },
+      { text: 'PELICAN KEY', x: 1080, z: 1960, kind: 'beach', minZ: 1.1, dy: 20 },
+      { text: 'PALM CAY', x: -480, z: 2180, kind: 'beach', minZ: 1.1, dy: 20 },
+    ];
+    d.save();
+    d.textAlign = 'center';
+    d.textBaseline = 'middle';
+    for (const lb of regionLabels) {
+      if (vp.zoom < lb.minZ) continue;
+      // When zoomed well into downtown, hide macro SAN NOVA METRO watermark so street POIs shine
+      if (lb.text === 'SAN NOVA METRO' && vp.zoom >= 3.2) continue;
+      const [sx, rawSy] = worldToScreen(vp, W, H, lb.x, lb.z);
+      const sy = rawSy + (lb.dy ?? 0);
+      if (sx < -120 || sx > W + 120 || sy < -30 || sy > H + 30) continue;
+      const size = lb.kind === 'city' ? 13 : lb.kind === 'water' ? 12 : 11;
+      d.font = `${lb.kind === 'water' ? 'italic ' : ''}700 ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+      const tw = d.measureText(lb.text).width;
+      const bx0 = sx - tw / 2 - 4, by0 = sy - size * 0.65;
+      const bx1 = sx + tw / 2 + 4, by1 = sy + size * 0.65;
+      if (overlapsBox(bx0, by0, bx1, by1)) continue;
+      const fill = isSat
+        ? lb.kind === 'water' ? '#bae6fd' : '#ffffff'
+        : lb.kind === 'water' ? '#1967d2' : lb.kind === 'nature' ? '#137333' : lb.kind === 'beach' ? '#b06000' : '#202124';
+      d.lineWidth = 3.2;
+      d.strokeStyle = isSat ? 'rgba(0,0,0,0.68)' : 'rgba(255,255,255,0.88)';
+      d.strokeText(lb.text, sx, sy);
+      d.fillStyle = fill;
+      d.fillText(lb.text, sx, sy);
+      claimBox(bx0, by0, bx1, by1);
+    }
+    d.restore();
+
+    // Google Maps #1a73e8 GPS Route Polyline with darker blue casing
+    if (g.route && g.route.length >= 2) {
+      d.save();
+      d.lineJoin = 'round';
+      d.lineCap = 'round';
+      d.beginPath();
+      g.route.forEach(([rx, rz], i) => {
+        const [sx, sy] = worldToScreen(vp, W, H, rx, rz);
+        if (i === 0) d.moveTo(sx, sy);
+        else d.lineTo(sx, sy);
+      });
+      d.strokeStyle = '#1557b0';
+      d.lineWidth = 7.5;
+      d.stroke();
+      d.strokeStyle = '#4285f4';
+      d.lineWidth = 4.5;
+      d.stroke();
+      d.restore();
+    }
+
+    // Google Maps POI Markers (prioritize selected POI + collision-free text labels)
+    const visiblePois: { poi: MapPoi; sx: number; sy: number; isSelected: boolean }[] = [];
+    for (const poi of pois) {
+      if (activeCategory !== 'all' && poi.category !== activeCategory) continue;
+      if (activeCategory === 'all' && vp.zoom < poi.minZoom && poi.id !== selectedPoiId) continue;
+      const [sx, sy] = worldToScreen(vp, W, H, poi.x, poi.z);
+      if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
+      visiblePois.push({ poi, sx, sy, isSelected: poi.id === selectedPoiId });
+    }
+    // Selected POI claims label priority first, followed by major landmarks
+    const labelPriority = (p: MapPoi) =>
+      p.id === selectedPoiId ? 0
+        : p.kind === 'hospital' || p.kind === 'airport' || p.kind === 'mission' || p.kind === 'event' ? 1
+          : p.kind === 'casino' || p.kind === 'dealership' || p.kind === 'bank' ? 2
+            : 3;
+
+    d.save();
+    // Pass 1: draw circular POI pins (unselected first, selected on top)
+    const drawOrder = [...visiblePois].sort((a, b) => (a.isSelected ? 1 : 0) - (b.isSelected ? 1 : 0));
+    for (const { poi, sx, sy, isSelected } of drawOrder) {
+      const rad = isSelected ? 12 : 9.5;
+      d.fillStyle = 'rgba(0,0,0,0.22)';
+      d.beginPath(); d.arc(sx, sy + 2, rad, 0, Math.PI * 2); d.fill();
+      d.fillStyle = poi.color;
+      d.strokeStyle = '#ffffff';
+      d.lineWidth = isSelected ? 2.6 : 1.8;
+      d.beginPath(); d.arc(sx, sy, rad, 0, Math.PI * 2); d.fill(); d.stroke();
+
+      d.fillStyle = '#ffffff';
+      d.font = `bold ${isSelected ? 11 : 9.5}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      d.textAlign = 'center';
+      d.textBaseline = 'middle';
+      d.fillText(poi.badge, sx, sy + 0.5);
+    }
+
+    // Pass 2: draw collision-free POI text labels (never overlapping watermarks or other POI names)
+    const labelOrder = [...visiblePois].sort((a, b) => labelPriority(a.poi) - labelPriority(b.poi));
+    d.font = `600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    d.textAlign = 'left';
+    d.textBaseline = 'middle';
+    for (const { poi, sx, sy, isSelected } of labelOrder) {
+      if (!(isSelected || vp.zoom >= 2.2 || activeCategory !== 'all')) continue;
+      // Avoid redundant text next to beaches/forests/hills that already display their regional watermark directly below
+      if (!isSelected && activeCategory === 'all' && (poi.kind === 'beach' || poi.kind === 'forest' || poi.kind === 'hill') && vp.zoom < 3.8) continue;
+      const rad = isSelected ? 12 : 9.5;
+      const lx = sx + rad + 5;
+      const ly = sy + 1;
+      const tw = d.measureText(poi.name).width;
+      const bx0 = lx - 3, by0 = ly - 8, bx1 = lx + tw + 4, by1 = ly + 8;
+      if (!isSelected && overlapsBox(bx0, by0, bx1, by1)) continue;
+      d.lineWidth = 3;
+      d.strokeStyle = isSat ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.92)';
+      d.strokeText(poi.name, lx, ly);
+      d.fillStyle = isSat ? '#ffffff' : '#202124';
+      d.fillText(poi.name, lx, ly);
+      claimBox(bx0, by0, bx1, by1);
+    }
+    d.restore();
+
+    // Red Google Maps Teardrop Waypoint Pin (#ea4335)
+    if (g.waypoint) {
+      const [wx, wy] = worldToScreen(vp, W, H, g.waypoint.x, g.waypoint.z);
+      d.save();
+      d.translate(wx, wy);
+      // Ground shadow
+      d.fillStyle = 'rgba(0,0,0,0.28)';
+      d.beginPath(); d.ellipse(0, 1, 7, 3, 0, 0, Math.PI * 2); d.fill();
+      // Classic Google Maps red teardrop
+      d.fillStyle = '#ea4335';
+      d.strokeStyle = '#b31412';
+      d.lineWidth = 1.6;
+      d.beginPath();
+      d.moveTo(0, 0);
+      d.bezierCurveTo(-11, -12, -13, -24, 0, -28);
+      d.bezierCurveTo(13, -24, 11, -12, 0, 0);
+      d.closePath();
+      d.fill();
+      d.stroke();
+      // Inner dark-red dot
+      d.fillStyle = '#7f1d1d';
+      d.beginPath(); d.arc(0, -18, 4.2, 0, Math.PI * 2); d.fill();
+      d.restore();
+    }
+
+    // Live Google Maps Blue Player Location Dot (#1a73e8) + Heading Cone
+    {
+      const [px, py] = worldToScreen(vp, W, H, g.playerX, g.playerZ);
+      const yaw = g.playerVehicle ? g.playerVehicle.yaw : g.player.yaw;
+      d.save();
+      d.translate(px, py);
+      // Soft accuracy halo
+      d.fillStyle = 'rgba(26, 115, 232, 0.18)';
+      d.beginPath(); d.arc(0, 0, 18, 0, Math.PI * 2); d.fill();
+      // Directional view cone
+      d.save();
+      d.rotate(Math.PI - yaw);
+      const coneGrad = d.createRadialGradient(0, 0, 4, 0, -24, 24);
+      coneGrad.addColorStop(0, 'rgba(26, 115, 232, 0.55)');
+      coneGrad.addColorStop(1, 'rgba(26, 115, 232, 0.0)');
+      d.fillStyle = coneGrad;
+      d.beginPath();
+      d.moveTo(0, 0);
+      d.arc(0, 0, 26, -Math.PI * 0.72, -Math.PI * 0.28);
+      d.closePath();
+      d.fill();
+      d.restore();
+      // Crisp white ring + Google blue dot
+      d.fillStyle = '#ffffff';
+      d.beginPath(); d.arc(0, 0, 8.5, 0, Math.PI * 2); d.fill();
+      d.fillStyle = '#1a73e8';
+      d.beginPath(); d.arc(0, 0, 6, 0, Math.PI * 2); d.fill();
+      d.restore();
+    }
+  }
+
   private fit(canvas: HTMLCanvasElement) {
     const s = Math.min(canvas.width / TEX, canvas.height / TEX);
     return { s, ox: (canvas.width - TEX * s) / 2, oy: (canvas.height - TEX * s) / 2 };
   }
 
   drawFull(canvas: HTMLCanvasElement, g: Game) {
-    const d = canvas.getContext('2d')!;
-    const { s, ox, oy } = this.fit(canvas);
-    d.fillStyle = '#07111a';
-    d.fillRect(0, 0, canvas.width, canvas.height);
-    d.save();
-    d.translate(ox, oy);
-    d.scale(s, s);
-    d.drawImage(this.base, 0, 0);
-    this.route(d, g, 5 / s);
-    const t = performance.now() / 1000;
-    for (const b of this.blips(g)) {
-      d.save();
-      d.translate(toX(b.x), toZ(b.z));
-      d.scale(1 / s, 1 / s);
-      this.icon(d, b.kind, b.label, 1.35, t);
-      d.restore();
-    }
-    d.save();
-    d.translate(toX(g.playerX), toZ(g.playerZ));
-    d.rotate(Math.PI - (g.playerVehicle ? g.playerVehicle.yaw : g.player.yaw));
-    d.scale(1 / s, 1 / s);
-    d.fillStyle = '#fff'; d.strokeStyle = '#000'; d.lineWidth = 2;
-    d.beginPath(); d.moveTo(0, -10); d.lineTo(7, 8); d.lineTo(0, 4); d.lineTo(-7, 8); d.closePath(); d.fill(); d.stroke();
-    d.restore();
-    d.restore();
-
-    // Scale & instructions footer
-    d.fillStyle = 'rgba(255,255,255,0.65)';
-    d.font = 'bold 12px sans-serif';
-    d.fillText('10 KM × 10 KM SAN NOVA METROPOLITAN REGION  ·  Click anywhere to set a GPS waypoint', 16, canvas.height - 14);
+    this.drawGoogleMap(
+      canvas,
+      g,
+      { centerX: 0, centerZ: 0, zoom: 1.0 },
+      'default',
+      this.getMapPois(g),
+      null,
+      'all',
+    );
   }
 
   toWorld(canvas: HTMLCanvasElement, px: number, py: number): [number, number] {
@@ -369,7 +928,6 @@ export class MapRenderer {
 }
 
 export function buildRoute(fromX: number, fromZ: number, toX: number, toZ: number): [number, number][] {
-  // If either endpoint is outside the core 9x9 grid, route cleanly via nearest expressway/direct line
   const inCore = (x: number, z: number) => Math.abs(x) <= HALF + 40 && Math.abs(z) <= HALF + 40;
   if (!inCore(fromX, fromZ) || !inCore(toX, toZ)) {
     const midX = Math.abs(toX - fromX) > Math.abs(toZ - fromZ) ? toX : fromX;

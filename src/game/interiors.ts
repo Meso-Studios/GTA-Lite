@@ -28,6 +28,7 @@ export type IndoorNpcRole =
   | 'server'
   | 'doctor'
   | 'nurse'
+  | 'patient'
   | 'chef'
   | 'attendant';
 
@@ -68,30 +69,30 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intFloorWood', floorTint: 0xe6cda8, wallCol: 0xf6f1e6, ceilCol: 0xfbf9f4,
     beamMat: 'intWood', beamCol: 0x7d5a3b, warmTint: 0xfff0d6, shadeCol: 0xb88446,
   },
-  // Bright Modern Flagship Retail Boutique + Fitting Rooms + Escalator Loft
+  // Bright Modern Flagship Retail Boutique + Fitting Rooms + Furnished Level 2 Gallery
   shop: {
-    w: 22, d: 18, h: 5.4, mezzY: 2.85, mezzDepth: 4.8, stairSide: 'right',
+    w: 22, d: 18, h: 5.9, mezzY: 3.05, mezzDepth: 5.4, stairSide: 'right',
     hasEscalator: true, hasBasement: false,
     floorMat: 'intFloorWood', floorTint: 0xebd9be, wallCol: 0xf7f4ee, ceilCol: 0xfcfbf8,
     beamMat: 'intWood', beamCol: 0x8b6b4a, warmTint: 0xfff4e0, shadeCol: 0x2d4a44,
   },
-  // Bright Grand Marble NovaBank Atrium + Private Office + Steel Vault + Underground Vault
+  // Bright Grand Marble NovaBank Atrium + Private Office + Steel Vault + Level 2 Private Banking + Basement Vault
   bank: {
-    w: 28, d: 22, h: 6.2, mezzY: 3.25, mezzDepth: 5.4, stairSide: 'right',
+    w: 28, d: 22, h: 6.4, mezzY: 3.30, mezzDepth: 5.8, stairSide: 'right',
     hasEscalator: true, hasBasement: true, basementSide: 'left', basementZ0: -4.6,
     floorMat: 'intMarble', floorTint: 0xf6f3ec, wallCol: 0xf4f0e8, ceilCol: 0xfaf9f5,
     beamMat: 'intWood', beamCol: 0x75593c, warmTint: 0xfff3de, shadeCol: 0x8a6d38,
   },
-  // Bright Modern Corporate Floor + Glass Boardroom + Exec Suite + Escalator
+  // Bright Modern Corporate Floor + Glass Boardroom + Exec Suite + Level 2 Executive Sky Lounge
   office: {
-    w: 24, d: 20, h: 5.6, mezzY: 2.95, mezzDepth: 4.8, stairSide: 'left',
+    w: 24, d: 20, h: 6.0, mezzY: 3.10, mezzDepth: 5.4, stairSide: 'left',
     hasEscalator: true, hasBasement: false,
     floorMat: 'intFloorWood', floorTint: 0xdcc6a8, wallCol: 0xf3f5f7, ceilCol: 0xfafbfc,
     beamMat: 'propMetal', beamCol: 0x626b75, warmTint: 0xf6f9ff, shadeCol: 0x3b4d63,
   },
   // Luxury Boutique Hotel Floor (Reference Photo 1: Slatted Oak Suite 401 + En-Suite Bath + Suite 402 + Corridor)
   apartment: {
-    w: 24, d: 20, h: 3.35, mezzY: 2.55, mezzDepth: 0, stairSide: 'right',
+    w: 24, d: 20, h: 3.45, mezzY: 2.55, mezzDepth: 0, stairSide: 'right',
     hasEscalator: false, hasBasement: true, basementSide: 'right', basementZ0: -7.6,
     floorMat: 'intFloorWood', floorTint: 0xd8c3a5, wallCol: 0xf5f2ec, ceilCol: 0xfdfcfa,
     beamMat: 'intWood', beamCol: 0x8a6847, warmTint: 0xfff1dc, shadeCol: 0xd6c8b4,
@@ -103,9 +104,9 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intTile', floorTint: 0xebeff4, wallCol: 0xf0f3f7, ceilCol: 0xf8fafc,
     beamMat: 'propMetal', beamCol: 0x526074, warmTint: 0xf4f8ff, shadeCol: 0x2c4a7a,
   },
-  // Modern Medical Center (Reference Photos 2, 3 & 4: Halo-Chandelier Lobby + 3 Enclosed Sunlit Patient Rooms + Escalator + Basement Lab)
+  // Modern Medical Center (Halo-Chandelier Lobby + 3 Sunlit Patient Rooms w/ Patients & Doctors + Escalator to Level 2 Recovery Mezzanine + Basement Lab)
   hospital: {
-    w: 28, d: 22, h: 4.4, mezzY: 2.95, mezzDepth: 0, stairSide: 'right',
+    w: 28, d: 22, h: 6.2, mezzY: 3.32, mezzDepth: 0, stairSide: 'right',
     hasEscalator: true, hasBasement: true, basementSide: 'right', basementZ0: -4.4,
     floorMat: 'intTile', floorTint: 0xf2f4f7, wallCol: 0xf5f7f9, ceilCol: 0xfbfcfd,
     beamMat: 'propMetal', beamCol: 0x7b8896, warmTint: 0xf8fbff, shadeCol: 0x2884a6,
@@ -124,23 +125,23 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intTile', floorTint: 0xdce0e5, wallCol: 0xedf0f2, ceilCol: 0xf5f7f8,
     beamMat: 'propMetal', beamCol: 0x5c6670, warmTint: 0xf7fbff, shadeCol: 0xb84032,
   },
-  // 4-Level Downtown Parking Garage Atrium + Attendant Booth + Escalator + B1 Underground Deck
+  // 4-Level Downtown Parking Garage Atrium + Attendant Booth + Escalator to Level 2 Deck + B1 Underground Deck
   parking: {
-    w: 28, d: 22, h: 5.8, mezzY: 3.05, mezzDepth: 6.2, stairSide: 'left',
+    w: 28, d: 22, h: 6.2, mezzY: 3.15, mezzDepth: 6.4, stairSide: 'left',
     hasEscalator: true, hasBasement: true, basementSide: 'right', basementZ0: -4.5,
     floorMat: 'intTile', floorTint: 0xd4d8de, wallCol: 0xe9ecf0, ceilCol: 0xf1f4f7,
     beamMat: 'propMetal', beamCol: 0x5d6774, warmTint: 0xf6faff, shadeCol: 0x24468c,
   },
-  // Grand Art-Deco Resort Casino Floor + Slot Rows + Blackjack/Roulette + VIP Lounge + Cashier Cage
+  // Grand Art-Deco Resort Casino Floor + Slot Rows + Blackjack/Roulette + Level 2 High-Limit VIP Balcony + Cashier Cage
   casino: {
-    w: 30, d: 24, h: 5.8, mezzY: 3.15, mezzDepth: 5.4, stairSide: 'right',
+    w: 30, d: 24, h: 6.2, mezzY: 3.20, mezzDepth: 5.6, stairSide: 'right',
     hasEscalator: true, hasBasement: true, basementSide: 'left', basementZ0: -4.6,
     floorMat: 'intMarble', floorTint: 0xf2ece0, wallCol: 0xf2eadc, ceilCol: 0xf8f3e8,
     beamMat: 'intWood', beamCol: 0x6e4b2c, warmTint: 0xfff0cc, shadeCol: 0x9c7224,
   },
-  // Bright Modern Luxury Car Dealership Showroom + 3 Elevated Turntables + Glass Sales Offices
+  // Bright Modern Luxury Car Dealership Showroom + 3 Elevated Turntables + Escalator to Level 2 VIP Client Lounge
   dealership: {
-    w: 30, d: 22, h: 5.6, mezzY: 3.05, mezzDepth: 5.0, stairSide: 'left',
+    w: 30, d: 22, h: 6.1, mezzY: 3.15, mezzDepth: 5.4, stairSide: 'left',
     hasEscalator: true, hasBasement: false,
     floorMat: 'intMarble', floorTint: 0xf7f8fa, wallCol: 0xf6f8fa, ceilCol: 0xfcfdfe,
     beamMat: 'propMetal', beamCol: 0x3b4450, warmTint: 0xf8fbff, shadeCol: 0x243448,
@@ -211,7 +212,7 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
   const B = (mat: string, w: number, h: number, d: number, x: number, y: number, z: number, col = 0xffffff, ry = 0) =>
     c.b.add(mat, box(w, h, d, cx + x, y, cz + z, col, ry), ch);
   const P = (w: number, h: number, d: number, x: number, y: number, z: number) =>
-    c.world.addBox(cx + x - w / 2, cx + x + w / 2, cz + z - d / 2, cz + z + d / 2, y + h);
+    c.world.addBox(cx + x - w / 2, cx + x + w / 2, cz + z - d / 2, cz + z + d / 2, y + h, undefined, y);
   const G = (mat: string, geo: THREE.BufferGeometry) => {
     geo.translate(cx, 0, cz);
     c.b.add(mat, geo, ch);
@@ -523,6 +524,16 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     B('prop', w * 0.62, h * 0.44, 0.045, x + nx * 0.026, y + h * 0.28, z + nz * 0.026, accentCol, yaw);
   };
 
+  const addRoomSign = (x: number, y: number, z: number, w: number, h: number, yaw: number, _label: string, bgHex: string, accentHex: string) => {
+    const nx = Math.sin(yaw), nz = Math.cos(yaw);
+    const bgCol = parseInt(bgHex.replace('#', ''), 16) || 0x16202e;
+    const accCol = parseInt(accentHex.replace('#', ''), 16) || 0xf8fafc;
+    B('propMetal', w + 0.12, h + 0.10, 0.08, x, y, z, 0x262e3a, yaw);
+    B('prop', w, h, 0.06, x + nx * 0.03, y + 0.05, z + nz * 0.03, bgCol, yaw);
+    B('emit', w - 0.26, 0.07, 0.05, x + nx * 0.05, y + h * 0.52, z + nz * 0.05, accCol, yaw);
+    B('emit', w - 0.18, 0.035, 0.04, x + nx * 0.045, y + 0.08, z + nz * 0.045, 0x7dd3fc, yaw);
+  };
+
   const addFireExtinguisher = (x: number, y: number, z: number) => {
     B('propMetal', 0.34, 0.74, 0.14, x, y, z, 0xf2f4f7);
     G('prop', cyl(0.07, 0.07, 0.46, x, y + 0.08, z + 0.03, 0xd62828, 10));
@@ -820,6 +831,68 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
       }
       stairsList.push({ x0: cx + stairX0, x1: cx + stairX1, z0: cz + stairZ0, z1: cz + stairZ1, y0: FLOOR_Y, y1: MEZZ_Y, axis: 'z', dir: -1 });
     }
+
+    // ---------------------------------------------------------------- Furnished Level 2 Mezzanine Destination (so every escalator takes you somewhere rich & populated!)
+    const l2Z = (mz0 + mz1) * 0.5;
+    const freeSideX = sSign === 1 ? -RW * 0.22 : RW * 0.22;
+    const farEndX = sSign === 1 ? -RW * 0.36 : RW * 0.36;
+    // Bright overhead LED troffers + glowing LEVEL 2 destination sign above rear wall
+    addLedTroffer(freeSideX, l2Z, RH, 1.8, 0.55, 0xf8fbff);
+    addLedTroffer(0, l2Z, RH, 1.8, 0.55, 0xf8fbff);
+    addLight(freeSideX, RH - 0.5, l2Z);
+    const l2Title =
+      kind === 'casino'
+        ? 'LEVEL 2 · HIGH-LIMIT VIP LOUNGE'
+        : kind === 'dealership'
+          ? 'LEVEL 2 · BESPOKE CLIENT LOUNGE'
+          : kind === 'bank'
+            ? 'LEVEL 2 · PRIVATE WEALTH SUITE'
+            : kind === 'parking'
+              ? 'LEVEL 2 · UPPER PARKING DECK'
+              : kind === 'shop'
+                ? 'LEVEL 2 · DESIGNER LOFT GALLERY'
+                : 'LEVEL 2 · EXECUTIVE SKY LOUNGE';
+    addRoomSign(0, Math.min(RH - 0.52, MEZZ_Y + 2.15), mz0 + 0.16, 4.6, 0.56, 0, l2Title, '#16202e', '#f8fafc');
+    // Themed upper-floor furniture & live upstairs NPCs (y = MEZZ_Y)
+    if (kind === 'parking') {
+      // Level 2 upper parking bays & painted yellow stalls
+      for (let bi = 0; bi < 3; bi++) {
+        const bx = freeSideX + (bi - 1) * 4.4;
+        B('prop', 0.12, 0.02, 4.0, bx - 1.7, MEZZ_Y + 0.015, l2Z, 0xf2c94c);
+        B('prop', 0.12, 0.02, 4.0, bx + 1.7, MEZZ_Y + 0.015, l2Z, 0xf2c94c);
+        if (bi !== 1) {
+          B('propMetal', 1.9, 1.15, 3.8, bx, MEZZ_Y + 0.14, l2Z - 0.1, bi === 0 ? 0x2563eb : 0xc0392b);
+          B('glass', 1.65, 0.48, 1.8, bx, MEZZ_Y + 1.25, l2Z - 0.2, 0x22364a);
+          P(2.1, 1.5, 4.0, bx, MEZZ_Y, l2Z - 0.1);
+        }
+      }
+      npcSpots.push({ x: cx + freeSideX, z: cz + l2Z + 0.6, y: MEZZ_Y, yaw: 0, role: 'attendant' });
+      npcSpots.push({ x: cx + freeSideX + 2.8, z: cz + l2Z + 1.0, y: MEZZ_Y, yaw: -1.1, role: 'customer' });
+    } else if (kind === 'casino') {
+      // Level 2 High-Limit VIP Blackjack & Champagne Bar
+      B('intWood', 4.6, 1.02, 0.9, farEndX, MEZZ_Y, mz0 + 1.1, 0x4a2f1d);
+      B('intMarble', 4.7, 0.08, 1.0, farEndX, MEZZ_Y + 1.02, mz0 + 1.1, 0xf4ecdc);
+      B('prop', 2.4, 0.84, 1.35, freeSideX + 2.4, MEZZ_Y, l2Z, 0x0f5c36);
+      B('intWood', 2.6, 0.12, 1.55, freeSideX + 2.4, MEZZ_Y + 0.80, l2Z, 0x5c361a);
+      P(2.6, 0.95, 1.55, freeSideX + 2.4, MEZZ_Y, l2Z);
+      addSofa(0.6, mz0 + 1.05, 0, 0x7c1f2c, 2.5, MEZZ_Y);
+      B('intMarble', 1.4, 0.44, 0.72, 0.6, MEZZ_Y, mz0 + 2.35, 0xf2e6cc);
+      npcSpots.push({ x: cx + farEndX, z: cz + mz0 + 1.8, y: MEZZ_Y, yaw: 0, role: 'server' });
+      npcSpots.push({ x: cx + freeSideX + 2.4, z: cz + l2Z - 1.15, y: MEZZ_Y, yaw: 0, role: 'clerk' });
+      npcSpots.push({ x: cx + 0.6, z: cz + mz0 + 1.45, y: MEZZ_Y, yaw: 0, role: 'seated' });
+    } else {
+      // Modern Upper Lounge: Sofas, Coffee Table, Espresso/Concierge Desk, Display Cases & Plants
+      addSofa(farEndX, mz0 + 1.05, 0, kind === 'bank' ? 0x264653 : 0x3b4d63, 2.3, MEZZ_Y);
+      B('intMarble', 1.35, 0.44, 0.72, farEndX, MEZZ_Y, mz0 + 2.25, 0xf2eee6);
+      B('intWood', 2.8, 0.78, 0.96, freeSideX, MEZZ_Y, l2Z - 0.4, 0x6e4f34);
+      B('emit', 0.56, 0.34, 0.04, freeSideX, MEZZ_Y + 0.94, l2Z - 0.35, 0xbae6fd);
+      P(2.9, 0.9, 1.0, freeSideX, MEZZ_Y, l2Z - 0.4);
+      B('intWood', 1.8, 0.85, 0.72, 0.2, MEZZ_Y, mz0 + 1.1, 0x5c432c);
+      B('glass', 1.65, 0.62, 0.60, 0.2, MEZZ_Y + 0.85, mz0 + 1.1, 0xcae6f4);
+      addPlant(farEndX - 1.8, mz0 + 0.9, MEZZ_Y);
+      npcSpots.push({ x: cx + freeSideX, z: cz + l2Z + 0.65, y: MEZZ_Y, yaw: Math.PI, role: 'clerk' });
+      npcSpots.push({ x: cx + farEndX, z: cz + mz0 + 1.45, y: MEZZ_Y, yaw: 0, role: 'seated' });
+    }
   }
 
   // ---------------------------------------------------------------- Furnished Subterranean Basement (y = -3.14m)
@@ -993,21 +1066,67 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     npcSpots.push({ x: cx + 10.4, z: cz + 4.8, yaw: 0.1, role: 'doctor' });
     npcSpots.push({ x: cx + 2.4, z: cz + 7.8, yaw: Math.PI, role: 'guard' });
 
-    // FULL FLOOR-TO-CEILING PARTITION WALL SEPARATING LOBBY FROM CLINICAL PATIENT WING (z = 0.85)
-    addWallX(-RW / 2 + 0.2, 8.0, 0.85, RH, 0xf2f5f8, {
+    // GROUND-FLOOR PARTITION WALL SEPARATING LOBBY FROM CLINICAL PATIENT WING (z = 0.85, capped at MEZZ_Y so Level 2 overlooks lobby!)
+    addWallX(-RW / 2 + 0.2, 8.0, 0.85, MEZZ_Y, 0xf2f5f8, {
       doorX: -0.8, doorW: 1.95, doorId: 'hosp_clinical_double', doorStyle: 'glass', openDir: -1, trimCol: 0x7c8a96,
     });
-    // East circulation wing wall + Twin Escalator up to Level 2 + Basement Lab Stairwell
-    addWallX(8.0, RW / 2 - 0.2, 0.85, RH, 0xf2f5f8, {
-      doorX: 10.2, doorW: 1.6, trimCol: 0x7c8a96,
+    // East circulation wing wall + Working Twin Escalator ascending cleanly from Clinical Corridor (z=0.0) up to Level 2 Medical Mezzanine (z=-4.4, y=MEZZ_Y)!
+    addWallX(8.0, RW / 2 - 0.2, 0.85, MEZZ_Y, 0xf2f5f8, {
+      doorX: 9.7, doorW: 2.35, trimCol: 0x7c8a96,
     });
-    addTwinEscalator(8.4, -9.2, -4.8, FLOOR_Y, MEZZ_Y);
+    addTwinEscalator(8.4, -4.4, 0.0, FLOOR_Y, MEZZ_Y);
 
     // CLINICAL CORRIDOR (z: -4.4 .. +0.85) WITH BRIGHT LED TROFFERS
     addFloorFinish('intTile', -RW / 2 + 0.3, -4.4, 8.0, 0.85, 0xe8edf2, 1.8);
-    addLedTroffer(-9.0, -1.7, RH, 1.35, 0.48);
-    addLedTroffer(-3.2, -1.7, RH, 1.35, 0.48);
-    addLedTroffer(2.8, -1.7, RH, 1.35, 0.48);
+    addLedTroffer(-9.0, -1.7, MEZZ_Y, 1.35, 0.48);
+    addLedTroffer(-3.2, -1.7, MEZZ_Y, 1.35, 0.48);
+    addLedTroffer(2.8, -1.7, MEZZ_Y, 1.35, 0.48);
+
+    // ---------------------------------------------------------------- LEVEL 2 MEDICAL RECOVERY & DIAGNOSTICS MEZZANINE (directly above Patient Wing, y = MEZZ_Y = 3.32m!)
+    const hMz0 = -RD / 2 + 0.22;
+    const hMz1 = -4.4;
+    B('intTile', RW - 0.44, 0.14, hMz1 - hMz0, 0, MEZZ_Y - 0.14, (hMz0 + hMz1) * 0.5, 0xd8e0e8);
+    c.b.add(
+      'intTile',
+      flat(cx - RW / 2 + 0.22, cz + hMz0, cx + RW / 2 - 0.22, cz + hMz1, MEZZ_Y, (x, z) => [(x - cx) / 2.2, (z - cz) / 2.2], 0xf2f6fa),
+      ch,
+    );
+    mezzList.push({ x0: cx - RW / 2 + 0.22, x1: cx + RW / 2 - 0.22, z0: cz + hMz0, z1: cz + hMz1, y: MEZZ_Y });
+    // Glass overlook safety railing along Level 2 mezzanine edge (leaving escalator landing x: 8.32..11.08 wide open!)
+    for (const [rx0, rx1] of [[-RW / 2 + 0.35, 8.28], [11.12, RW / 2 - 0.35]]) {
+      const rw = rx1 - rx0;
+      const rcx = (rx0 + rx1) / 2;
+      B('glass', rw, 0.96, 0.05, rcx, MEZZ_Y + 0.04, hMz1 - 0.06, 0xbad6e4);
+      B('propMetal', rw, 0.06, 0.09, rcx, MEZZ_Y + 1.00, hMz1 - 0.06, 0x6c7a88);
+      P(rw, 1.05, 0.14, rcx, MEZZ_Y, hMz1 - 0.06);
+    }
+    // Level 2 Bright Overhead LED Troffers, Signage, Diagnostics Console, Nurse Station & Recovery Lounge
+    for (const lx of [-9.5, -3.2, 3.2, 9.5]) {
+      addLedTroffer(lx, -7.6, RH, 1.75, 0.56, 0xf8fbff);
+      addLight(lx, RH - 0.55, -7.6);
+    }
+    addRoomSign(0, RH - 0.65, hMz0 + 0.16, 5.4, 0.58, 0, 'LEVEL 2 · DIAGNOSTICS & RECOVERY', '#16526e', '#f8fbff');
+    // Level 2 Central Nursing Station + Vitals Monitors
+    B('prop', 4.6, 1.02, 0.88, -1.6, MEZZ_Y, -6.8, 0xf4f7fa);
+    B('propMetal', 4.7, 0.08, 0.96, -1.6, MEZZ_Y + 1.02, -6.8, 0x2a7b9b);
+    B('emit', 0.56, 0.34, 0.05, -2.5, MEZZ_Y + 1.24, -6.75, 0x67e8f9);
+    B('emit', 0.56, 0.34, 0.05, -0.7, MEZZ_Y + 1.24, -6.75, 0x4de6a8);
+    P(4.7, 1.1, 1.0, -1.6, MEZZ_Y, -6.8);
+    // Level 2 MRI / Diagnostics Bay (West Wing)
+    B('prop', 2.4, 1.95, 1.85, -9.8, MEZZ_Y, -8.4, 0xf2f6fa);
+    G('propMetal', cyl(0.68, 0.68, 0.25, -9.8, MEZZ_Y + 1.05, -7.45, 0x2c6e91, 16));
+    B('prop', 0.92, 0.72, 2.25, -9.8, MEZZ_Y, -6.65, 0xd8e2ec);
+    P(2.5, 2.0, 3.2, -9.8, MEZZ_Y, -7.6);
+    // Level 2 Recovery Lounge Seating (East-Center)
+    addSofa(4.2, -9.5, 0, 0x1f7a8c, 2.4, MEZZ_Y);
+    B('intWood', 1.3, 0.44, 0.72, 4.2, MEZZ_Y, -8.1, 0xb88b5a);
+    addPlant(6.4, -9.6, MEZZ_Y);
+    // Live Level 2 Hospital Staff & Recovering Patients
+    npcSpots.push({ x: cx - 1.6, z: cz - 7.85, y: MEZZ_Y, yaw: 0, role: 'nurse' });
+    npcSpots.push({ x: cx - 7.8, z: cz - 6.8, y: MEZZ_Y, yaw: -1.4, role: 'doctor' });
+    npcSpots.push({ x: cx - 9.8, z: cz - 6.65, y: MEZZ_Y + 0.36, yaw: 0, role: 'patient' });
+    npcSpots.push({ x: cx + 4.2, z: cz - 9.1, y: MEZZ_Y, yaw: 0, role: 'seated' });
+    npcSpots.push({ x: cx + 2.2, z: cz - 6.2, y: MEZZ_Y, yaw: 0.4, role: 'doctor' });
 
     // 3 COMPLETELY ENCLOSED PRIVATE HOSPITAL PATIENT ROOMS (EXACT REFERENCE PHOTO 2!)
     // Room 1: x -13.8..-7.0, z -10.8..-4.4 | Room 2: x -7.0..-0.2, z -10.8..-4.4 | Room 3: x -0.2..+6.8, z -10.8..-4.4
@@ -1019,27 +1138,29 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     for (let ri = 0; ri < pRooms.length; ri++) {
       const [rx0, rx1, rId] = pRooms[ri];
       const rcx = (rx0 + rx1) / 2;
-      const roomH = 3.25;
-      // Dropped acoustic patient-room ceiling (realistic 3.25m clinical ceiling height!) + recessed LED troffer
-      B('intCeil', rx1 - rx0, 0.16, 6.4, rcx, roomH, -7.6, 0xf9fbfc);
-      addLedTroffer(rcx, -7.5, roomH, 1.45, 0.56);
+      const roomH = MEZZ_Y - 0.14;
+      // Dropped acoustic patient-room ceiling cleanly supporting Level 2 slab + recessed LED troffer
+      B('intCeil', rx1 - rx0, 0.14, 6.4, rcx, roomH - 0.14, -7.6, 0xf9fbfc);
+      addLedTroffer(rcx, -7.5, roomH - 0.14, 1.55, 0.58);
+      addLight(rcx, roomH - 0.45, -7.5);
       // Warm Oak LVT wood-grain floor (exact Reference Photo 2!)
       addFloorFinish('intFloorWood', rx0 + 0.08, -10.75, rx1 - 0.08, -4.45, 0xc89a6e, 2.0, FLOOR_Y + 0.015);
-      // Complete floor-to-ceiling front corridor wall with framed hinged patient door
-      addWallX(rx0, rx1, -4.4, RH, 0xf4f6f8, {
-        doorX: rx0 + 1.35, doorW: 1.08, doorId: rId, doorStyle: 'wood', openDir: -1, trimCol: 0x8a6442,
+      // Complete floor-to-mezzanine front corridor wall with extra-wide hospital patient room doorway + room plaque
+      addWallX(rx0, rx1, -4.4, roomH, 0xf4f6f8, {
+        doorX: rx0 + 1.55, doorW: 1.44, doorId: rId, doorStyle: 'wood', openDir: -1, trimCol: 0x8a6442,
       });
-      // Complete floor-to-ceiling dividing wall between patient rooms
-      if (ri > 0) addWallZ(rx0, -10.8, -4.4, RH, 0xf2f5f7, { trimCol: 0x8a6442 });
-      if (ri === pRooms.length - 1) addWallZ(rx1, -10.8, -4.4, RH, 0xf2f5f7, { trimCol: 0x8a6442 });
+      addRoomSign(rx0 + 1.55, FLOOR_Y + DOOR_H + 0.36, -4.28, 1.35, 0.30, 0, `ROOM 10${ri + 1}`, '#1c5a74', '#ffffff');
+      // Complete dividing wall between patient rooms (capped at roomH so Level 2 is completely open!)
+      if (ri > 0) addWallZ(rx0, -10.8, -4.4, roomH, 0xf2f5f7, { trimCol: 0x8a6442 });
+      if (ri === pRooms.length - 1) addWallZ(rx1, -10.8, -4.4, roomH, 0xf2f5f7, { trimCol: 0x8a6442 });
 
       // Floor-to-ceiling sunlit curtain-wall window along rear wall (and left corner for Room 101 — exact Ref Photo 2!)
-      addCurtainWallX(rx0 + 0.35, rx1 - 0.35, -10.72, FLOOR_Y + 0.45, roomH - 0.12, 1);
-      if (ri === 0) addCurtainWallZ(rx0 + 0.12, -10.4, -5.2, FLOOR_Y + 0.45, roomH - 0.12, 1);
+      addCurtainWallX(rx0 + 0.35, rx1 - 0.35, -10.72, FLOOR_Y + 0.45, roomH - 0.20, 1);
+      if (ri === 0) addCurtainWallZ(rx0 + 0.12, -10.4, -5.2, FLOOR_Y + 0.45, roomH - 0.20, 1);
 
       // Warm oak wood headboard accent wall on right interior wall of each room (exact Ref Photo 2!)
       const hwX = rx1 - 0.14;
-      B('intWood', 0.08, roomH - FLOOR_Y, 3.8, hwX, FLOOR_Y, -7.6, 0x9c6638);
+      B('intWood', 0.08, roomH - FLOOR_Y - 0.14, 3.8, hwX, FLOOR_Y, -7.6, 0x9c6638);
       addWallArt(hwX - 0.06, FLOOR_Y + 1.35, -7.6, 1.35, 0.92, -Math.PI / 2, 0xf0ead8, 0xc85c4a);
       // Medical oxygen/gas headwall rail + mounted vitals display
       B('propMetal', 0.08, 0.16, 2.4, hwX - 0.05, FLOOR_Y + 1.05, -7.6, 0xd8dee6);
@@ -1080,8 +1201,14 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
         G('propMetal', cyl(0.035, 0.035, 0.08, rx0 + 0.95 + cxw, FLOOR_Y, -7.8 + czw, 0x3c424a, 8));
       }
 
-      if (ri === 0) npcSpots.push({ x: cx + rcx - 0.9, z: cz - 6.2, yaw: -1.4, role: 'doctor' });
-      if (ri === 1) npcSpots.push({ x: cx + rcx - 0.8, z: cz - 6.1, yaw: -1.3, role: 'nurse' });
+      // EVERY Hospital Patient Room is populated with a Patient in bed + Attending Doctor + Nurse/Visitor!
+      npcSpots.push({ x: cx + bedX + 0.15, z: cz + bedZ, y: FLOOR_Y + 0.54, yaw: -Math.PI / 2, role: 'patient' });
+      npcSpots.push({ x: cx + bedX - 0.35, z: cz + bedZ + 1.38, y: FLOOR_Y, yaw: Math.PI, role: 'doctor' });
+      if (ri === 1) {
+        npcSpots.push({ x: cx + rcx + 0.15, z: cz - 6.1, y: FLOOR_Y, yaw: 1.2, role: 'nurse' });
+      } else {
+        npcSpots.push({ x: cx + rcx - 0.6, z: cz - 9.7, y: FLOOR_Y, yaw: 0, role: 'seated' });
+      }
     }
   } else if (kind === 'apartment') {
     // -----------------------------------------------------------------------
@@ -1659,13 +1786,14 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     P(6.5, 2.4, 1.0, -3.2, FLOOR_Y, -5.8);
     tellerPos = { x: cx - 3.2, z: cz - 4.7 };
 
-    // Enclosed Glass-and-Gold High-Roller VIP Lounge (East Wing)
-    addWallZ(8.2, -4.8, 7.6, MEZZ_Y, 0xf2eadc, { doorZ: 1.6, doorW: 1.24, doorId: 'casino_vip_door', doorStyle: 'glass', openDir: 1, glassUpper: true, trimCol: 0x9c7a30 });
+    // Enclosed Glass-and-Gold High-Roller VIP Lounge (South-East Wing — leaves North-East Escalator Bay 100% open!)
+    addWallZ(8.2, 0.4, 7.6, MEZZ_Y, 0xf2eadc, { doorZ: 3.4, doorW: 1.24, doorId: 'casino_vip_door', doorStyle: 'glass', openDir: 1, glassUpper: true, trimCol: 0x9c7a30 });
+    addWallX(8.2, RW / 2 - 0.2, 0.4, MEZZ_Y, 0xf2eadc, { glassUpper: true, trimCol: 0x9c7a30 });
     addWallX(8.2, RW / 2 - 0.2, 7.6, MEZZ_Y, 0xf2eadc, { glassUpper: true, trimCol: 0x9c7a30 });
-    addSofa(12.2, 4.4, -Math.PI / 2, 0x7c1d28, 2.6);
-    B('intMarble', 1.55, 0.46, 0.92, 10.6, FLOOR_Y, 4.4, 0xf2ece0);
-    B('intWood', 2.4, 0.84, 1.35, 11.4, FLOOR_Y, -1.6, 0x5c361e);
-    B('carpet', 2.15, 0.04, 1.12, 11.4, FLOOR_Y + 0.84, -1.6, 0x157a4c);
+    addSofa(12.2, 5.2, -Math.PI / 2, 0x7c1d28, 2.4);
+    B('intMarble', 1.45, 0.46, 0.88, 10.6, FLOOR_Y, 5.2, 0xf2ece0);
+    B('intWood', 2.2, 0.84, 1.25, 11.4, FLOOR_Y, 2.0, 0x5c361e);
+    B('carpet', 1.98, 0.04, 1.04, 11.4, FLOOR_Y + 0.84, 2.0, 0x157a4c);
     addPlant(13.6, 9.6);
     addPlant(-13.6, 9.6);
 
@@ -1770,14 +1898,7 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     P(5.9, 1.1, 1.0, 0, FLOOR_Y, -4.6);
     tellerPos = { x: cx, z: cz - 3.4 };
 
-    // Enclosed Glass-Walled Sales & Financing Offices (North-West & North-East)
-    addWallZ(-6.6, -RD / 2 + 0.2, -3.4, MEZZ_Y, 0xf4f6f8, { doorZ: -5.4, doorW: 1.04, doorId: 'dealer_sales_1', doorStyle: 'glass', openDir: 1, glassUpper: true, trimCol: 0x2c3440 });
-    addWallX(-RW / 2 + 0.2, -6.6, -3.4, MEZZ_Y, 0xf4f6f8, { glassUpper: true, trimCol: 0x2c3440 });
-    B('intWood', 2.0, 0.75, 0.96, -10.8, FLOOR_Y, -6.4, 0x624a36);
-    addModernChair(-10.8, -7.3, 0, 0x262e38);
-    addModernChair(-11.3, -5.4, Math.PI, 0x9c7248);
-    addModernChair(-10.3, -5.4, Math.PI, 0x9c7248);
-
+    // Enclosed Glass-Walled Sales & Financing Office (North-East — leaves West Escalator Bay 100% clear!)
     addWallZ(6.6, -RD / 2 + 0.2, -3.4, MEZZ_Y, 0xf4f6f8, { doorZ: -5.4, doorW: 1.04, doorId: 'dealer_sales_2', doorStyle: 'glass', openDir: -1, glassUpper: true, trimCol: 0x2c3440 });
     addWallX(6.6, RW / 2 - 0.2, -3.4, MEZZ_Y, 0xf4f6f8, { glassUpper: true, trimCol: 0x2c3440 });
     B('intWood', 2.0, 0.75, 0.96, 10.8, FLOOR_Y, -6.4, 0x624a36);

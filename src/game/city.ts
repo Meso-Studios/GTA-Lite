@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BLOCK_HALF, DECK, DISTRICTS, HALF, INNER_HALF, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
-  SIDEWALK_Y, SUBURBAN_ZONES, WORLD_HALF, blockCenter, groundHeight, isInSuburbanZone, isOceanAt,
-  nearestRuralGasStation, roadLine, signalState, terrainHeightAt,
+  BEACH_ZONES, BLOCK_HALF, COASTAL_ISLETS, DECK, DISTRICTS, FOREST_ZONES, HALF, INNER_HALF, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
+  SIDEWALK_Y, SUBURBAN_ZONES, WORLD_HALF, beachAt, blockCenter, forestAt, groundHeight, isInSuburbanZone, isOceanAt, isOnOuterHighway,
+  nearestRuralGasStation, roadLine, signalState, surfaceAt, terrainHeightAt,
 } from './config';
 import { Batcher, box, cyl, finish, flat, sph } from './geo';
 import * as T from './textures';
@@ -193,17 +193,24 @@ export function buildCity(): CityData {
 
   // ---------------------------------------------------------------- 10km x 10km continuous terrain mesh (matches terrainHeightAt 1:1)
   {
-    const SIZE = WORLD_HALF * 2 + 600; // 10,600m x 10,600m
-    const SEG = 160;
+    const SIZE = WORLD_HALF * 2 + 800; // 10,800m x 10,800m
+    const SEG = 200;
     const tGeo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
     tGeo.rotateX(-Math.PI / 2);
     const pos = tGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const cGrass = new THREE.Color(0x6d9354);
-    const cSand = new THREE.Color(0xe0cb94);
-    const cWetSand = new THREE.Color(0xa69367);
-    const cRock = new THREE.Color(0x7c7b72);
-    const cCityBase = new THREE.Color(0x5f744c);
+    const cGrass = new THREE.Color(0x6fa14f);
+    const cLushMeadow = new THREE.Color(0x5b8d42);
+    const cForestFloor = new THREE.Color(0x3f6534);
+    const cRedwoodFloor = new THREE.Color(0x4a5735);
+    const cSand = new THREE.Color(0xe6d39c);
+    const cDune = new THREE.Color(0xe2c789);
+    const cWetSand = new THREE.Color(0xa69468);
+    const cCliff = new THREE.Color(0x9a8f7a);
+    const cRock = new THREE.Color(0x82847e);
+    const cPeak = new THREE.Color(0xa7aba6);
+    const cCityBase = new THREE.Color(0x647a52);
+    const cSeabed = new THREE.Color(0x1f566b);
     const cc = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
@@ -214,40 +221,52 @@ export function buildCity(): CityData {
       const inSuburb = isInSuburbanZone(vx, vz, 16) !== null;
       const inGasPad = nearestRuralGasStation(vx, vz).dist <= 60;
       pos.setY(i, flatCore || inSuburb || inGasPad ? -0.06 : h - 0.04);
-      const isl = DECK.ISLAND;
-      const di = Math.hypot(vx - isl.cx, vz - isl.cz);
+
       if (isOceanAt(vx, vz)) {
-        cc.copy(cWetSand).multiplyScalar(0.75);
-      } else if (di < isl.r + 30) {
-        cc.copy(di > isl.r - 160 ? cSand : cGrass);
-      } else if (inSuburb) {
-        cc.copy(cCityBase);
-      } else if (vx < -730) {
-        // Golden Dunes & Western Desert
-        const ridge = Math.min(1, Math.max(0, h / 16));
-        cc.copy(cSand).lerp(new THREE.Color(0xead69e), ridge * 0.45);
-        if (vz > 4320) cc.copy(cWetSand);
-      } else if (vz >= 522 && vz <= 622 && vx >= -730) {
-        cc.copy(vz > 596 ? cWetSand : cSand);
-      } else if (vz < -730) {
-        cc.copy(cGrass).lerp(cRock, Math.min(1, Math.max(0, (h - 14) / 26)));
-      } else if (flatCore) {
-        cc.copy(cCityBase);
+        // Turquoise shallow shoal near coast fading into deep ocean bed
+        const shoal = Math.min(1, Math.max(0, (h + 4.5) / 4.2));
+        cc.copy(cSeabed).lerp(cWetSand, shoal * 0.48);
       } else {
-        cc.copy(cGrass).lerp(cSand, Math.min(1, Math.max(0, (vz - 340) / 260)) * 0.45);
+        const surf = surfaceAt(vx, vz, h);
+        const fz = forestAt(vx, vz);
+        if (surf === 'wet_sand') {
+          cc.copy(cWetSand);
+        } else if (surf === 'sand') {
+          if (vx < -900 && vz > -600 && vz < 2000 && !beachAt(vx, vz)) {
+            const ridge = Math.min(1, Math.max(0, h / 18));
+            cc.copy(cDune).lerp(new THREE.Color(0xefdcab), ridge * 0.45);
+          } else {
+            cc.copy(cSand);
+          }
+        } else if (inSuburb || flatCore) {
+          cc.copy(cCityBase);
+        } else if (fz) {
+          const baseF = fz.biome === 'redwood' ? cRedwoodFloor : fz.biome === 'palm' ? cLushMeadow : cForestFloor;
+          cc.copy(baseF).lerp(cRock, Math.min(1, Math.max(0, (h - 24) / 34)) * 0.65);
+        } else {
+          // Sunlit rolling coastal hills, meadows, sandstone bluffs & rocky alpine ridges
+          const meadowMix = 0.5 + 0.5 * Math.sin(vx * 0.0018 + vz * 0.0014);
+          cc.copy(cGrass).lerp(cLushMeadow, meadowMix * 0.45);
+          if (h > 14 && h <= 34) {
+            cc.lerp(cCliff, Math.min(1, (h - 14) / 22) * 0.52);
+          } else if (h > 34) {
+            cc.lerp(cRock, Math.min(1, (h - 26) / 28) * 0.85);
+            if (h > 54) cc.lerp(cPeak, Math.min(1, (h - 54) / 22) * 0.6);
+          }
+        }
       }
       colors[i * 3] = cc.r; colors[i * 3 + 1] = cc.g; colors[i * 3 + 2] = cc.b;
     }
     tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     tGeo.computeVertexNormals();
     const sandDetail = T.makeSand();
-    sandDetail.repeat.set(320, 320);
+    sandDetail.repeat.set(340, 340);
     const sandBump = T.makeSandBump();
-    sandBump.repeat.set(320, 320);
+    sandBump.repeat.set(340, 340);
     const terrainMesh = new THREE.Mesh(
       tGeo,
       new THREE.MeshStandardMaterial({
-        map: sandDetail, bumpMap: sandBump, bumpScale: 0.14, vertexColors: true, roughness: 0.96, metalness: 0.02,
+        map: sandDetail, bumpMap: sandBump, bumpScale: 0.14, vertexColors: true, roughness: 0.94, metalness: 0.01,
       }),
     );
     terrainMesh.receiveShadow = true;
@@ -261,31 +280,31 @@ export function buildCity(): CityData {
     const sandB = T.makeSandBump();
     sandB.repeat.set(160, 14);
     const beachStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(1600, 112).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(1420, 108).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ map: sandTex, bumpMap: sandB, bumpScale: 0.16, roughness: 0.96 }),
     );
-    beachStrip.position.set(0, -0.018, 528 + 56);
+    beachStrip.position.set(-40, -0.018, 526 + 54);
     beachStrip.receiveShadow = true;
     group.add(beachStrip);
     const wet = new THREE.Mesh(
-      new THREE.PlaneGeometry(1600, 16).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(1420, 14).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: 0xa49266, roughness: 0.48, metalness: 0.08 }),
     );
-    wet.position.set(0, -0.012, 606);
+    wet.position.set(-40, -0.012, 606);
     group.add(wet);
   }
 
-  // Expansive shimmering ocean covering the southern 10km bay & horizon
+  // Expansive shimmering ocean wrapping ALL rugged natural coastlines (north, south, east, west & offshore islets)
   const waterNormal = T.makeWaterNormal(256);
-  waterNormal.repeat.set(420, 420);
+  waterNormal.repeat.set(520, 520);
   const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(14000, 9000).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(18000, 18000).rotateX(-Math.PI / 2),
     new THREE.MeshPhysicalMaterial({
-      color: 0x0e6b8c, roughness: 0.16, metalness: 0.24, clearcoat: 0.35, clearcoatRoughness: 0.16,
-      normalMap: waterNormal, normalScale: new THREE.Vector2(0.95, 0.95), envMapIntensity: 1.15,
+      color: 0x137ca0, roughness: 0.16, metalness: 0.20, clearcoat: 0.32, clearcoatRoughness: 0.18,
+      normalMap: waterNormal, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 1.05,
     }),
   );
-  ocean.position.set(0, -0.42, 4800);
+  ocean.position.set(0, -0.42, 0);
   group.add(ocean);
 
   // Distant mountain silhouette peaks ringing the far 5km northern/eastern edges
@@ -937,18 +956,95 @@ function buildOuterLandmarks(c: BCtx, rng: Rng) {
     c.mapRects.push({ x0: hx - 70, z0: hz - 50, x1: hx + 60, z1: hz + 55, c: '#787e88' });
   }
 
-  // Scattered scenic desert palms & northern hillside pines (skip suburbs, airport, gas stations & highways)
+  // 5. Dense Instanced Multi-Biome Forests across all 5 FOREST_ZONES + Coastal Beach Props & Offshore Islets
+  buildNaturalForestsAndBeaches(c.b, c, rng);
+}
+
+function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
   const ap = DECK.AIRPORT;
-  for (let i = 0; i < 85; i++) {
-    const rx = rng.range(-4200, 4200), rz = rng.range(-4200, 2200);
-    if (Math.abs(rx) < 760 && Math.abs(rz) < 760) continue;
-    if (isOceanAt(rx, rz)) continue;
-    if (isInSuburbanZone(rx, rz, 24)) continue;
-    if (nearestRuralGasStation(rx, rz).dist < 78) continue;
-    if (rx >= ap.x0 - 40 && rx <= ap.x1 + 40 && rz >= ap.z0 - 40 && rz <= ap.z1 + 60) continue;
-    if (Math.abs(rx) < 55 || Math.abs(rz) < 55 || Math.abs(Math.abs(rx) - 3000) < 55 || Math.abs(rz + 3000) < 55) continue;
-    const kind = rx < -750 ? 2 : rz < -750 ? 1 : 0;
-    addTree(c, rx, rz, kind, rng.range(0.95, 1.45));
+  const isClearNaturalSpot = (x: number, z: number): boolean => {
+    if (Math.abs(x) < 740 && z > -740 && z < 660) return false;
+    if (isOceanAt(x, z)) return false;
+    if (isInSuburbanZone(x, z, 24)) return false;
+    if (nearestRuralGasStation(x, z).dist < 78) return false;
+    if (x >= ap.x0 - 45 && x <= ap.x1 + 45 && z >= ap.z0 - 45 && z <= ap.z1 + 55) return false;
+    if (isOnOuterHighway(x, z, 28)) return false;
+    if (Math.hypot(x - 0, z - -3400) < 42) return false; // Observatory
+    if (Math.hypot(x - -2200, z - 1200) < 85) return false; // Oasis
+    return true;
+  };
+
+  // Place iconic beach props, coastal palms, shade umbrellas & boulders across the new natural beaches
+  for (const bz of BEACH_ZONES) {
+    if (bz.id === 'ocean_beach') continue; // Ocean Beach already has dense boardwalk props
+    c.places[bz.id] = { x: bz.cx, z: bz.cz };
+    const palmCount = bz.style === 'island' ? 14 : 26;
+    for (let i = 0; i < palmCount; i++) {
+      const ang = rng.range(0, Math.PI * 2);
+      const rad = Math.sqrt(rng.range(0.08, 0.88));
+      const px = bz.cx + Math.cos(ang) * bz.rx * rad;
+      const pz = bz.cz + Math.sin(ang) * bz.rz * rad;
+      if (!isClearNaturalSpot(px, pz)) continue;
+      const gy = terrainHeightAt(px, pz);
+      if (gy < 0.25 || gy > 14) continue;
+      addTree(c, px, pz, 2, rng.range(0.95, 1.42));
+    }
+    // Colorful beach umbrellas & towels along sandy bays
+    const umbCount = bz.style === 'island' ? 5 : 10;
+    const umbCols = [0xe85258, 0x2aa8d8, 0xf2b830, 0x3eb878, 0xf47a42];
+    for (let i = 0; i < umbCount; i++) {
+      const ang = rng.range(0, Math.PI * 2);
+      const rad = rng.range(0.15, 0.65);
+      const ux = bz.cx + Math.cos(ang) * bz.rx * rad;
+      const uz = bz.cz + Math.sin(ang) * bz.rz * rad;
+      if (!isClearNaturalSpot(ux, uz)) continue;
+      const gy = terrainHeightAt(ux, uz);
+      if (gy < 0.12 || gy > 4.2) continue;
+      const ch = c.chunk(ux, uz);
+      c.b.add('propMetal', cyl(0.04, 0.04, 2.3, ux, gy, uz, 0xd8dce0, 6), ch);
+      c.b.add('prop', cyl(0.15, 1.45, 0.48, ux, gy + 2.05, uz, umbCols[i % umbCols.length], 8), ch);
+      c.b.add('prop', box(1.9, 0.04, 0.95, ux + 1.15, gy + 0.02, uz, 0xf6f0e4), ch);
+    }
+  }
+
+  // Register offshore islets & forest viewpoints as navigable landmarks
+  for (const isl of COASTAL_ISLETS) {
+    c.places[isl.id] = { x: isl.cx, z: isl.cz };
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + rng.range(-0.2, 0.2);
+      const r = rng.range(18, isl.r * 0.68);
+      const px = isl.cx + Math.cos(a) * r;
+      const pz = isl.cz + Math.sin(a) * r;
+      if (!isOceanAt(px, pz)) addTree(c, px, pz, 2, rng.range(0.9, 1.35));
+    }
+  }
+
+  // Dense Multi-Biome Forests (batched cleanly per chunk with zero runtime draw-call explosion)
+  for (const fz of FOREST_ZONES) {
+    c.places[fz.id] = { x: fz.cx, z: fz.cz };
+    const targetCount = Math.round(115 * fz.density);
+    for (let i = 0; i < targetCount; i++) {
+      const ang = rng.range(0, Math.PI * 2);
+      const rad = Math.sqrt(rng.range(0.02, 0.98));
+      const tx = fz.cx + Math.cos(ang) * fz.rx * rad;
+      const tz = fz.cz + Math.sin(ang) * fz.rz * rad;
+      if (!isClearNaturalSpot(tx, tz)) continue;
+      const gy = terrainHeightAt(tx, tz);
+      if (gy < 0.25 || gy > 52) continue;
+      const kind = fz.biome === 'palm' ? 2 : fz.biome === 'oak' ? 0 : 1;
+      const scale = fz.biome === 'redwood' ? rng.range(1.45, 2.35) : fz.biome === 'pine' ? rng.range(1.1, 1.75) : rng.range(1.0, 1.55);
+      addTree(c, tx, tz, kind, scale);
+    }
+  }
+
+  // Scattered scenic hillside pines & desert palms outside named forests
+  for (let i = 0; i < 90; i++) {
+    const rx = rng.range(-4200, 4200), rz = rng.range(-4100, 2200);
+    if (!isClearNaturalSpot(rx, rz)) continue;
+    const gy = terrainHeightAt(rx, rz);
+    if (gy < 0.2 || gy > 48) continue;
+    const kind = rx < -850 && rz > -500 ? 2 : rz < -750 ? 1 : 0;
+    addTree(c, rx, rz, kind, rng.range(0.95, 1.55));
   }
 }
 

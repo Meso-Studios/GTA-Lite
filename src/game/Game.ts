@@ -42,9 +42,10 @@ import { GameAudio } from './audio';
 import { World, PushOut } from './world';
 import {
   PLAYER_LOOK, TARGET_LOOK, GunKind, animateHuman, attendantLook, bankTellerLook, baristaLook, chefLook,
-  civilianLook, createHuman, doctorLook, gangLook, guardLook, HumanRig, nurseLook, serverLook, setWeapon,
+  civilianLook, createHuman, doctorLook, gangLook, guardLook, HumanRig, nurseLook, patientLook, serverLook, setWeapon,
   touristLook, upgradeHumanToGlb,
 } from './humans';
+import { DEFAULT_GLB_BUDGET, runBudgetedBatch } from './glbBudget';
 import { VehicleType, beamMaterial, headMat, tailDim, sirenRed, sirenBlue, paintMat, setVehicleRtx, upgradeVehicleToGlb, repaintVehicleGlb } from './vehicles';
 import { castRay, explode as doExplode, npcShoot as doNpcShoot, playerFire, playerMelee } from './combat';
 import { MapRenderer, buildRoute } from './minimap';
@@ -342,10 +343,16 @@ export class Game {
   ev: GameEvents;
   time = 0;
   dt = 0.016;
-  hour = 9.4;
+  hour = 11.2;
   timeScale = 1;
   dayLength = 30; // real seconds per in-game hour
   night = 0;
+  private glbSyncPending = false;
+  private glbLastMode: boolean | null = null;
+  private glbSyncedPeds = new WeakSet<HumanRig>();
+  private glbSyncedProps = new WeakSet<Prop>();
+  private glbSyncedPickups = new WeakSet<Pickup>();
+  private glbStepTick = 0;
   // ------------------------------------------------------------- player
   player = {
     x: -297.5, y: 0.16, z: 30, yaw: Math.PI / 2, vx: 0, vz: 0, vy: 0, onGround: true, hp: 100, armor: 0, money: 500,
@@ -436,7 +443,7 @@ export class Game {
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.32;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -449,10 +456,10 @@ export class Game {
       this.rayTrace = new RayTracePipeline(w, h, pr);
     }
 
-    // Physically grounded 4-light outdoor GI + soft rim rig
-    this.hemi = new THREE.HemisphereLight(0xc2dcff, 0x6f614f, 0.82);
+    // Bright sunlit 4-light outdoor GI + soft rim rig
+    this.hemi = new THREE.HemisphereLight(0xdaf0ff, 0x8c7b66, 1.25);
     this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xfff5e4, 2.75);
+    this.sun = new THREE.DirectionalLight(0xfff7e8, 3.55);
     this.sun.castShadow = shadowsOn;
     this.sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
     const sc = this.sun.shadow.camera;
@@ -461,9 +468,9 @@ export class Game {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 2.2;
     this.scene.add(this.sun, this.sun.target);
-    this.bounceLight = new THREE.DirectionalLight(0x7cc4ff, 0.34);
+    this.bounceLight = new THREE.DirectionalLight(0x98d4ff, 0.62);
     this.scene.add(this.bounceLight, this.bounceLight.target);
-    this.rimLight = new THREE.DirectionalLight(0xffe6cc, 0.18);
+    this.rimLight = new THREE.DirectionalLight(0xffeed8, 0.32);
     this.scene.add(this.rimLight, this.rimLight.target);
     this.neonLight = new THREE.PointLight(0xff4da2, 0, 74, 1.35);
     this.neonLight2 = new THREE.PointLight(0x28d8f8, 0, 74, 1.35);
@@ -506,7 +513,7 @@ export class Game {
     });
     this.glbUnsub = onGlbAssetReady(() => this.syncGlbAssets());
     for (let i = 0; i < 12; i++) {
-      const l = new THREE.PointLight(0xfff5e6, 0, 24, 1.0);
+      const l = new THREE.PointLight(0xfff7ec, 0, 18, 1.85);
       this.scene.add(l);
       this.intLights.push(l);
     }
@@ -1293,66 +1300,185 @@ export class Game {
     }
     return false;
   }
-  /** Upgrades spawned vehicles, props, pickups, player, NPCs & curated landmarks to real .glb / Model-Site .glb models. */
+  /**
+   * Schedules staggered frame-budgeted .glb upgrades instead of upgrading 100+ entities
+   * synchronously in a single frame (eliminates main-thread freeze & WebGL crash spikes).
+   */
   syncGlbAssets() {
-    try {
-      if (this.player.rig) upgradeHumanToGlb(this.player.rig, this.hdGlbMode, 'player');
-    } catch { /* isolate player GLB upgrade */ }
-    for (const p of this.peds) {
-      try { upgradeHumanToGlb(p.rig, this.hdGlbMode, p.rig.kindHint); } catch { /* isolate ped GLB */ }
+    if (this.glbLastMode !== this.hdGlbMode) {
+      this.glbLastMode = this.hdGlbMode;
+      this.glbSyncedPeds = new WeakSet<HumanRig>();
+      this.glbSyncedProps = new WeakSet<Prop>();
+      this.glbSyncedPickups = new WeakSet<Pickup>();
     }
-    for (const v of this.vehicles) {
-      try {
-        upgradeVehicleToGlb(v.model, v.type, this.hdGlbMode, v === this.player.vehicle || v.tag === 'spawn-ferrari');
-      } catch { /* isolate vehicle GLB */ }
-    }
-    for (const pr of this.props) {
-      try { pr.setGlbMode(this.hdGlbMode); } catch { /* isolate prop GLB */ }
-    }
-    for (const pk of this.pickups) {
-      try { pk.setGlbMode(this.hdGlbMode); } catch { /* isolate pickup GLB */ }
-    }
-    this.staticDirty = true;
-
     this.glbLandmarkGroup.visible = this.hdGlbMode;
     this.glbPropCluster.visible = this.hdGlbMode;
+    this.glbSyncPending = true;
+    this.staticDirty = true;
+  }
 
+  /** Executes at most ~4.5ms of proximity-prioritized GLB upgrades per animation frame. */
+  private stepGlbUpgrades() {
+    this.glbStepTick++;
+    if (!this.glbSyncPending && this.glbStepTick % 45 !== 0) return;
+    const nowFn = () => performance.now();
+    const frameStart = nowFn();
+    const budget = DEFAULT_GLB_BUDGET;
+    const fx = this.player.x;
+    const fz = this.player.z;
+
+    // 1. Player rig always first (instant)
+    try {
+      if (this.player.rig && (!this.glbSyncedPeds.has(this.player.rig) || (this.hdGlbMode && !this.player.rig.glbAttached))) {
+        if (upgradeHumanToGlb(this.player.rig, this.hdGlbMode, 'player') || !this.hdGlbMode) {
+          this.glbSyncedPeds.add(this.player.rig);
+        }
+      }
+    } catch { /* isolate player GLB upgrade */ }
+
+    let totalRemaining = 0;
+
+    // 2. Vehicles nearest to player (max 2/frame)
+    const vehPending: { item: Vehicle; x: number; z: number }[] = [];
+    for (const v of this.vehicles) {
+      const wantHero = v === this.player.vehicle || v.tag === 'spawn-ferrari';
+      if (v.model.glbModeUsed !== this.hdGlbMode || (this.hdGlbMode && !v.model.glbShell)) {
+        vehPending.push({ item: v, x: v.x, z: v.z });
+      } else if (wantHero && this.hdGlbMode && v.type === 'sports' && v.model.glbSource !== 'ferrari_hero') {
+        vehPending.push({ item: v, x: v.x, z: v.z });
+      }
+    }
+    if (vehPending.length > 0 && nowFn() - frameStart < budget.frameBudgetMs) {
+      const st = runBudgetedBatch(
+        vehPending, fx, fz, budget.maxVehiclesPerFrame,
+        Math.max(0.8, budget.frameBudgetMs - (nowFn() - frameStart)),
+        nowFn,
+        (v) => upgradeVehicleToGlb(v.model, v.type, this.hdGlbMode, v === this.player.vehicle || v.tag === 'spawn-ferrari'),
+      );
+      totalRemaining += st.remaining;
+    } else {
+      totalRemaining += vehPending.length;
+    }
+
+    // 3. Pedestrians nearest to player (max 3/frame)
+    const pedPending: { item: Ped; x: number; z: number }[] = [];
+    for (const p of this.peds) {
+      if (!this.glbSyncedPeds.has(p.rig) || (this.hdGlbMode && !p.rig.glbAttached)) {
+        pedPending.push({ item: p, x: p.x, z: p.z });
+      }
+    }
+    if (pedPending.length > 0 && nowFn() - frameStart < budget.frameBudgetMs) {
+      const st = runBudgetedBatch(
+        pedPending, fx, fz, budget.maxPedsPerFrame,
+        Math.max(0.8, budget.frameBudgetMs - (nowFn() - frameStart)),
+        nowFn,
+        (p) => {
+          const ok = upgradeHumanToGlb(p.rig, this.hdGlbMode, p.rig.kindHint);
+          if (ok || !this.hdGlbMode) this.glbSyncedPeds.add(p.rig);
+          return ok;
+        },
+      );
+      totalRemaining += st.remaining;
+    } else {
+      totalRemaining += pedPending.length;
+    }
+
+    // 4. Props & Pickups (max 4/frame each)
+    const propPending: { item: Prop; x: number; z: number }[] = [];
+    for (const pr of this.props) {
+      if (!this.glbSyncedProps.has(pr)) propPending.push({ item: pr, x: pr.x, z: pr.z });
+    }
+    if (propPending.length > 0 && nowFn() - frameStart < budget.frameBudgetMs) {
+      const st = runBudgetedBatch(
+        propPending, fx, fz, budget.maxPropsPerFrame,
+        Math.max(0.6, budget.frameBudgetMs - (nowFn() - frameStart)),
+        nowFn,
+        (pr) => {
+          const ok = pr.setGlbMode(this.hdGlbMode);
+          if (ok || !this.hdGlbMode) this.glbSyncedProps.add(pr);
+          return ok;
+        },
+      );
+      totalRemaining += st.remaining;
+    } else {
+      totalRemaining += propPending.length;
+    }
+
+    const pickPending: { item: Pickup; x: number; z: number }[] = [];
+    for (const pk of this.pickups) {
+      if (!this.glbSyncedPickups.has(pk)) pickPending.push({ item: pk, x: pk.x, z: pk.z });
+    }
+    if (pickPending.length > 0 && nowFn() - frameStart < budget.frameBudgetMs) {
+      const st = runBudgetedBatch(
+        pickPending, fx, fz, budget.maxPickupsPerFrame,
+        Math.max(0.5, budget.frameBudgetMs - (nowFn() - frameStart)),
+        nowFn,
+        (pk) => {
+          pk.setGlbMode(this.hdGlbMode);
+          this.glbSyncedPickups.add(pk);
+          return true;
+        },
+      );
+      totalRemaining += st.remaining;
+    } else {
+      totalRemaining += pickPending.length;
+    }
+
+    // 5. Curated city GLB landmarks (max 1/frame so heavy multi-mesh buildings never hitch!)
     if (this.hdGlbMode) {
+      const lmPending: { item: (typeof GLB_CITY_LANDMARKS)[number]; x: number; z: number }[] = [];
       for (const lm of GLB_CITY_LANDMARKS) {
         const key = `${lm.key}_${lm.x}_${lm.z}`;
-        if (this.glbLandmarksPlaced.has(key)) continue;
-        try {
-          const mesh = cloneBuildingGlb(lm.key, lm.tint);
-          if (!mesh) continue;
-          const gy = groundHeight(lm.x, lm.z);
-          // Seat landmark slightly into the plaza slab so plinth never floats at curb edges
-          mesh.position.set(lm.x, gy - 0.08, lm.z);
-          mesh.rotation.y = lm.yaw;
-          if (lm.scale) mesh.scale.setScalar(lm.scale);
-          this.glbLandmarkGroup.add(mesh);
-          this.world.addBox(lm.x - lm.halfW, lm.x + lm.halfW, lm.z - lm.halfD, lm.z + lm.halfD, gy + lm.height, lm.label);
-          this.glbLandmarksPlaced.add(key);
-        } catch { /* isolate single landmark */ }
+        if (!this.glbLandmarksPlaced.has(key)) lmPending.push({ item: lm, x: lm.x, z: lm.z });
+      }
+      if (lmPending.length > 0 && nowFn() - frameStart < budget.frameBudgetMs) {
+        const st = runBudgetedBatch(
+          lmPending, fx, fz, budget.maxLandmarksPerFrame,
+          Math.max(0.8, budget.frameBudgetMs - (nowFn() - frameStart)),
+          nowFn,
+          (lm) => {
+            const key = `${lm.key}_${lm.x}_${lm.z}`;
+            const mesh = cloneBuildingGlb(lm.key, lm.tint);
+            if (!mesh) return false;
+            const gy = groundHeight(lm.x, lm.z);
+            mesh.position.set(lm.x, gy - 0.08, lm.z);
+            mesh.rotation.y = lm.yaw;
+            if (lm.scale) mesh.scale.setScalar(lm.scale);
+            this.glbLandmarkGroup.add(mesh);
+            this.world.addBox(lm.x - lm.halfW, lm.x + lm.halfW, lm.z - lm.halfD, lm.z + lm.halfD, gy + lm.height, lm.label);
+            this.glbLandmarksPlaced.add(key);
+            return true;
+          },
+        );
+        totalRemaining += st.remaining;
+      } else {
+        totalRemaining += lmPending.length;
       }
 
-      const heroProps: { key: 'palm' | 'lamp'; x: number; z: number; yaw: number; scale: number }[] = [
-        { key: 'palm', x: -295.6, z: 22, yaw: 0.3, scale: 1.0 },
-        { key: 'palm', x: -295.6, z: 38, yaw: 1.9, scale: 0.95 },
-        { key: 'lamp', x: -274.4, z: 29, yaw: -Math.PI / 2, scale: 1.0 },
-      ];
-      for (const hp of heroProps) {
-        const k = `${hp.key}_${hp.x}_${hp.z}`;
-        if (this.glbPropsPlaced.has(k)) continue;
-        try {
-          const obj = cloneLandmarkPropGlb(hp.key);
-          if (!obj) continue;
-          obj.position.set(hp.x, groundHeight(hp.x, hp.z) - 0.04, hp.z);
-          obj.rotation.y = hp.yaw;
-          obj.scale.setScalar(hp.scale);
-          this.glbPropCluster.add(obj);
-          this.glbPropsPlaced.add(k);
-        } catch { /* isolate hero prop */ }
+      if (nowFn() - frameStart < budget.frameBudgetMs) {
+        const heroProps: { key: 'palm' | 'lamp'; x: number; z: number; yaw: number; scale: number }[] = [
+          { key: 'palm', x: -295.6, z: 22, yaw: 0.3, scale: 1.0 },
+          { key: 'palm', x: -295.6, z: 38, yaw: 1.9, scale: 0.95 },
+          { key: 'lamp', x: -274.4, z: 29, yaw: -Math.PI / 2, scale: 1.0 },
+        ];
+        for (const hp of heroProps) {
+          const k = `${hp.key}_${hp.x}_${hp.z}`;
+          if (this.glbPropsPlaced.has(k)) continue;
+          try {
+            const obj = cloneLandmarkPropGlb(hp.key);
+            if (!obj) { totalRemaining++; continue; }
+            obj.position.set(hp.x, groundHeight(hp.x, hp.z) - 0.04, hp.z);
+            obj.rotation.y = hp.yaw;
+            obj.scale.setScalar(hp.scale);
+            this.glbPropCluster.add(obj);
+            this.glbPropsPlaced.add(k);
+          } catch { /* isolate hero prop */ }
+        }
       }
+    }
+
+    if (totalRemaining === 0) {
+      this.glbSyncPending = false;
     }
   }
   setTouchMove(x: number, y: number) {
@@ -1489,13 +1615,23 @@ export class Game {
     this.staticDirty = true;
     if (o && document.pointerLockElement) document.exitPointerLock();
     if (!o && this.state === 'playing') this.requestLock();
+    this.emitHud(true);
+  }
+  setWaypointWorld(x: number, z: number, label?: string) {
+    this.waypoint = { x, z };
+    this.routeT = 0;
+    this.updateRoute(1);
+    this.ev.onToast(label ? `GPS route set to ${label}` : 'GPS waypoint set', 'info');
+  }
+  clearWaypoint() {
+    this.waypoint = null;
+    this.route = null;
+    this.routeT = 0;
   }
   mapClick(px: number, py: number) {
     if (!this.fullmap) return;
     const [x, z] = this.mapR.toWorld(this.fullmap, px, py);
-    this.waypoint = { x, z };
-    this.routeT = 0;
-    this.ev.onToast('GPS waypoint set', 'info');
+    this.setWaypointWorld(x, z);
   }
 
   // =============================================================== accessors for entity modules
@@ -1925,6 +2061,7 @@ export class Game {
   update(dt: number) {
     const p = this.player;
     const k = this.input;
+    this.stepGlbUpgrades();
     this.applyTime(dt);
     const near = nearestNode(p.x, p.z);
     this.playerK = near[0]; this.playerL = near[1];
@@ -2206,34 +2343,34 @@ export class Game {
     U.time.value = this.time;
     (this.scene.fog as THREE.Fog).color.copy(hor).lerp(top, 0.08).multiplyScalar(0.95);
     if (this.interior) {
-      // Bright, airy, well-balanced architectural interior illumination (crisp contrast without blowing out white walls)
-      this.hemi.color.setHex(0xf4f8ff);
-      this.hemi.groundColor.setHex(0xc8bba8);
-      this.hemi.intensity = 1.15;
+      // Natural, comfortable architectural interior lighting (crisp depth & readable walls, zero blinding whiteout)
+      this.hemi.color.setHex(0xf4f7fb);
+      this.hemi.groundColor.setHex(0xb8ab98);
+      this.hemi.intensity = 0.72;
       this.sun.position.set(this.interior.room.cx + 42, 34, this.interior.room.cz + 32);
       this.sun.target.position.set(this.interior.room.cx, 0, this.interior.room.cz);
       this.sun.color.setHex(0xfff6e8);
-      this.sun.intensity = 1.32;
+      this.sun.intensity = 0.68;
       this.bounceLight.position.set(this.interior.room.cx - 38, 22, this.interior.room.cz - 28);
       this.bounceLight.target.position.set(this.interior.room.cx, 0, this.interior.room.cz);
-      this.bounceLight.color.setHex(0xedf2fa);
-      this.bounceLight.intensity = 0.50;
-      this.rimLight.intensity = 0.25;
+      this.bounceLight.color.setHex(0xe8eef6);
+      this.bounceLight.intensity = 0.28;
+      this.rimLight.intensity = 0.14;
       this.neonLight.intensity = 0;
       this.neonLight2.intensity = 0;
-      this.renderer.toneMappingExposure = 1.08;
-      (this.scene as any).environmentIntensity = 0.16;
+      this.renderer.toneMappingExposure = 0.96;
+      (this.scene as any).environmentIntensity = 0.22;
     } else {
-      this.hemi.color.set(0x3a5288).lerp(new THREE.Color(0xd8ecff), day).lerp(new THREE.Color(0xffc098), dusk * 0.32);
-      this.hemi.groundColor.set(0x1c2230).lerp(new THREE.Color(0x9a8974), day);
-      this.hemi.intensity = (this.isSoftwareGl ? 0.62 : 0.52) + day * (this.isSoftwareGl ? 0.96 : 0.98);
+      this.hemi.color.set(0x4a66a2).lerp(new THREE.Color(0xe6f4ff), day).lerp(new THREE.Color(0xffc9a0), dusk * 0.30);
+      this.hemi.groundColor.set(0x283040).lerp(new THREE.Color(0xb2a088), day);
+      this.hemi.intensity = (this.isSoftwareGl ? 0.85 : 0.72) + day * (this.isSoftwareGl ? 1.15 : 1.15);
       const useSun = elev > 0.02;
       const dir = useSun ? sunDir : sunDir.clone().negate();
       const cx = this.camX, cz = this.camZ;
       this.sun.position.set(cx + dir.x * 220, dir.y * 220 + 20, cz + dir.z * 220);
       this.sun.target.position.set(cx, 0, cz);
-      this.sun.color.copy(useSun ? sunC : new THREE.Color(0xa6c4ff));
-      this.sun.intensity = useSun ? day * (this.rtxEnabled ? 3.05 : 2.85) * (0.48 + 0.52 * smooth(0, 0.35, elev)) : this.night * (this.rtxEnabled ? 0.68 : 0.52);
+      this.sun.color.copy(useSun ? sunC : new THREE.Color(0xb4d0ff));
+      this.sun.intensity = useSun ? day * (this.rtxEnabled ? 3.75 : 3.55) * (0.58 + 0.42 * smooth(0, 0.32, elev)) : this.night * (this.rtxEnabled ? 0.82 : 0.65);
       // Tighten sun shadow frustum when RTX is enabled for crisper contact shadows
       if (this.rtxShadowTight !== this.rtxEnabled) {
         this.rtxShadowTight = this.rtxEnabled;
@@ -2256,32 +2393,32 @@ export class Game {
       if (this.scene.environment !== targetEnv) {
         this.scene.environment = targetEnv;
       }
-      // Natural multi-bounce sky/ground GI fill (non-shiny architectural balance)
+      // Bright natural multi-bounce sky/ground GI fill (non-shiny architectural balance)
       this.bounceLight.position.set(cx - dir.x * 160, 48, cz - dir.z * 160);
       this.bounceLight.target.position.set(cx, 0, cz);
-      this.bounceLight.color.set(0x88c8f2).lerp(new THREE.Color(0xf6b888), dusk * 0.65 + (1 - this.night) * 0.22);
-      this.bounceLight.intensity = this.rtxEnabled ? (0.42 + day * 0.38 + dusk * 0.28) : 0.30;
+      this.bounceLight.color.set(0x9ed6ff).lerp(new THREE.Color(0xf8c698), dusk * 0.60 + (1 - this.night) * 0.22);
+      this.bounceLight.intensity = this.rtxEnabled ? (0.58 + day * 0.48 + dusk * 0.30) : (0.42 + day * 0.34);
       this.rimLight.position.set(cx - dir.z * 120, 92, cz + dir.x * 120);
       this.rimLight.target.position.set(cx, 0, cz);
-      this.rimLight.color.set(0xfff0dd).lerp(new THREE.Color(0x7cb8f0), this.night * 0.8);
-      this.rimLight.intensity = this.rtxEnabled ? (0.18 + dusk * 0.20 + this.night * 0.14) : 0.12;
+      this.rimLight.color.set(0xfff4e4).lerp(new THREE.Color(0x8ac4f8), this.night * 0.8);
+      this.rimLight.intensity = this.rtxEnabled ? (0.28 + dusk * 0.24 + this.night * 0.18) : 0.20;
       if (this.rtxEnabled) {
         const neonPhase = (Math.sin(this.time * 0.35 + this.player.x * 0.018) + 1) * 0.5;
         const sx = Math.cos(this.camYaw), sz = -Math.sin(this.camYaw);
         this.neonLight.color.set(0xf05c9a).lerp(new THREE.Color(0xf29658), dusk * 0.65 + neonPhase * 0.25);
         this.neonLight.position.set(this.player.x + sx * 17, this.player.y + 9.5, this.player.z + sz * 17);
-        this.neonLight.intensity = this.night * 2.1 + dusk * 0.4;
+        this.neonLight.intensity = this.night * 2.2 + dusk * 0.45;
         this.neonLight2.color.set(0x3cc8e8).lerp(new THREE.Color(0xf2ba74), dusk * 0.55 + (1 - neonPhase) * 0.25);
         this.neonLight2.position.set(this.player.x - sx * 17, this.player.y + 9.5, this.player.z - sz * 17);
-        this.neonLight2.intensity = this.night * 1.9 + dusk * 0.36;
+        this.neonLight2.intensity = this.night * 2.0 + dusk * 0.40;
       } else {
         this.neonLight.intensity = 0;
         this.neonLight2.intensity = 0;
       }
-      this.renderer.toneMappingExposure = lerp(this.rtxEnabled ? 1.06 : 1.04, this.rtxEnabled ? 1.12 : 1.08, day);
+      this.renderer.toneMappingExposure = lerp(this.rtxEnabled ? 1.22 : 1.18, this.rtxEnabled ? 1.36 : 1.32, day);
       (this.scene as any).environmentIntensity = this.rtxEnabled
-        ? (0.14 + day * 0.16 + dusk * 0.10 + this.night * 0.14)
-        : (0.10 + day * 0.14);
+        ? (0.24 + day * 0.20 + dusk * 0.12 + this.night * 0.16)
+        : (0.18 + day * 0.18);
     }
     this.city.setNight(this.night);
     headMat.emissiveIntensity = 0.2 + this.night * 2.2;
@@ -3501,17 +3638,17 @@ export class Game {
       const d = door.spec;
       const midX = d.hingeX + Math.cos(d.closedYaw) * (d.width * 0.5);
       const midZ = d.hingeZ - Math.sin(d.closedYaw) * (d.width * 0.5);
-      let nearActor = Math.hypot(this.player.x - midX, this.player.z - midZ) < 2.35 && Math.abs(this.player.y - d.y) < 2.0;
+      let nearActor = Math.hypot(this.player.x - midX, this.player.z - midZ) < 2.75 && Math.abs(this.player.y - d.y) < 2.0;
       if (!nearActor) {
         for (const p of this.peds) {
-          if (p.indoor && !p.dead && Math.abs(p.y - d.y) < 2.0 && Math.hypot(p.x - midX, p.z - midZ) < 2.2) {
+          if (p.indoor && !p.dead && Math.abs(p.y - d.y) < 2.0 && Math.hypot(p.x - midX, p.z - midZ) < 2.3) {
             nearActor = true;
             break;
           }
         }
       }
-      const targetAngle = nearActor ? d.openDir * 1.46 : 0;
-      door.angle += (targetAngle - door.angle) * Math.min(1, dt * 6.8);
+      const targetAngle = nearActor ? d.openDir * 1.48 : 0;
+      door.angle += (targetAngle - door.angle) * Math.min(1, dt * 8.5);
       door.pivot.rotation.y = d.closedYaw + door.angle;
     }
 
@@ -3557,12 +3694,12 @@ export class Game {
       if (pos) {
         l.position.set(pos[0], pos[1], pos[2]);
         l.color.setHex(tint);
-        l.intensity = i < 6 ? 12.0 : 9.0;
+        l.intensity = i < 6 ? 4.4 : 3.2;
       } else {
         l.intensity = 0;
       }
     });
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.96;
     const saved = this.interiorStore.get(doorKey);
     this.buildIndoorDynamicElements(room, saved?.doorAngles);
     this.clearGroup(this.indoorDecalsGroup);
@@ -3614,9 +3751,9 @@ export class Game {
         p.rig.root.position.set(p.x, p.y, p.z);
         p.rig.root.rotation.set(0, p.yaw, 0);
       }
-      upgradeHumanToGlb(p.rig);
       this.addPed(p);
     }
+    this.glbSyncPending = true;
   }
 
   spawnRoomNpcs(room: Room) {
@@ -3636,6 +3773,9 @@ export class Game {
           break;
         case 'nurse':
           look = nurseLook(rng);
+          break;
+        case 'patient':
+          look = patientLook(rng);
           break;
         case 'chef':
           look = chefLook(rng);
@@ -3670,11 +3810,11 @@ export class Game {
       p.idleT = 9999;
       p.x = spot.x;
       p.z = spot.z;
-      p.y = spot.y ?? 0.26;
+      p.y = spot.role === 'patient' ? (spot.y ?? 0.26) + 0.42 : (spot.y ?? 0.26);
       p.yaw = spot.yaw;
       p.place(spot.x, spot.z);
       p.rig.root.position.set(p.x, p.y, p.z);
-      p.rig.root.rotation.set(0, p.yaw, 0);
+      p.rig.root.rotation.set(spot.role === 'patient' ? -0.46 : 0, p.yaw, 0);
       if (spot.role === 'guard') {
         p.hp = p.maxHp = 85;
         p.dmg = 7;
@@ -3683,9 +3823,9 @@ export class Game {
       } else {
         p.arm(null);
       }
-      upgradeHumanToGlb(p.rig);
       this.addPed(p);
     }
+    this.glbSyncPending = true;
   }
 
   private saveAndCleanupInterior() {

@@ -10,6 +10,7 @@ export interface Collider {
   x: number;
   z: number;
   r: number;
+  minY: number;
   h: number;
   tag?: string;
 }
@@ -33,14 +34,14 @@ export class World {
   all: Collider[] = [];
   boundsOff = false;
 
-  addBox(minX: number, maxX: number, minZ: number, maxZ: number, h: number, tag?: string) {
+  addBox(minX: number, maxX: number, minZ: number, maxZ: number, h: number, tag?: string, minY = 0) {
     const c: Collider = {
-      type: 0, minX, maxX, minZ, maxZ, x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, r: 0, h, tag,
+      type: 0, minX, maxX, minZ, maxZ, x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, r: 0, minY, h, tag,
     };
     this.insert(c);
   }
-  addCircle(x: number, z: number, r: number, h: number, tag?: string) {
-    this.insert({ type: 1, minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, x, z, r, h, tag });
+  addCircle(x: number, z: number, r: number, h: number, tag?: string, minY = 0) {
+    this.insert({ type: 1, minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, x, z, r, minY, h, tag });
   }
   private insert(c: Collider) {
     this.all.push(c);
@@ -58,7 +59,7 @@ export class World {
     return this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
   }
 
-  /** Push a circle out of static colliders. y = feet height (colliders lower than y are ignored). */
+  /** Push a circle out of static colliders. y = feet height (colliders fully below feet or above head are ignored). */
   resolve(px: number, pz: number, r: number, y: number, out: PushOut): PushOut {
     out.hit = false; out.depth = 0; out.nx = 0; out.nz = 0; out.tag = undefined;
     let x = px, z = pz;
@@ -71,7 +72,7 @@ export class World {
           if (!arr) continue;
           for (let i = 0; i < arr.length; i++) {
             const c = arr[i];
-            if (c.h <= y) continue;
+            if (c.h <= y + 0.05 || c.minY > y + 1.65) continue;
             if (x + r < c.minX || x - r > c.maxX || z + r < c.minZ || z - r > c.maxZ) continue;
             if (c.type === 1) {
               const dx = x - c.x, dz = z - c.z;
@@ -147,7 +148,7 @@ export class World {
     if (!arr) return null;
     for (let i = 0; i < arr.length; i++) {
       const c = arr[i];
-      if (y >= c.h) continue;
+      if (y >= c.h || y < c.minY) continue;
       if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
       if (c.type === 1) {
         const dx = x - c.x, dz = z - c.z;

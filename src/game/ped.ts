@@ -77,7 +77,7 @@ export class Ped {
   wasKilledByPlayer = false;
   rag: Ragdoll | null = null;
   indoor = false;
-  indoorRole: 'clerk' | 'customer' | 'guard' | 'queue' | 'seated' | 'server' | 'doctor' | 'nurse' | 'chef' | 'attendant' | null = null;
+  indoorRole: 'clerk' | 'customer' | 'guard' | 'queue' | 'seated' | 'server' | 'doctor' | 'nurse' | 'chef' | 'attendant' | 'patient' | null = null;
   indoorHomeX = 0;
   indoorHomeZ = 0;
   indoorBaseYaw = 0;
@@ -661,10 +661,10 @@ export class Ped {
     if (this.indoor && !this.hostile && this.state !== 'flee' && this.state !== 'brawl') {
       this.vx *= 0.75;
       this.vz *= 0.75;
-      if (this.indoorRole === 'seated') {
+      if (this.indoorRole === 'seated' || this.indoorRole === 'patient') {
         this.x = this.indoorHomeX;
         this.z = this.indoorHomeZ;
-        const lookYaw = this.indoorBaseYaw + Math.sin(g.time * 0.45 + this.id * 1.9) * 0.14;
+        const lookYaw = this.indoorBaseYaw + Math.sin(g.time * (this.indoorRole === 'patient' ? 0.25 : 0.45) + this.id * 1.9) * (this.indoorRole === 'patient' ? 0.08 : 0.14);
         this.yaw = dampAngle(this.yaw, lookYaw, 4, dt);
         this.animate(dt, 0, false, 0, false);
         this.finish(g);
@@ -973,7 +973,7 @@ export class Ped {
 
     const sit = this.lifeProfile?.situation ?? 'none';
     const a: AnimIn = {
-      mode: this.indoor && this.indoorRole === 'seated' && !panic && this.handsUp <= 0 ? 'sit' : 'stand',
+      mode: this.indoor && (this.indoorRole === 'seated' || this.indoorRole === 'patient') && !panic && this.handsUp <= 0 ? 'sit' : 'stand',
       speed,
       aim,
       aimPitch: 0,
@@ -1017,15 +1017,22 @@ export class Ped {
         g.fx.sandSpray(this.x, this.y, this.z, -this.vx * 0.15, -this.vz * 0.15, 0.32);
       }
     }
-    if (!(this.indoor && this.indoorRole === 'seated')) {
+    const isRestingPatient = this.indoor && this.indoorRole === 'patient' && this.state !== 'flee' && this.state !== 'brawl' && !this.hostile;
+    if (!(this.indoor && (this.indoorRole === 'seated' || isRestingPatient))) {
       g.world.resolve(this.x, this.z, 0.32, this.y, _po);
       if (_po.hit) { this.x = _po.x; this.z = _po.z; }
     }
     const gh = g.groundAt(this.x, this.z, this.y);
-    this.y += (gh - sand.sinkY - this.y) * Math.min(1, g.dt * 14);
+    if (isRestingPatient) {
+      // Keep resting hospital patient propped comfortably on top of the hospital mattress (y ~ FLOOR_Y + 0.46)
+      const bedY = gh + 0.42;
+      this.y += (bedY - this.y) * Math.min(1, g.dt * 14);
+    } else {
+      this.y += (gh - sand.sinkY - this.y) * Math.min(1, g.dt * 14);
+    }
     const r = this.rig.root;
     r.position.set(this.x, this.y, this.z);
-    r.rotation.set(0, this.yaw, 0);
+    r.rotation.set(isRestingPatient ? -0.46 : 0, this.yaw, 0);
     const dCam = Math.hypot(this.x - g.camX, this.z - g.camZ);
     const maxDist = g.isSoftwareGl ? 68 : 135;
     r.visible = (!g.interior || this.indoor) && (this.indoor || this.mission || dCam < 18 || (dCam < maxDist && g.inView(this.x, this.z, 2.4)));

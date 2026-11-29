@@ -135,7 +135,7 @@ export function interiorFloorHeight(
 
   const allFlights: InteriorStairSpec[] = [...layout.stairs, ...layout.escalators];
   for (const s of allFlights) {
-    if (x >= s.x0 - 0.16 && x <= s.x1 + 0.16 && z >= s.z0 - 0.16 && z <= s.z1 + 0.16) {
+    if (x >= s.x0 - 0.18 && x <= s.x1 + 0.18 && z >= s.z0 - 0.32 && z <= s.z1 + 0.32) {
       const sy = sampleFlightHeight(s, x, z);
       const isBasementFlight = Math.min(s.y0, s.y1) < layout.baseY - 0.2;
       if (isBasementFlight) {
@@ -147,8 +147,8 @@ export function interiorFloorHeight(
           }
         }
       } else {
-        // Upper flight (ground -> mezzanine): only snap if near or above flight level
-        if (!belowGround && (curY === undefined || Math.abs(curY - sy) < 1.35 || curY >= sy - 0.85)) {
+        // Upper flight (ground -> mezzanine): smooth continuous climb & step-off onto mezzanine
+        if (!belowGround && (curY === undefined || Math.abs(curY - sy) < 1.45 || curY >= sy - 0.95)) {
           if (sy > best) best = sy;
         }
       }
@@ -157,8 +157,8 @@ export function interiorFloorHeight(
 
   if (!belowGround) {
     for (const m of layout.mezzanines) {
-      if (x >= m.x0 - 0.1 && x <= m.x1 + 0.1 && z >= m.z0 - 0.1 && z <= m.z1 + 0.1) {
-        if (curY === undefined || curY >= m.y - 1.15) {
+      if (x >= m.x0 - 0.18 && x <= m.x1 + 0.18 && z >= m.z0 - 0.18 && z <= m.z1 + 0.22) {
+        if (curY === undefined || curY >= m.y - 1.25) {
           if (m.y > best) best = m.y;
         }
       }
@@ -170,6 +170,7 @@ export function interiorFloorHeight(
 
 /**
  * Samples horizontal conveyance velocity when standing on an active indoor escalator.
+ * Extends cleanly across top & bottom comb plates so ascending delivers you onto Level 2.
  */
 export function sampleEscalatorConveyance(
   layout: InteriorElevationLayout,
@@ -178,9 +179,13 @@ export function sampleEscalatorConveyance(
   curY: number,
 ): EscalatorSample {
   for (const esc of layout.escalators) {
-    if (x >= esc.x0 - 0.08 && x <= esc.x1 + 0.08 && z >= esc.z0 - 0.08 && z <= esc.z1 + 0.08) {
+    const padStart = esc.travelDir === 1 ? 0.24 : 0.08;
+    const padEnd = esc.travelDir === -1 ? 0.24 : 0.08;
+    const zMin = esc.z0 - (esc.dir === -1 ? padStart : padEnd);
+    const zMax = esc.z1 + (esc.dir === -1 ? padEnd : padStart);
+    if (x >= esc.x0 - 0.08 && x <= esc.x1 + 0.08 && z >= zMin && z <= zMax) {
       const sy = sampleFlightHeight(esc, x, z);
-      if (Math.abs(curY - sy) < 0.95) {
+      if (Math.abs(curY - sy) < 1.05) {
         const moveSign = esc.dir * esc.travelDir;
         return {
           onEscalator: true,

@@ -9,14 +9,16 @@ import {
   Rng,
   SUBURBAN_ZONES,
   blockCenter,
+  forestAt,
   groundHeight,
   isOceanAt,
   isOnOuterHighway,
   sandFactorAt,
+  terrainHeightAt,
 } from './config';
 import type { World } from './world';
 
-/** Pure deterministic eligibility check so grass blades ONLY grow on genuine lawns, parks, and verges. */
+/** Pure deterministic eligibility check so grass blades ONLY grow on genuine lawns, parks, forests, and rolling hills. */
 export function isGrassEligible(x: number, z: number): boolean {
   if (isOceanAt(x, z)) return false;
   if (sandFactorAt(x, z, 0) > 0.25) return false;
@@ -46,13 +48,16 @@ export function isGrassEligible(x: number, z: number): boolean {
     return false;
   }
 
-  // Suburban green lawns and lush hills north/east of downtown
+  // Suburban green lawns
   for (const sub of SUBURBAN_ZONES) {
     if (x >= sub.x0 + 4 && x <= sub.x1 - 4 && z >= sub.z0 + 4 && z <= sub.z1 - 4) return true;
   }
 
-  // Rolling green hills surrounding the north/east perimeter of downtown
-  if (z < 460 && x > -680 && Math.hypot(x, z) < 1650) {
+  // Forest clearings & rolling green coastal hills below exposed alpine rock
+  const h = terrainHeightAt(x, z);
+  if (h > 30) return false;
+  if (forestAt(x, z)) return true;
+  if (z < 520 && x > -740 && Math.hypot(x, z) < 2200) {
     return true;
   }
   return false;
