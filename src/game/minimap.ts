@@ -4,6 +4,7 @@ import {
   BEACH_ZONES,
   COASTAL_ISLETS,
   DECK,
+  FARM_ZONES,
   FOREST_ZONES,
   HALF,
   HILL_ZONES,
@@ -14,6 +15,8 @@ import {
   SUBURBAN_ZONES,
   WORLD_HALF,
   beachAt,
+  farmAt,
+  farmCropFieldAt,
   forestAt,
   isOceanAt,
   roadLine,
@@ -111,6 +114,8 @@ function renderTerrainPixels(
       const surf = surfaceAt(wx, wz, h);
       const fz = forestAt(wx, wz);
       const bz = beachAt(wx, wz);
+      const farm = farmAt(wx, wz);
+      const farmPlot = farm ? farmCropFieldAt(wx, wz)?.plot ?? null : null;
 
       let r = 242, g = 239, b = 233;
 
@@ -119,10 +124,18 @@ function renderTerrainPixels(
           r = bz ? 248 : 244;
           g = bz ? 236 : 228;
           b = bz ? 200 : 194;
+        } else if (farmPlot === 'crop') {
+          r = farm?.crop === 'wheat' ? 244 : farm?.crop === 'corn' ? 228 : farm?.crop === 'vineyard' ? 208 : 216;
+          g = farm?.crop === 'wheat' ? 232 : farm?.crop === 'corn' ? 234 : farm?.crop === 'vineyard' ? 230 : 234;
+          b = farm?.crop === 'wheat' ? 186 : farm?.crop === 'corn' ? 188 : farm?.crop === 'vineyard' ? 184 : 186;
+        } else if (farmPlot === 'pasture') {
+          r = 214; g = 236; b = 198;
+        } else if (farmPlot === 'lane' || farmPlot === 'yard') {
+          r = 234; g = 224; b = 204;
         } else if (fz) {
-          r = fz.biome === 'redwood' ? 182 : 196;
-          g = fz.biome === 'redwood' ? 222 : 232;
-          b = fz.biome === 'redwood' ? 180 : 194;
+          r = fz.biome === 'redwood' ? 168 : 184;
+          g = fz.biome === 'redwood' ? 214 : 226;
+          b = fz.biome === 'redwood' ? 168 : 182;
         } else if (h > 20) {
           const t = Math.min(1, (h - 20) / 45);
           r = Math.round(234 - t * 18);
@@ -140,8 +153,14 @@ function renderTerrainPixels(
 
         if (bz || surf === 'sand' || surf === 'wet_sand') {
           r = 247; g = 235; b = 198;
+        } else if (farmPlot === 'crop') {
+          r = farm?.crop === 'wheat' ? 232 : 206;
+          g = farm?.crop === 'wheat' ? 216 : 224;
+          b = 158;
+        } else if (farmPlot === 'pasture') {
+          r = 198; g = 226; b = 176;
         } else if (fz) {
-          r = 178; g = 216; b = 166;
+          r = 162; g = 206; b = 150;
         } else if (h > 36) {
           const t = Math.min(1, (h - 36) / 36);
           r = Math.round(218 + t * 24);
@@ -168,10 +187,19 @@ function renderTerrainPixels(
           r = surf === 'wet_sand' ? 168 : 214;
           g = surf === 'wet_sand' ? 150 : 194;
           b = surf === 'wet_sand' ? 108 : 144;
+        } else if (farmPlot === 'crop') {
+          const furrow = Math.sin(wz * 0.65) * 9;
+          r = (farm?.crop === 'wheat' ? 174 : farm?.crop === 'corn' ? 114 : 96) + furrow;
+          g = (farm?.crop === 'wheat' ? 152 : farm?.crop === 'corn' ? 142 : 132) + furrow;
+          b = (farm?.crop === 'wheat' ? 76 : 64) + furrow * 0.5;
+        } else if (farmPlot === 'pasture') {
+          r = 88; g = 136; b = 64;
+        } else if (farmPlot === 'lane' || farmPlot === 'yard') {
+          r = 152; g = 132; b = 98;
         } else if (fz) {
-          r = fz.biome === 'redwood' ? 42 : 48;
-          g = fz.biome === 'redwood' ? 84 : 98;
-          b = fz.biome === 'redwood' ? 44 : 52;
+          r = fz.biome === 'redwood' ? 32 : 38;
+          g = fz.biome === 'redwood' ? 74 : 88;
+          b = fz.biome === 'redwood' ? 36 : 44;
         } else if (h > 32) {
           const t = Math.min(1, (h - 32) / 36);
           r = Math.round(108 + t * 44);
@@ -396,6 +424,22 @@ export class MapRenderer {
       });
     }
 
+    // Rural Agricultural Farmsteads
+    for (const fm of FARM_ZONES) {
+      add({
+        id: `farm_${fm.id}`,
+        name: fm.name,
+        subtitle: `${fm.crop.charAt(0).toUpperCase() + fm.crop.slice(1)} Farmstead · Barns & Fields`,
+        category: 'forests',
+        kind: 'landmark',
+        x: fm.cx,
+        z: fm.cz,
+        badge: 'F',
+        color: '#ca8a04',
+        minZoom: 0.85,
+      });
+    }
+
     // City Services, Casinos, Dealerships, Airport, Landmarks & Gas Stations
     for (const [n, p] of Object.entries(g.city.places)) {
       if (n === 'hospital') add({ id: 'hospital', name: 'San Nova General Hospital', subtitle: '24/7 ER · Patient Rooms & Level 2 Wing', category: 'services', kind: 'hospital', x: p.x, z: p.z, badge: 'H', color: '#dc2626', minZoom: 0.85 });
@@ -403,11 +447,23 @@ export class MapRenderer {
       else if (n === 'payspray') add({ id: 'payspray', name: "Pay 'n' Spray Customs", subtitle: 'Repair & Repaint Garage', category: 'services', kind: 'spray', x: p.x, z: p.z, badge: 'S', color: '#ea580c', minZoom: 1.4 });
       else if (n === 'gunshop') add({ id: 'gunshop', name: 'Ammu-Nation Armory', subtitle: 'Firearms & Tactical Gear', category: 'services', kind: 'gun', x: p.x, z: p.z, badge: 'G', color: '#475569', minZoom: 1.4 });
       else if (n === 'parking') add({ id: 'parking', name: 'Downtown Parking Garage', subtitle: 'Multi-Floor Structure', category: 'services', kind: 'parking', x: p.x, z: p.z, badge: 'PK', color: '#0284c7', minZoom: 1.8 });
-      else if (n === 'airport') add({ id: 'airport', name: 'San Nova International Airport', subtitle: 'Runway & Hangars', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
+      else if (n === 'airport') add({ id: 'airport', name: 'San Nova International Airport', subtitle: 'Runway, Hangars & 747 Jumbo Jet', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
       else if (n === 'resort') add({ id: 'resort', name: 'Nova Keys Ocean Resort', subtitle: 'Island Luxury Hotel', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'R', color: '#0d9488', minZoom: 0.85 });
       else if (n === 'oasis') add({ id: 'oasis', name: 'Golden Dunes Oasis Motel', subtitle: 'Western Desert Outpost', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'O', color: '#d97706', minZoom: 0.9 });
       else if (n === 'observatory') add({ id: 'observatory', name: 'North Ridge Observatory', subtitle: 'Mountain Peak Overlook', category: 'forests', kind: 'landmark', x: p.x, z: p.z, badge: '★', color: '#7c3aed', minZoom: 0.85 });
     }
+    add({
+      id: 'poi_jumbo_jet',
+      name: 'San Nova 747 Jumbo Jet',
+      subtitle: 'Flyable 4-Engine Airliner · Main Runway',
+      category: 'services',
+      kind: 'airport',
+      x: 1850,
+      z: -260,
+      badge: '747',
+      color: '#0284c7',
+      minZoom: 0.9,
+    });
 
     // Enterable Casinos & Luxury Car Dealerships from doors
     for (const door of g.city.doors) {

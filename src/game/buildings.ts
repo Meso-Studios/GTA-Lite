@@ -397,7 +397,7 @@ export function addBuilding(c: BCtx, o: BOpts) {
       }
     }
   }
-  // 3D Architectural Exterior Relief on EVERY building (plinths, corner piers, floor-slab stringcourses, sills, doorway canopies)
+  // 3D Architectural Exterior Relief on EVERY building (plinths, corner piers, window sills & lintels, mullions, colonnades, balconies, stepped cornices)
   {
     const trimCol =
       style === 'brick' ? 0xd2c4b2 :
@@ -406,20 +406,27 @@ export function addBuilding(c: BCtx, o: BOpts) {
       style === 'office' ? 0xcad0d6 :
       style === 'industrial' ? 0x565c62 :
       0xe8ded0;
+    const accentTrimCol =
+      style === 'brick' ? 0xbcae9a :
+      style === 'stone' ? 0xd4cab8 :
+      style === 'glass' ? 0x566475 :
+      style === 'office' ? 0x9aa4b0 :
+      0xd8cec0;
     const trimMat = style === 'glass' || style === 'industrial' ? 'propMetal' : 'prop';
+    const faces = o.faces ?? 15;
 
     // 1. Ground-level architectural granite/limestone plinth skirt
     if (y0 === 0) {
-      c.b.add('conc', box(w + 0.44, 0.56, d + 0.44, cx, 0, cz, 0x8e8c86), ch);
+      c.b.add('conc', box(w + 0.48, 0.58, d + 0.48, cx, 0, cz, 0x8a8882), ch);
     }
 
     // 2. Full-height 3D corner piers / quoins so silhouettes have real architectural depth
-    const pierW = style === 'glass' ? 0.34 : 0.52;
+    const pierW = style === 'glass' ? 0.38 : 0.58;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         c.b.add(
           trimMat,
-          box(pierW, H, pierW, cx + sx * (w / 2 + 0.04), y0, cz + sz * (d / 2 + 0.04), trimCol),
+          box(pierW, H, pierW, cx + sx * (w / 2 + 0.08), y0, cz + sz * (d / 2 + 0.08), trimCol),
           ch,
         );
       }
@@ -430,58 +437,133 @@ export function addBuilding(c: BCtx, o: BOpts) {
       const divs = Math.min(4, Math.floor(w / (BAY * 2)));
       for (let i = 1; i < divs; i++) {
         const px = cx - w / 2 + (w * i) / divs;
-        c.b.add(trimMat, box(0.32, H, 0.24, px, y0, cz + d / 2 + 0.08, trimCol), ch);
-        c.b.add(trimMat, box(0.32, H, 0.24, px, y0, cz - d / 2 - 0.08, trimCol), ch);
+        c.b.add(trimMat, box(0.36, H, 0.3, px, y0, cz + d / 2 + 0.1, trimCol), ch);
+        c.b.add(trimMat, box(0.36, H, 0.3, px, y0, cz - d / 2 - 0.1, trimCol), ch);
       }
     }
     if (d >= BAY * 3) {
       const divs = Math.min(4, Math.floor(d / (BAY * 2)));
       for (let i = 1; i < divs; i++) {
         const pz = cz - d / 2 + (d * i) / divs;
-        c.b.add(trimMat, box(0.24, H, 0.32, cx + w / 2 + 0.08, y0, pz, trimCol), ch);
-        c.b.add(trimMat, box(0.24, H, 0.32, cx - w / 2 - 0.08, y0, pz, trimCol), ch);
+        c.b.add(trimMat, box(0.3, H, 0.36, cx + w / 2 + 0.1, y0, pz, trimCol), ch);
+        c.b.add(trimMat, box(0.3, H, 0.36, cx - w / 2 - 0.1, y0, pz, trimCol), ch);
       }
     }
 
-    // 4. Horizontal floor-slab stringcourses / window-sill belt ledges (every 1 floor on low/mid-rise, every 2 floors on towers)
+    // 4. Horizontal floor-slab stringcourses / belt ledges
     const stepFl = floors > 12 ? 3 : floors > 6 ? 2 : 1;
     for (let fl = 1; fl < floors; fl += stepFl) {
       const ly = y0 + fl * FLOOR_H - 0.14;
-      c.b.add(trimMat, box(w + 0.38, 0.24, d + 0.38, cx, ly, cz, trimCol), ch);
+      c.b.add(trimMat, box(w + 0.44, 0.26, d + 0.44, cx, ly, cz, trimCol), ch);
     }
 
-    // 5. Crisp projecting roof cornice & coping band on ALL buildings
-    c.b.add(trimMat, box(w + 0.72, 0.44, d + 0.72, cx, y0 + H - 0.36, cz, trimCol), ch);
+    // 5. Bay-level 3D facade relief on street-facing elevations (window sills/lintels, curtain-wall mullions, multi-bay balconies, storefront colonnades)
+    const maxReliefFl = Math.min(floors, 9);
+    for (let f = 0; f < 4; f++) {
+      if (!(faces & [1, 2, 4, 8][f])) continue;
+      const fi = faceInfo(cx, cz, w, d, f);
+      const tx = -fi.nz;
+      const tz = fi.nx;
+      const bays = Math.max(1, Math.floor(fi.len / BAY));
 
-    // 6. Recessed-look street-facing storefront transom & entry canopy brackets
-    if (o.store && y0 === 0) {
-      const faces = o.faces ?? 15;
-      for (let f = 0; f < 4; f++) {
-        if (!(faces & [1, 2, 4, 8][f])) continue;
-        const fi = faceInfo(cx, cz, w, d, f);
-        const cw = Math.max(3.6, fi.len * 0.76);
-        const mx = fi.px + fi.nx * 0.58;
-        const mz = fi.pz + fi.nz * 0.58;
-        c.b.add('propMetal', box(cw, 0.16, 1.05, mx, 3.68, mz, 0x2e343c, fi.yaw), ch);
+      // 5a. Ground-floor storefront recessed-look colonnade piers + deep canopy soffit
+      if (o.store && y0 === 0) {
+        const cw = Math.max(3.6, fi.len * 0.84);
+        const mx = fi.px + fi.nx * 0.64;
+        const mz = fi.pz + fi.nz * 0.64;
+        c.b.add('propMetal', box(cw, 0.2, 1.24, mx, 3.68, mz, 0x2a3038, fi.yaw), ch);
+        c.b.add(trimMat, box(cw + 0.25, 0.18, 0.28, fi.px + fi.nx * 0.14, 3.88, fi.pz + fi.nz * 0.14, trimCol, fi.yaw), ch);
+        // Sculpted masonry piers dividing retail storefront bays (stop cleanly below awning/sign band)
+        for (let b = 0; b <= bays; b++) {
+          const u = -fi.len / 2 + b * (fi.len / bays);
+          const px = fi.px + tx * u + fi.nx * 0.14;
+          const pz = fi.pz + tz * u + fi.nz * 0.14;
+          c.b.add(trimMat, box(0.42, 3.12, 0.32, px, 0.0, pz, trimCol, fi.yaw), ch);
+        }
       }
+
+      // 5b. Curtain-wall vertical aluminum mullions / sun-shading fins on glass & office towers
+      if (style === 'glass' || style === 'office') {
+        const finStride = bays > 6 ? 2 : 1;
+        for (let b = 0; b <= bays; b += finStride) {
+          const u = -fi.len / 2 + b * (fi.len / bays);
+          const fx = fi.px + tx * u + fi.nx * 0.14;
+          const fz = fi.pz + tz * u + fi.nz * 0.14;
+          c.b.add('propMetal', box(0.16, H - 0.4, 0.3, fx, y0 + 0.2, fz, accentTrimCol, fi.yaw), ch);
+        }
+      }
+
+      // 5c. Projecting 3D window sills & lintel eyebrows/hood molds on brick, stone, apartment, office
+      if (style === 'brick' || style === 'stone' || style === 'apartment' || style === 'office') {
+        const flStart = y0 === 0 && o.store ? 1 : 0;
+        const flStride = floors > 8 ? 2 : 1;
+        const bayStride = bays > 5 ? 2 : 1;
+        for (let fl = flStart; fl < maxReliefFl; fl += flStride) {
+          const sillY = y0 + fl * FLOOR_H + 0.86;
+          const lintelY = y0 + fl * FLOOR_H + 2.94;
+          for (let b = 0; b < bays; b += bayStride) {
+            const u = -fi.len / 2 + (b + 0.5) * (fi.len / bays);
+            const wx = fi.px + tx * u + fi.nx * 0.14;
+            const wz = fi.pz + tz * u + fi.nz * 0.14;
+            // Projecting stone window sill
+            c.b.add(trimMat, box(2.55, 0.15, 0.3, wx, sillY, wz, trimCol, fi.yaw), ch);
+            // Projecting lintel eyebrow / cornice hood
+            c.b.add(trimMat, box(2.7, 0.2, 0.28, wx, lintelY, wz, accentTrimCol, fi.yaw), ch);
+            // Recessed-shadow window side jambs on classic brick & stone
+            if (style === 'brick' || style === 'stone') {
+              for (const js of [-1.24, 1.24]) {
+                c.b.add(trimMat, box(0.16, 2.08, 0.2, wx + tx * js, sillY + 0.12, wz + tz * js, trimCol, fi.yaw), ch);
+              }
+            }
+          }
+        }
+      }
+
+      // 5d. Multi-bay projecting 3D balconies with guardrails on apartment buildings
+      if (style === 'apartment' && floors >= 3 && y0 === 0) {
+        const balFlMax = Math.min(floors - 1, 7);
+        for (let fl = 1; fl <= balFlMax; fl += 2) {
+          for (let b = 0; b < bays; b += 2) {
+            const u = -fi.len / 2 + (b + 0.5) * (fi.len / bays);
+            const bx = fi.px + tx * u + fi.nx * 0.64;
+            const bz = fi.pz + tz * u + fi.nz * 0.64;
+            const by = y0 + fl * FLOOR_H;
+            const bw = Math.min(3.1, (fi.len / bays) * 0.78);
+            // Concrete balcony slab
+            c.b.add('prop', box(bw, 0.2, 1.26, bx, by, bz, 0xe8e2d8, fi.yaw), ch);
+            // Front metal guardrail + top rail
+            const rx = fi.px + tx * u + fi.nx * 1.22;
+            const rz = fi.pz + tz * u + fi.nz * 1.22;
+            c.b.add('propMetal', box(bw, 0.08, 0.08, rx, by + 1.02, rz, 0x262c34, fi.yaw), ch);
+            c.b.add('propMetal', box(bw, 0.06, 0.06, rx, by + 0.56, rz, 0x353c46, fi.yaw), ch);
+            // Side stanchions & side rails
+            for (const bs of [-bw * 0.46, bw * 0.46]) {
+              c.b.add('propMetal', box(0.08, 0.92, 0.08, rx + tx * bs, by + 0.18, rz + tz * bs, 0x262c34, fi.yaw), ch);
+              c.b.add('propMetal', box(0.06, 0.08, 1.2, bx + tx * bs, by + 1.0, bz + tz * bs, 0x262c34, fi.yaw), ch);
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Crisp stepped projecting roof cornice & parapet coping band on ALL buildings
+    c.b.add(trimMat, box(w + 0.76, 0.42, d + 0.76, cx, y0 + H - 0.36, cz, trimCol), ch);
+    if (style === 'brick' || style === 'stone') {
+      c.b.add(trimMat, box(w + 1.08, 0.28, d + 1.08, cx, y0 + H - 0.1, cz, accentTrimCol), ch);
     }
   }
   if (floors > 4 && y0 === 0) {
     // Bespoke skyline flourishes per architectural style
     if (style === 'glass' && floors >= 6) {
-      c.b.add('propMetal', box(w + 0.42, 0.38, d + 0.42, cx, H * 0.5, cz, 0x323d4a), ch);
-      c.b.add('emit', box(w + 0.3, 0.14, d + 0.3, cx, H - 0.14, cz, 0x5ee6ff), ch);
+      c.b.add('propMetal', box(w + 0.48, 0.42, d + 0.48, cx, H * 0.5, cz, 0x323d4a), ch);
+      c.b.add('emit', box(w + 0.34, 0.15, d + 0.34, cx, H - 0.14, cz, 0x5ee6ff), ch);
     } else if (style === 'stone' && floors >= 5) {
       c.b.add('prop', box(w * 0.68, 1.8, d * 0.68, cx, H + 0.4, cz, 0xd8cfc0), ch);
     } else if (style === 'brick' && floors >= 5) {
-      c.b.add('prop', box(w + 0.92, 0.56, d + 0.92, cx, H - 0.56, cz, 0x4b3d36), ch);
+      c.b.add('prop', box(w + 0.96, 0.58, d + 0.96, cx, H - 0.58, cz, 0x4b3d36), ch);
       c.b.add('prop', box(w * 0.52, 2.2, d * 0.52, cx, H + 0.4, cz, 0x8a5b4a), ch);
     } else if (style === 'apartment' && floors >= 5) {
-      c.b.add('prop', box(1.2, H + 1.8, 0.55, cx, 0.4, cz + d / 2 + 0.22, 0xf6efe6), ch);
-      for (let fl = 2; fl < Math.min(floors, 7); fl += 2) {
-        c.b.add('prop', box(w * 0.34, 0.18, 1.25, cx - w * 0.24, fl * FLOOR_H, cz + d / 2 + 0.62, 0xe8e4dc), ch);
-        c.b.add('propMetal', box(w * 0.34, 0.9, 0.08, cx - w * 0.24, fl * FLOOR_H + 0.18, cz + d / 2 + 1.18, 0x2b3038), ch);
-      }
+      c.b.add('prop', box(1.25, H + 1.8, 0.6, cx, 0.4, cz + d / 2 + 0.26, 0xf6efe6), ch);
     }
   }
   if (o.roof !== 'none') roofStuff(c, cx, cz, w, d, y0 + H, o.roof ?? (floors > 12 ? 'tower' : floors > 4 ? 'big' : 'small'), o.heli);

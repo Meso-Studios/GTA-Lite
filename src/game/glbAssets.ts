@@ -459,7 +459,7 @@ export function desiredCarGlbSource(
 }
 
 export function desiredAircraftGlbSource(type: string, hdGlbMode = glbWorldMode): string | null {
-  if (!hdGlbMode) return null;
+  if (!hdGlbMode || type === 'jumbo_jet') return null;
   const key: AircraftGlbKey = type === 'jet' ? 'jet' : 'prop';
   return aircraftTemplates.has(key) ? `air_${key}` : null;
 }

@@ -55,6 +55,12 @@ import {
   policeHeliTargetCount,
   stepPoliceHeliAI,
 } from './policeHelicopter';
+import {
+  type PoliceBreachState,
+  type PoliceBreachStepResult,
+  createPoliceBreachState,
+  resetPoliceBreach,
+} from './policeBreach';
 import { MapRenderer, buildRoute } from './minimap';
 import { SpawnOpts, deployCops as doDeploy, removeVehicle, spawnVehicle as doSpawnVehicle, streamCrowds, streamParked, streamPeds, updatePolice, spawnFreeCitySpawnPlaza } from './spawn';
 import { MISSIONS, MissionDef } from './missions';
@@ -211,6 +217,8 @@ export interface HudState {
   };
   sideQuests: SideQuestHudSummary;
   online: OnlineHudSnapshot;
+  kills: number;
+  policeBreach: PoliceBreachStepResult['hudBanner'];
 }
 export interface GameEvents {
   onHud(h: HudState): void;
@@ -413,6 +421,9 @@ export class Game {
     eyeH: 1.55,
   };
   wanted = 0;
+  playerKills = 0;
+  policeBreach: PoliceBreachState = createPoliceBreachState();
+  policeBreachHud: PoliceBreachStepResult['hudBanner'] = null;
   lastSeen = 0;
   playerFiring = false;
   firingT = 0;
@@ -718,6 +729,9 @@ export class Game {
           at: Date.now(),
         };
         this.onlineKillFeed = [...this.onlineKillFeed.slice(-5), entry];
+        if (ev.attackerName === this.onlineSelfName && ev.victimId !== this.onlineClient.selfId) {
+          this.playerKills++;
+        }
         if (ev.victimId === this.onlineClient.selfId && this.player.alive) {
           this.killPlayer();
         }
@@ -2153,6 +2167,10 @@ export class Game {
     for (const p of this.peds) if (p.hostile && !p.dead && !p.aggro && p.kind !== 'cop' && Math.hypot(p.x - src.x, p.z - src.z) < radius) p.aggro = true;
   }
   onPedKilled(p: Ped, byPlayer: boolean) {
+    if (byPlayer && p.tag !== 'playerbody') {
+      this.playerKills++;
+      this.emitHud(true);
+    }
     if (byPlayer && p.kind === 'cop') this.ev.onToast('Officer down! Wanted level increased', 'warn');
   }
   ejectPlayer(dead: boolean) {
@@ -3160,7 +3178,8 @@ export class Game {
       if (v.mode === 'wreck') continue;
       if (v.spec.isAircraft) {
         const d = Math.hypot(p.x - v.x, p.z - v.z);
-        if (d < 7.2 && d < bd + 4.5) { bd = d; best = v; }
+        const reach = v.type === 'jumbo_jet' ? 16.5 : 7.2;
+        if (d < reach && d < bd + reach) { bd = d; best = v; }
         continue;
       }
       const c = v.circles();
@@ -3596,6 +3615,8 @@ export class Game {
       if (step.justExploded) {
         this.explode(s.x, Math.max(groundBelowHeli + 0.6, s.y), s.z, 13, 95, null);
         this.player.money += 250;
+        this.playerKills++;
+        this.emitHud(true);
         this.ev.onToast('Police Helicopter destroyed (+$250)', 'good');
       }
 
@@ -3852,7 +3873,9 @@ export class Game {
       ? 0.55
       : pv
         ? pv.spec.isAircraft
-          ? 14.5 + pv.spec.L * 0.45 + Math.min(8, pv.speed * 0.08)
+          ? pv.type === 'jumbo_jet'
+            ? 34.0 + Math.min(12, pv.speed * 0.1)
+            : 14.5 + pv.spec.L * 0.45 + Math.min(8, pv.speed * 0.08)
           : 6.2 + pv.spec.L * 0.4 + Math.min(4, pv.speed * 0.07)
         : aiming
           ? 2.4
@@ -3867,7 +3890,7 @@ export class Game {
     const cosP = Math.cos(this.camPitch), sinP = Math.sin(this.camPitch);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
     let tx: number, ty: number, tz: number;
-    if (pv) { tx = pv.x; ty = (pv.spec.isAircraft ? 2.8 : 1.5) + pv.y; tz = pv.z; }
+    if (pv) { tx = pv.x; ty = (pv.type === 'jumbo_jet' ? 6.2 : pv.spec.isAircraft ? 2.8 : 1.5) + pv.y; tz = pv.z; }
     else { tx = p.x; ty = p.y + p.eyeH; tz = p.z; }
     const shoulder = this.scope ? 0.42 : aiming ? 0.75 : 0;
     const rx = -fz, rz = fx;
@@ -4157,6 +4180,8 @@ export class Game {
     const back = { x: door.x, z: door.z, yaw: door.yaw };
     this.interior = { room, back, name: door.name, doorKey };
     this.insideT = 0;
+    resetPoliceBreach(this.policeBreach);
+    this.policeBreachHud = null;
     const baseY = room.elevation.baseY;
     this.player.x = room.spawn.x;
     this.player.z = room.spawn.z;
@@ -4357,6 +4382,8 @@ export class Game {
   exitInterior() {
     if (!this.interior) return;
     const b = this.interior.back;
+    resetPoliceBreach(this.policeBreach);
+    this.policeBreachHud = null;
     this.saveAndCleanupInterior();
     const nx = Math.sin(b.yaw), nz = Math.cos(b.yaw);
     this.player.x = b.x + nx * 1.6; this.player.z = b.z + nz * 1.6;
@@ -4449,6 +4476,8 @@ export class Game {
   }
   spawnAircraft() {
     // Flyable aircraft parked at San Nova International Airport, Ocean Beach Marina & Nova Keys
+    const jumbo = this.spawnVehicle('jumbo_jet', 1850, -260, -Math.PI / 2, { mode: 'idle', paint: 0xf6f8fc, tag: 'airport-jumbo' });
+    jumbo.place(1850, -260, -Math.PI / 2, 0);
     const jet = this.spawnVehicle('jet', 1335, -260, Math.PI / 2, { mode: 'idle', paint: 0x3b4450, tag: 'airport-jet' });
     jet.place(1335, -260, Math.PI / 2, 0);
     const prop = this.spawnVehicle('prop_plane', 1515, -312, Math.PI / 2, { mode: 'idle', paint: 0xf4f6f8, tag: 'airport-prop' });
@@ -4525,7 +4554,8 @@ export class Game {
       if (v.mode === 'wreck') continue;
       if (v.spec.isAircraft) {
         const d = Math.hypot(p.x - v.x, p.z - v.z);
-        if (d < 7.2) { foundVeh = v; break; }
+        const reach = v.type === 'jumbo_jet' ? 16.5 : 7.2;
+        if (d < reach) { foundVeh = v; break; }
         continue;
       }
       const c = v.circles();
@@ -4703,6 +4733,8 @@ export class Game {
         label: this.slomoKillcam.label,
         timeScale: this.slomoKillcam.timeScale,
       },
+      kills: this.playerKills,
+      policeBreach: this.policeBreachHud,
       sideQuests: this.sideQuests.getSnapshot(),
       online: {
         connected: this.onlineClient.connected,

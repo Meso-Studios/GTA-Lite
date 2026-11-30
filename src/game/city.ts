@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BEACH_ZONES, BLOCK_HALF, COASTAL_ISLETS, DECK, DISTRICTS, FOREST_ZONES, HALF, INNER_HALF, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
-  SIDEWALK_Y, SUBURBAN_ZONES, WORLD_HALF, beachAt, blockCenter, forestAt, groundHeight, isInSuburbanZone, isOceanAt, isOnOuterHighway,
+  BEACH_ZONES, BLOCK_HALF, COASTAL_ISLETS, DECK, DISTRICTS, FARM_ZONES, FOREST_ZONES, HALF, INNER_HALF, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
+  SIDEWALK_Y, SUBURBAN_ZONES, WORLD_HALF, beachAt, blockCenter, farmAt, farmCropFieldAt, forestAt, groundHeight, isInSuburbanZone, isOceanAt, isOnOuterHighway,
   nearestRuralGasStation, roadLine, signalState, surfaceAt, terrainHeightAt,
 } from './config';
 import { Batcher, box, cyl, finish, flat, sph } from './geo';
@@ -21,6 +21,7 @@ import { buildInteriors, Room } from './interiors';
 import { microtextures } from './microtextures';
 import { ATM_LOCATIONS, BANK_BRANCHES } from './bankingSystem';
 import { buildRealisticGrassField } from './grassField';
+import { buildRuralFarmsAndForestDetail } from './ruralFarms';
 
 export interface ParkingSpot { x: number; z: number; yaw: number; used: boolean; id: number; police?: boolean }
 export interface CityData {
@@ -195,15 +196,20 @@ export function buildCity(): CityData {
   // ---------------------------------------------------------------- 10km x 10km continuous terrain mesh (matches terrainHeightAt 1:1)
   {
     const SIZE = WORLD_HALF * 2 + 800; // 10,800m x 10,800m
-    const SEG = 200;
+    const SEG = 240;
     const tGeo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
     tGeo.rotateX(-Math.PI / 2);
     const pos = tGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const cGrass = new THREE.Color(0x6fa14f);
-    const cLushMeadow = new THREE.Color(0x5b8d42);
-    const cForestFloor = new THREE.Color(0x3f6534);
-    const cRedwoodFloor = new THREE.Color(0x4a5735);
+    const cLushMeadow = new THREE.Color(0x558a3e);
+    const cWarmPasture = new THREE.Color(0x88ab54);
+    const cForestFloor = new THREE.Color(0x365b2c);
+    const cRedwoodFloor = new THREE.Color(0x434f2f);
+    const cFarmDirt = new THREE.Color(0x6e5336);
+    const cFarmWheat = new THREE.Color(0xc2a24a);
+    const cFarmCropGreen = new THREE.Color(0x5d8d3b);
+    const cFarmLane = new THREE.Color(0x9a825c);
     const cSand = new THREE.Color(0xe6d39c);
     const cDune = new THREE.Color(0xe2c789);
     const cWetSand = new THREE.Color(0xa69468);
@@ -230,6 +236,7 @@ export function buildCity(): CityData {
       } else {
         const surf = surfaceAt(vx, vz, h);
         const fz = forestAt(vx, vz);
+        const farmPlot = farmCropFieldAt(vx, vz);
         if (surf === 'wet_sand') {
           cc.copy(cWetSand);
         } else if (surf === 'sand') {
@@ -241,15 +248,30 @@ export function buildCity(): CityData {
           }
         } else if (inSuburb || flatCore) {
           cc.copy(cCityBase);
+        } else if (farmPlot) {
+          if (farmPlot.plot === 'lane' || farmPlot.plot === 'yard') {
+            cc.copy(cFarmLane);
+          } else if (farmPlot.plot === 'pasture') {
+            const m = 0.5 + 0.5 * Math.sin(vx * 0.02 + vz * 0.018);
+            cc.copy(cWarmPasture).lerp(cLushMeadow, m * 0.45);
+          } else {
+            // Alternating furrowed agricultural soil & crop bands
+            const furrow = 0.5 + 0.5 * Math.sin((farmPlot.plotIndex % 2 === 0 ? vz : vx) * 0.36);
+            const cropTone = farmPlot.farm.crop === 'wheat' ? cFarmWheat : cFarmCropGreen;
+            cc.copy(cFarmDirt).lerp(cropTone, 0.35 + furrow * 0.55);
+          }
         } else if (fz) {
           const baseF = fz.biome === 'redwood' ? cRedwoodFloor : fz.biome === 'palm' ? cLushMeadow : cForestFloor;
-          cc.copy(baseF).lerp(cRock, Math.min(1, Math.max(0, (h - 24) / 34)) * 0.65);
+          const mossVar = 0.5 + 0.5 * Math.sin(vx * 0.015 - vz * 0.012);
+          cc.copy(baseF).lerp(cLushMeadow, mossVar * 0.22);
+          cc.lerp(cRock, Math.min(1, Math.max(0, (h - 24) / 34)) * 0.65);
         } else {
-          // Sunlit rolling coastal hills, meadows, sandstone bluffs & rocky alpine ridges
+          // Sunlit rolling coastal hills, multi-tone rural meadows, sandstone bluffs & rocky alpine ridges
           const meadowMix = 0.5 + 0.5 * Math.sin(vx * 0.0018 + vz * 0.0014);
-          cc.copy(cGrass).lerp(cLushMeadow, meadowMix * 0.45);
+          const cloverMottle = 0.5 + 0.5 * Math.cos(vx * 0.012 - vz * 0.0095);
+          cc.copy(cGrass).lerp(cLushMeadow, meadowMix * 0.5).lerp(cWarmPasture, cloverMottle * 0.25);
           if (h > 14 && h <= 34) {
-            cc.lerp(cCliff, Math.min(1, (h - 14) / 22) * 0.52);
+            cc.lerp(cCliff, Math.min(1, (h - 14) / 22) * 0.55);
           } else if (h > 34) {
             cc.lerp(cRock, Math.min(1, (h - 26) / 28) * 0.85);
             if (h > 54) cc.lerp(cPeak, Math.min(1, (h - 54) / 22) * 0.6);
@@ -960,7 +982,8 @@ function buildOuterLandmarks(c: BCtx, rng: Rng) {
     c.mapRects.push({ x0: hx - 70, z0: hz - 50, x1: hx + 60, z1: hz + 55, c: '#787e88' });
   }
 
-  // 5. Dense Instanced Multi-Biome Forests across all 5 FOREST_ZONES + Coastal Beach Props & Offshore Islets
+  // 5. Rural Farms, Dense Multi-Biome Forests, Forest Undergrowth & Coastal Beach Props
+  buildRuralFarmsAndForestDetail(c, rng);
   buildNaturalForestsAndBeaches(c.b, c, rng);
 }
 
@@ -970,6 +993,7 @@ function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
     if (Math.abs(x) < 740 && z > -740 && z < 660) return false;
     if (isOceanAt(x, z)) return false;
     if (isInSuburbanZone(x, z, 24)) return false;
+    if (farmAt(x, z, 20)) return false;
     if (nearestRuralGasStation(x, z).dist < 78) return false;
     if (x >= ap.x0 - 45 && x <= ap.x1 + 45 && z >= ap.z0 - 45 && z <= ap.z1 + 55) return false;
     if (isOnOuterHighway(x, z, 28)) return false;
@@ -1023,32 +1047,52 @@ function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
     }
   }
 
-  // Dense Multi-Biome Forests (batched cleanly per chunk with zero runtime draw-call explosion)
+  // Dense Multi-Tier Multi-Biome Forests (canopy giants + mid-story trees + edge saplings, batched per chunk)
   for (const fz of FOREST_ZONES) {
     c.places[fz.id] = { x: fz.cx, z: fz.cz };
-    const targetCount = Math.round(115 * fz.density);
-    for (let i = 0; i < targetCount; i++) {
+    const canopyCount = Math.round(255 * fz.density);
+    for (let i = 0; i < canopyCount; i++) {
       const ang = rng.range(0, Math.PI * 2);
-      const rad = Math.sqrt(rng.range(0.02, 0.98));
+      const rad = Math.sqrt(rng.range(0.01, 0.98));
       const tx = fz.cx + Math.cos(ang) * fz.rx * rad;
       const tz = fz.cz + Math.sin(ang) * fz.rz * rad;
       if (!isClearNaturalSpot(tx, tz)) continue;
       const gy = terrainHeightAt(tx, tz);
-      if (gy < 0.25 || gy > 52) continue;
-      const kind = fz.biome === 'palm' ? 2 : fz.biome === 'oak' ? 0 : 1;
-      const scale = fz.biome === 'redwood' ? rng.range(1.45, 2.35) : fz.biome === 'pine' ? rng.range(1.1, 1.75) : rng.range(1.0, 1.55);
-      addTree(c, tx, tz, kind, scale);
+      if (gy < 0.25 || gy > 54) continue;
+      // Mix primary biome species with occasional oak/pine understory variation for genuine woodland realism
+      const primary = fz.biome === 'palm' ? 2 : fz.biome === 'oak' ? 0 : 1;
+      const kind = i % 5 === 0 && fz.biome !== 'palm' ? (primary === 1 ? 0 : 1) : primary;
+      const isSapling = i % 4 === 3;
+      const scale = isSapling
+        ? rng.range(0.62, 0.96)
+        : fz.biome === 'redwood'
+          ? rng.range(1.55, 2.55)
+          : fz.biome === 'pine'
+            ? rng.range(1.15, 1.9)
+            : rng.range(1.05, 1.65);
+      addTree(c, tx, tz, kind, scale, !isSapling);
     }
   }
 
-  // Scattered scenic hillside pines & desert palms outside named forests
-  for (let i = 0; i < 90; i++) {
+  // Windbreak hedgerow trees bordering rural farms + scattered hillside pines/oaks across the countryside
+  for (const fm of FARM_ZONES) {
+    for (let i = 0; i < 16; i++) {
+      const side = i % 4;
+      const t = rng.range(-0.88, 0.88);
+      const tx = side < 2 ? fm.cx + t * fm.rx : fm.cx + (side === 2 ? -1 : 1) * (fm.rx + 24);
+      const tz = side < 2 ? fm.cz + (side === 0 ? -1 : 1) * (fm.rz + 24) : fm.cz + t * fm.rz;
+      if (isOceanAt(tx, tz) || isOnOuterHighway(tx, tz, 26)) continue;
+      addTree(c, tx, tz, i % 3 === 0 ? 1 : 0, rng.range(0.95, 1.45), true);
+    }
+  }
+
+  for (let i = 0; i < 160; i++) {
     const rx = rng.range(-4200, 4200), rz = rng.range(-4100, 2200);
     if (!isClearNaturalSpot(rx, rz)) continue;
     const gy = terrainHeightAt(rx, rz);
     if (gy < 0.2 || gy > 48) continue;
     const kind = rx < -850 && rz > -500 ? 2 : rz < -750 ? 1 : 0;
-    addTree(c, rx, rz, kind, rng.range(0.95, 1.55));
+    addTree(c, rx, rz, kind, rng.range(0.95, 1.65));
   }
 }
 

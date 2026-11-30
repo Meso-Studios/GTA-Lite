@@ -16,7 +16,7 @@ export const PLAYER_COLORS = [
 ] as const;
 
 export const VALID_ONLINE_VEHICLES = [
-  'sedan', 'sports', 'suv', 'pickup', 'taxi', 'police', 'van', 'prop_plane', 'jet', 'seaplane',
+  'sedan', 'sports', 'suv', 'pickup', 'taxi', 'police', 'van', 'prop_plane', 'jet', 'seaplane', 'jumbo_jet',
 ] as const;
 
 export const VALID_ONLINE_WEAPONS = [

@@ -9,11 +9,14 @@ import {
   RURAL_GAS_STATIONS,
   BEACH_ZONES,
   FOREST_ZONES,
+  FARM_ZONES,
   HILL_ZONES,
   COASTAL_ISLETS,
   coastlineZAt,
   beachAt,
   forestAt,
+  farmAt,
+  farmCropFieldAt,
   deckHeight,
   isOceanAt,
   isOnOuterHighway,
@@ -36,11 +39,20 @@ import { DEFAULT_GLB_BUDGET, runBudgetedBatch, selectNearestBatch } from './glbB
 import {
   MAX_PLAYERS_PER_ROOM,
   OnlineRoomManager,
+  VALID_ONLINE_VEHICLES,
   generatePrivateRoomCode,
   sanitizeChatText,
   sanitizePlayerName,
   sanitizeRoomCode,
 } from './onlineProtocol';
+import {
+  BREACH_STACKING_SEC,
+  computeBreachPerimeterSec,
+  createPoliceBreachState,
+  resetPoliceBreach,
+  stepPoliceBreach,
+} from './policeBreach';
+import { desiredAircraftGlbSource } from './glbAssets';
 import {
   createPoliceHeliState,
   damagePoliceHeli,
@@ -2149,5 +2161,118 @@ test('OnlineRoomManager event ring-buffer and stale HTTP player pruning support 
   assert.equal(mgr.rooms.get('PUBLIC-1')?.players.has('ws_user'), true);
   assert.equal(mgr.rooms.get('PUBLIC-1')?.players.has('http_user'), false);
 });
+
+test('rural FARM_ZONES place 5 distinct non-ocean farmsteads with crop rows, pastures, farm lanes, and grass eligibility', () => {
+  assert.equal(FARM_ZONES.length, 5, 'Should define 5 distinct rural agricultural farmsteads');
+  for (const fz of FARM_ZONES) {
+    assert.equal(isOceanAt(fz.cx, fz.cz), false, `${fz.name} must be on dry land`);
+    assert.equal(isOnOuterHighway(fz.cx, fz.cz), false, `${fz.name} must not overlap outer highways`);
+    const h = terrainHeightAt(fz.cx, fz.cz);
+    assert.ok(Number.isFinite(h) && h >= 0, `${fz.name} must have valid non-negative terrain height`);
+    assert.equal(farmAt(fz.cx, fz.cz)?.id, fz.id);
+    assert.equal(districtNameAt(fz.cx, fz.cz, h), fz.name.toUpperCase());
+
+    // Compute exact quadrant coordinates relative to barnOffset
+    const bSignX = fz.barnOffset[0] >= 0 ? 1 : -1;
+    const bSignZ = fz.barnOffset[1] >= 0 ? 1 : -1;
+    const yardX = fz.cx + fz.barnOffset[0];
+    const yardZ = fz.cz + fz.barnOffset[1];
+    const pastureX = fz.cx + bSignX * (fz.rx * 0.62);
+    const pastureZ = fz.cz + bSignZ * (fz.rz * 0.55);
+    const cropX = fz.cx - bSignX * (fz.rx * 0.5);
+    const cropZ = fz.cz - bSignZ * (fz.rz * 0.45);
+    const laneX = fz.cx;
+    const laneZ = fz.cz + fz.rz * 0.45;
+
+    assert.equal(farmCropFieldAt(yardX, yardZ)?.plot, 'yard');
+    assert.equal(farmCropFieldAt(pastureX, pastureZ)?.plot, 'pasture');
+    assert.equal(farmCropFieldAt(cropX, cropZ)?.plot, 'crop');
+    assert.equal(farmCropFieldAt(laneX, laneZ)?.plot, 'lane');
+
+    // 3D grass grows in farm pastures, stays clear of tilled crop furrows and dirt lanes
+    assert.equal(isGrassEligible(pastureX, pastureZ), true, 'Farm pasture must grow grass');
+    assert.equal(isGrassEligible(cropX, cropZ), false, 'Tilled crop rows must exclude wild grass');
+    assert.equal(isGrassEligible(laneX, laneZ), false, 'Dirt farm lane must exclude wild grass');
+  }
+});
+
+test('police breach state machine takes realistic time to surround, stack up, knock, and breach indoors without instant spawns', () => {
+  const st = createPoliceBreachState();
+  const roomKey = 'hospital_100_-200';
+  const expectedPerim = computeBreachPerimeterSec(3, 0);
+  assert.ok(expectedPerim >= 6.5 && expectedPerim <= 10.0, 'Perimeter setup at Wanted 3 should take 6.5-10s');
+
+  // Entering indoors with Wanted 3 starts perimeter setup — ZERO officers spawn in first 5 seconds
+  let spawnedEarly = 0;
+  let sawPerimeterHud = false;
+  for (let i = 0; i < 25; i++) {
+    const r = stepPoliceBreach(st, { inInterior: true, roomKey, wanted: 3, activeIndoorCops: 0, dt: 0.2 });
+    spawnedEarly += r.spawnBatch;
+    if (r.hudBanner?.stage === 'perimeter') sawPerimeterHud = true;
+  }
+  assert.equal(spawnedEarly, 0, 'Police must NEVER teleport inside during the first 5 seconds');
+  assert.equal(sawPerimeterHud, true, 'Perimeter HUD countdown must be visible while officers surround building');
+
+  // Continuing through perimeter + stacking triggers door ram knocks, then doorway slam breach
+  let doorRams = 0;
+  let breachSlams = 0;
+  let firstWaveSpawns = 0;
+  let sawStackingHud = false;
+  for (let i = 0; i < 60; i++) {
+    const r = stepPoliceBreach(st, { inInterior: true, roomKey, wanted: 3, activeIndoorCops: firstWaveSpawns, dt: 0.2 });
+    if (r.hudBanner?.stage === 'stacking') sawStackingHud = true;
+    if (r.playDoorRam) doorRams++;
+    if (r.playBreachSlam) breachSlams++;
+    if (r.spawnBatch > 0 && firstWaveSpawns === 0) {
+      firstWaveSpawns += r.spawnBatch;
+      break;
+    }
+  }
+  assert.equal(sawStackingHud, true, 'Must transition to stacking-at-door stage before breaching');
+  assert.ok(doorRams >= 2, `Expected audible door ram knocks before breach, got ${doorRams}`);
+  assert.equal(breachSlams, 1, 'Expected doorway slam on breach');
+  assert.equal(firstWaveSpawns, 2, 'Wanted 3 first wave should breach with 2 officers');
+  assert.ok(BREACH_STACKING_SEC >= 3.0, 'Stacking warning phase must give player time to prepare');
+
+  // Resetting when player exits building clears state cleanly
+  resetPoliceBreach(st);
+  assert.equal(st.stage, 'idle');
+  assert.equal(st.wave, 0);
+});
+
+test('San Nova 747 Jumbo Jet lifts off cleanly down the runway, is multiplayer-whitelisted, and keeps procedural 4-engine mesh', () => {
+  assert.equal((VALID_ONLINE_VEHICLES as readonly string[]).includes('jumbo_jet'), true, 'jumbo_jet must be synced in online mode');
+  assert.equal(desiredAircraftGlbSource('jumbo_jet', true), null, 'jumbo_jet must never be replaced by a small prop GLB');
+
+  const jumboSpec: AircraftSpec = {
+    maxThrust: 44, maxSpeed: 128, takeoffSpeed: 34, stallSpeed: 23, liftCoeff: 1.12, dragCoeff: 0.0029,
+    pitchRate: 1.05, rollRate: 1.25, yawRate: 0.65, ceilingY: 520, gearHeight: 0.0,
+  };
+  const fsState = createFlightState(1850, 0, -260, -Math.PI / 2);
+
+  // Full throttle takeoff roll down San Nova International Airport runway
+  for (let i = 0; i < 120; i++) {
+    stepFlightPhysics(
+      fsState,
+      jumboSpec,
+      { throttleDelta: 1, pitchIn: fsState.airspeed > 35 ? 0.65 : 0, rollIn: 0, yawIn: 0, brake: false, groundY: 0 },
+      0.05,
+    );
+  }
+  assert.equal(fsState.onGround, false, 'Jumbo Jet must lift off the runway cleanly under full thrust + rotation');
+  assert.ok(fsState.y > 12, `Jumbo Jet should climb cleanly after rotation, got y=${fsState.y.toFixed(2)}`);
+  assert.ok(fsState.airspeed > 40, `Jumbo Jet should sustain climb speed, got ${fsState.airspeed.toFixed(1)} m/s`);
+});
+
+test('dense forest zones and rural countryside terrain heights remain finite and continuous everywhere', () => {
+  assert.ok(FOREST_ZONES.length >= 5, 'Should preserve all 5 dense forest reserves');
+  for (const fz of FOREST_ZONES) {
+    for (const [dx, dz] of [[0, 0], [fz.rx * 0.4, 0], [-fz.rx * 0.4, fz.rz * 0.3], [0, -fz.rz * 0.4]]) {
+      const h = terrainHeightAt(fz.cx + dx, fz.cz + dz);
+      assert.ok(Number.isFinite(h), `Forest ${fz.name} terrain height must be finite`);
+    }
+  }
+});
+
 
 

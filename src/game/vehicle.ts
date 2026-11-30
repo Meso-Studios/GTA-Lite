@@ -665,8 +665,9 @@ export class Vehicle {
           const halfW = this.spec.W * 0.46;
           const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
           const tiltY = Math.sin(this.roll) * halfW;
-          g.fx.contrail(this.x + rx * halfW, this.y + 1.5 + tiltY, this.z + rz * halfW);
-          g.fx.contrail(this.x - rx * halfW, this.y + 1.5 - tiltY, this.z - rz * halfW);
+          const wingY = this.type === 'jumbo_jet' ? 3.5 : 1.5;
+          g.fx.contrail(this.x + rx * halfW, this.y + wingY + tiltY, this.z + rz * halfW);
+          g.fx.contrail(this.x - rx * halfW, this.y + wingY - tiltY, this.z - rz * halfW);
         }
       }
       // Gentle airspace boundary turn-back so planes never explode on invisible map edges
@@ -686,9 +687,9 @@ export class Vehicle {
       }
       // Building / tall tower collision while flying low (skips ocean, shoreline, and low street props)
       if (this.y < 140) {
-        const fuselageR = Math.min(this.spec.radius * 0.45, 2.6);
+        const fuselageR = Math.min(this.spec.radius * 0.45, this.type === 'jumbo_jet' ? 3.2 : 2.6);
         const isAirborne = !f.onGround || this.type === 'seaplane';
-        g.world.resolve(this.x, this.z, fuselageR, this.y + 1.4, _po, isAirborne);
+        g.world.resolve(this.x, this.z, fuselageR, this.y + (this.type === 'jumbo_jet' ? 3.1 : 1.4), _po, isAirborne);
         if (_po.hit) {
           if (f.airspeed > 28 && !f.onGround && _po.depth > 0.35) {
             this.explode(g);

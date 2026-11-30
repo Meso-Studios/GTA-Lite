@@ -277,6 +277,27 @@ export const HILL_ZONES: readonly HillZone[] = [
   { id: 'coral_overlook', name: 'CORAL POINT OVERLOOK', cx: 3180, cz: 820, rx: 560, rz: 460, peakHeight: 26 },
 ];
 
+export type FarmCropKind = 'wheat' | 'corn' | 'vineyard' | 'alfalfa';
+
+export interface FarmZone {
+  id: string;
+  name: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  crop: FarmCropKind;
+  barnOffset: [number, number];
+}
+
+export const FARM_ZONES: readonly FarmZone[] = [
+  { id: 'redbarn_valley', name: 'REDBARN VALLEY FARMS', cx: -760, cz: -1820, rx: 340, rz: 260, crop: 'wheat', barnOffset: [-58, -44] },
+  { id: 'suncrest_orchards', name: 'SUNCREST ORCHARDS & DAIRY', cx: 760, cz: -1760, rx: 350, rz: 260, crop: 'corn', barnOffset: [54, -46] },
+  { id: 'emerald_vineyards', name: 'EMERALD CREEK VINEYARDS', cx: 2320, cz: 340, rx: 320, rz: 220, crop: 'vineyard', barnOffset: [-52, -38] },
+  { id: 'golden_harvest', name: 'GOLDEN HARVEST RANCH', cx: -1480, cz: -1420, rx: 310, rz: 240, crop: 'wheat', barnOffset: [48, -40] },
+  { id: 'highland_homestead', name: 'HIGHLAND HOMESTEAD FARMS', cx: 2360, cz: -1780, rx: 320, rz: 240, crop: 'alfalfa', barnOffset: [-54, 42] },
+];
+
 /** Deterministic smooth 2D trigonometric fractal noise in [-1, 1] for organic jagged coastlines & ridges. */
 function coastFbm(u: number, seed = 0): number {
   return (
@@ -395,6 +416,43 @@ export function beachAt(x: number, z: number): BeachZone | null {
   return null;
 }
 
+/** Returns the rural farm zone covering (x, z), if any. */
+export function farmAt(x: number, z: number, pad = 0): FarmZone | null {
+  for (let i = 0; i < FARM_ZONES.length; i++) {
+    const f = FARM_ZONES[i];
+    if (Math.abs(x - f.cx) <= f.rx + pad && Math.abs(z - f.cz) <= f.rz + pad) {
+      return f;
+    }
+  }
+  return null;
+}
+
+/** Returns crop-plot classification ('crop' | 'pasture' | 'lane' | 'yard' | null) inside a rural farm zone. */
+export function farmCropFieldAt(x: number, z: number): { farm: FarmZone; plot: 'crop' | 'pasture' | 'lane' | 'yard'; plotIndex: number } | null {
+  const f = farmAt(x, z, 0);
+  if (!f) return null;
+  const lx = x - f.cx;
+  const lz = z - f.cz;
+  // Central dirt farm lane & barn yard stay clear of crop stalks
+  if (Math.abs(lx) < 11 || Math.abs(lz) < 11) {
+    return { farm: f, plot: 'lane', plotIndex: 0 };
+  }
+  const bdx = lx - f.barnOffset[0];
+  const bdz = lz - f.barnOffset[1];
+  if (Math.abs(bdx) < 42 && Math.abs(bdz) < 34) {
+    return { farm: f, plot: 'yard', plotIndex: 0 };
+  }
+  // Divide farm into 4 distinct patchwork quadrants (3 tilled/planted crop plots + 1 grassy livestock pasture)
+  const qx = lx >= 0 ? 1 : 0;
+  const qz = lz >= 0 ? 1 : 0;
+  const plotIndex = qz * 2 + qx;
+  const barnQ = (f.barnOffset[1] >= 0 ? 1 : 0) * 2 + (f.barnOffset[0] >= 0 ? 1 : 0);
+  if (plotIndex === barnQ) {
+    return { farm: f, plot: 'pasture', plotIndex };
+  }
+  return { farm: f, plot: 'crop', plotIndex };
+}
+
 /** Smooth continuous procedural terrain height for the 10km x 10km map. Core city is 0. */
 export function terrainHeightAt(x: number, z: number): number {
   // Core city + inner beach strip stays flat at 0 so all buildings/roads/missions sit flush
@@ -493,6 +551,26 @@ export function terrainHeightAt(x: number, z: number): number {
     const e2 = Math.cos(x * 0.0088 - z * 0.0064) * 4.4;
     h = Math.max(0, 5.2 + e1 + e2);
   }
+
+  // Subtle countryside micro-undulation & ridge crags so rural hills & forests feel sculpted, never bland
+  const microRoll =
+    Math.sin(x * 0.017 + z * 0.013) * 0.95 +
+    Math.cos(x * 0.031 - z * 0.027) * 0.42;
+  h = Math.max(0, h + microRoll);
+
+  // Gently level agricultural farmstead valleys so barns, silos, fences & crop rows rest naturally on soft rolling fields
+  let farmFlatten = 1.0;
+  for (let i = 0; i < FARM_ZONES.length; i++) {
+    const fm = FARM_ZONES[i];
+    const fx = Math.max(0, Math.abs(x - fm.cx) - (fm.rx - 30));
+    const fz = Math.max(0, Math.abs(z - fm.cz) - (fm.rz - 30));
+    const fd = Math.hypot(fx, fz);
+    if (fd < 140) {
+      const k = 0.24 + 0.76 * smoothVal(0, 140, fd);
+      if (k < farmFlatten) farmFlatten = k;
+    }
+  }
+  h *= farmFlatten;
 
   // Sculpted Named Mountain Ridges & Coastal Hills (ridged Gaussian domes + micro-strata)
   for (const hz of HILL_ZONES) {
@@ -651,6 +729,8 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
   }
   const b = beachAt(x, z);
   if (b && !isOceanAt(x, z)) return b.name;
+  const fm = farmAt(x, z, 15);
+  if (fm && !isOceanAt(x, z)) return fm.name;
   const f = forestAt(x, z);
   if (f && !isOceanAt(x, z)) return f.name;
   if (x < -740 && z >= -480) return z > 1200 ? 'SOUTH GOLDEN DUNES' : 'WEST GOLDEN DUNES';

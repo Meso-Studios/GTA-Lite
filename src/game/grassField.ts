@@ -3,12 +3,15 @@
 import * as THREE from 'three';
 import {
   DISTRICTS,
+  FARM_ZONES,
+  FOREST_ZONES,
   HALF,
   INNER_HALF,
   NB,
   Rng,
   SUBURBAN_ZONES,
   blockCenter,
+  farmCropFieldAt,
   forestAt,
   groundHeight,
   isOceanAt,
@@ -53,11 +56,17 @@ export function isGrassEligible(x: number, z: number): boolean {
     if (x >= sub.x0 + 4 && x <= sub.x1 - 4 && z >= sub.z0 + 4 && z <= sub.z1 - 4) return true;
   }
 
-  // Forest clearings & rolling green coastal hills below exposed alpine rock
+  // Rural farms: lush grass in livestock pastures, clear of dirt lanes & tilled crop furrows
+  const farmPlot = farmCropFieldAt(x, z);
+  if (farmPlot) {
+    return farmPlot.plot === 'pasture';
+  }
+
+  // Forest clearings & rolling green countryside hills below exposed alpine rock
   const h = terrainHeightAt(x, z);
-  if (h > 30) return false;
+  if (h > 32) return false;
   if (forestAt(x, z)) return true;
-  if (z < 520 && x > -740 && Math.hypot(x, z) < 2200) {
+  if (z < 520 && x > -920 && Math.hypot(x, z) < 3400) {
     return true;
   }
   return false;
@@ -240,10 +249,35 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
   }
 
   // 3. Lush green perimeter hills & roadside meadows around downtown
-  for (let i = 0; i < 760; i++) {
+  for (let i = 0; i < 820; i++) {
     const ang = rng.range(-Math.PI * 0.95, Math.PI * 0.25);
-    const rad = rng.range(545, 1480);
+    const rad = rng.range(545, 1620);
     pushTuft(Math.cos(ang) * rad, Math.sin(ang) * rad, true);
+  }
+
+  // 4. Rural Farm pastures & grassy meadows around all 5 FARM_ZONES
+  for (const fm of FARM_ZONES) {
+    for (let i = 0; i < 220; i++) {
+      pushTuft(
+        fm.cx + rng.range(-fm.rx - 45, fm.rx + 45),
+        fm.cz + rng.range(-fm.rz - 45, fm.rz + 45),
+        true,
+      );
+    }
+  }
+
+  // 5. Dense Forest floor & woodland edge grass tufts across all 5 FOREST_ZONES
+  for (const fz of FOREST_ZONES) {
+    const count = Math.round(240 * fz.density);
+    for (let i = 0; i < count; i++) {
+      const ang = rng.range(0, Math.PI * 2);
+      const rad = Math.sqrt(rng.range(0.02, 0.96));
+      pushTuft(
+        fz.cx + Math.cos(ang) * fz.rx * rad,
+        fz.cz + Math.sin(ang) * fz.rz * rad,
+        true,
+      );
+    }
   }
 
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, pts.length));

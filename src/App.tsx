@@ -463,6 +463,13 @@ export default function App() {
               <span className={`gta-font tracking-wider text-white ${isMobileHud ? 'text-xs' : 'text-sm'}`}>{hud.weapon.toUpperCase()}</span>
               {hud.ammo !== null && <span className={`gta-font text-amber-300 ${isMobileHud ? 'text-sm' : 'text-lg'}`}>{hud.ammo}</span>}
             </div>
+            <div
+              data-testid="hud-kill-count"
+              className={`mt-1 flex items-center gap-2 rounded border border-rose-400/35 bg-black/75 font-bold tracking-[0.18em] text-rose-300 hud-text ${isMobileHud ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-0.5 text-[11px]'}`}
+            >
+              <span>KILLS</span>
+              <span className={`gta-font text-white ${isMobileHud ? 'text-sm' : 'text-base'}`}>{hud.kills}</span>
+            </div>
             {!isMobileHud && (
               <>
                 <div className="text-[11px] font-semibold tracking-wider text-orange-300/95 hud-text">PACKAGES {hud.packages[0]}/{hud.packages[1]}</div>
@@ -705,8 +712,39 @@ export default function App() {
         )}
 
         {hud?.indoor && (
-          <div className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-teal-300/50 bg-black/85 px-4 py-1 text-[11px] font-bold tracking-[0.3em] text-teal-200 ${isMobileHud ? 'top-[198px]' : 'top-[132px] sm:top-3'}`}>
+          <div className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-teal-300/50 bg-black/85 px-4 py-1 text-[11px] font-bold tracking-[0.3em] text-teal-200 ${isMobileHud ? 'top-[198px]' : 'top-[132px] sm:top-12'}`}>
             INTERIOR · {hud.indoor}
+          </div>
+        )}
+
+        {hud?.indoor && hud.policeBreach && (
+          <div
+            data-testid="police-breach-hud"
+            className={`absolute left-1/2 -translate-x-1/2 w-[min(360px,84vw)] rounded-md border px-3.5 py-2 bg-black/90 ${
+              hud.policeBreach.stage === 'stacking'
+                ? 'border-red-500/80'
+                : 'border-amber-400/70'
+            } ${isMobileHud ? 'top-[228px]' : 'top-[164px] sm:top-[84px]'}`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold tracking-[0.16em]">
+              <span className={hud.policeBreach.stage === 'stacking' ? 'text-red-400' : 'text-amber-300'}>
+                {hud.policeBreach.label}
+              </span>
+              <span className="gta-font text-sm text-white">
+                {hud.policeBreach.remainingSec.toFixed(1)}s
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px] font-medium text-white/75">
+              {hud.policeBreach.detail}
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div
+                className={`h-full transition-all duration-100 ${
+                  hud.policeBreach.stage === 'stacking' ? 'bg-red-500' : 'bg-amber-400'
+                }`}
+                style={{ width: `${Math.round(hud.policeBreach.progress01 * 100)}%` }}
+              />
+            </div>
           </div>
         )}
 

@@ -18,7 +18,7 @@ import { microtextures } from './microtextures';
 
 export type VehicleType =
   | 'sedan' | 'sports' | 'suv' | 'pickup' | 'taxi' | 'police' | 'van'
-  | 'prop_plane' | 'jet' | 'seaplane';
+  | 'prop_plane' | 'jet' | 'seaplane' | 'jumbo_jet';
 
 export interface VehicleSpec {
   name: string;
@@ -68,6 +68,14 @@ export const SPECS: Record<VehicleType, VehicleSpec> = {
     flight: {
       maxThrust: 25, maxSpeed: 72, takeoffSpeed: 21, stallSpeed: 14, liftCoeff: 1.08, dragCoeff: 0.0044,
       pitchRate: 1.3, rollRate: 1.75, yawRate: 0.9, ceilingY: 340, gearHeight: 0.0,
+    },
+  },
+  jumbo_jet: {
+    name: 'San Nova 747 Jumbo', L: 34.0, W: 36.0, wheelR: 0.62, wheelBase: 14.5, maxSpeed: 128, accel: 34, grip: 5.5, mass: 185000, hp: 520, steer: 0.34, seat: [0, 4.9, 12.2], radius: 4.8,
+    isAircraft: true,
+    flight: {
+      maxThrust: 44, maxSpeed: 128, takeoffSpeed: 34, stallSpeed: 23, liftCoeff: 1.12, dragCoeff: 0.0029,
+      pitchRate: 1.05, rollRate: 1.25, yawRate: 0.65, ceilingY: 520, gearHeight: 0.0,
     },
   },
 };
@@ -253,7 +261,7 @@ export interface VehicleModel {
   vehicleType?: VehicleType;
 }
 
-function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane', paint: number): VehicleModel {
+function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane' | 'jumbo_jet', paint: number): VehicleModel {
   const sp = SPECS[type];
   const g = new THREE.Group();
   const tilt = new THREE.Group();
@@ -266,16 +274,129 @@ function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane', paint: number): 
   const metal = 0x9aa4b2;
   const isJet = type === 'jet';
   const isSea = type === 'seaplane';
-  const paintColor = isJet ? 0x3b4450 : isSea ? 0xf5f2e8 : paint;
-  const stripeCol = isJet ? 0xd93829 : isSea ? 0x00b4d8 : 0xe63946;
+  const isJumbo = type === 'jumbo_jet';
+  const paintColor = isJumbo ? 0xf6f8fc : isJet ? 0x3b4450 : isSea ? 0xf5f2e8 : paint;
+  const stripeCol = isJumbo ? 0x0b4ea2 : isJet ? 0xd93829 : isSea ? 0x00b4d8 : 0xe63946;
 
   const cylZ = (r1: number, r2: number, h: number, x: number, y: number, z: number, col: number, seg = 14) =>
     cyl(r1, r2, h, 0, 0, 0, col, seg).rotateX(Math.PI / 2).translate(x, y, z);
+  const cylZc = (r1: number, r2: number, h: number, x: number, y: number, z: number, col: number, seg = 16) =>
+    cyl(r1, r2, h, 0, -h / 2, 0, col, seg).rotateX(Math.PI / 2).translate(x, y, z);
 
   let propeller: THREE.Group | undefined;
   let afterburner: THREE.Mesh | undefined;
 
-  if (isJet) {
+  if (isJumbo) {
+    // Colossal Boeing-747-inspired 4-engine double-deck commercial Jumbo Jet (L: 34m, W: 36m)
+    const fy = 3.45;
+    const navy = 0x0b3c7a;
+    const sky = 0x2596e8;
+    const silverBelly = 0xcfd6df;
+
+    // 1. Seamless widebody cylindrical main fuselage + aerodynamic radome nose + tapered tailcone
+    // Note: in Three.js after rotateX(+PI/2), cylinder top (r1) is at +Z and bottom (r2) is at -Z!
+    body.push(cylZc(2.26, 2.26, 21.4, 0, fy, 0.8, white, 20)); // z: -9.9 .. +11.5
+    body.push(cylZc(1.42, 2.26, 3.6, 0, fy - 0.14, 13.3, white, 18)); // z: +11.5 .. +15.1
+    body.push(cylZc(0.42, 1.42, 2.0, 0, fy - 0.34, 16.1, 0xe8edf4, 16)); // z: +15.1 .. +17.1
+    body.push(sph(0.46, 0, fy - 0.36, 17.05, 0xdfe5ee, 0.96, 0.9, 1.3, 14)); // nose radome
+    body.push(cylZc(2.26, 1.12, 6.4, 0, fy + 0.34, -13.1, white, 18)); // z: -9.9 .. -16.3
+    body.push(cylZc(1.12, 0.34, 2.6, 0, fy + 0.72, -17.6, 0xd8dfe8, 14)); // z: -16.3 .. -18.9
+    trim.push(cylZc(0.26, 0.2, 0.45, 0, fy + 0.76, -19.0, dark, 10)); // APU exhaust
+
+    // 2. Iconic 747 upper-deck cockpit hump & smooth dorsal spine fairing
+    body.push(cylZc(1.42, 1.56, 7.6, 0, fy + 1.52, 7.8, white, 16)); // z: +4.0 .. +11.6
+    body.push(cylZc(1.56, 0.42, 4.8, 0, fy + 1.42, 1.6, white, 16)); // dorsal fairing z: -0.8 .. +4.0
+    body.push(cylZc(0.48, 1.42, 2.4, 0, fy + 1.24, 12.8, white, 14)); // front crown fairing z: +11.6 .. +14.0
+
+    // 3. Airline livery cheatline stripes (navy + sky blue) & metallic belly fairing
+    trim.push(box(4.58, 0.36, 22.8, 0, fy - 0.28, 0.6, navy));
+    trim.push(box(4.6, 0.16, 22.4, 0, fy + 0.1, 0.6, sky));
+    trim.push(box(4.2, 0.75, 14.8, 0, fy - 2.32, 0.8, silverBelly)); // wing-to-body center fairing
+
+    // 4. Flight-deck wrap-around cockpit windshield + dual rows of cabin passenger windows
+    glassGeo.push(box(2.15, 0.54, 1.3, 0, fy + 1.72, 12.65, white, 0, -0.32));
+    glassGeo.push(box(2.68, 0.44, 1.15, 0, fy + 1.72, 11.75, white));
+    // Upper-deck passenger windows
+    for (let z = 4.6; z <= 10.6; z += 0.92) {
+      glassGeo.push(box(3.16, 0.3, 0.44, 0, fy + 1.58, z, white));
+    }
+    // Main-deck passenger windows along full cabin
+    for (let z = -8.6; z <= 11.8; z += 0.92) {
+      if (Math.abs(z - 10.4) < 0.5 || Math.abs(z - 3.0) < 0.5 || Math.abs(z + 4.8) < 0.5) {
+        trim.push(box(4.58, 1.5, 0.78, 0, fy - 0.72, z, 0xd0d7e2));
+        continue;
+      }
+      glassGeo.push(box(4.6, 0.34, 0.44, 0, fy + 0.38, z, white));
+    }
+
+    // 5. Swept 36m wings with upturned winglets & flap track fairings
+    for (const s of [-1, 1]) {
+      // Inner thick swept wing section
+      body.push(box(8.8, 0.62, 6.2, s * 5.8, fy - 1.25, -0.35, 0xedf1f6, s * 0.34, 0, s * 0.04));
+      // Outer tapered swept wing section
+      body.push(box(9.4, 0.38, 3.8, s * 13.7, fy - 0.82, -3.55, 0xe8edf4, s * 0.38, 0, s * 0.05));
+      // Leading-edge polished silver slat strip
+      trim.push(box(16.8, 0.22, 0.42, s * 9.8, fy - 0.95, 0.35, metal, s * 0.36, 0, s * 0.045));
+      // Upturned aerodynamic winglet in airline navy/sky livery
+      trim.push(box(0.22, 2.35, 1.65, s * 18.1, fy - 0.55, -5.3, navy, 0, 0, -s * 0.22));
+      trim.push(box(0.24, 0.42, 1.52, s * 18.28, fy + 0.85, -5.32, sky, 0, 0, -s * 0.22));
+      // Under-wing flap track canoes
+      for (const [fx, fz] of [[4.6, -2.5], [8.8, -3.9], [13.2, -5.2]] as [number, number][]) {
+        trim.push(cylZc(0.18, 0.12, 2.2, s * fx, fy - 1.32, fz, silverBelly, 8));
+      }
+
+      // 6. Four underslung high-bypass turbofan engines (2 per wing)
+      for (const [ex, ey, ez] of [[6.0, fy - 2.08, 1.25], [11.6, fy - 1.68, -1.45]] as [number, number, number][]) {
+        // Wing-to-engine pylon
+        trim.push(box(0.38, 1.15, 2.9, s * ex, ey + 0.22, ez - 0.35, 0xd8dfe8));
+        // Outer painted fan cowling
+        body.push(cylZc(1.06, 0.98, 3.35, s * ex, ey, ez, white, 16));
+        // Navy livery stripe around engine nacelle
+        trim.push(cylZc(1.08, 1.07, 0.65, s * ex, ey, ez + 0.45, navy, 16));
+        // Polished aluminum intake lip
+        trim.push(cylZc(1.05, 1.08, 0.34, s * ex, ey, ez + 1.72, 0xdce2ea, 16));
+        // Dark turbofan core intake & titanium spinner cone
+        trim.push(cylZc(0.92, 0.88, 0.22, s * ex, ey, ez + 1.62, 0x12161d, 14));
+        trim.push(cylZc(0.06, 0.28, 0.55, s * ex, ey, ez + 1.66, metal, 10));
+        // Rear core exhaust nozzle
+        trim.push(cylZc(0.72, 0.52, 1.15, s * ex, ey, ez - 2.05, 0x3b424d, 14));
+      }
+
+      // 7. Swept horizontal tailplanes (seated cleanly into aft tailcone)
+      body.push(box(6.4, 0.26, 2.8, s * 3.6, fy + 0.48, -15.4, 0xedf1f6, s * 0.36, 0, s * 0.04));
+    }
+
+    // 8. Towering BACKWARD-SWEPT vertical tail fin seated directly into the aft fuselage spine
+    // Note: in Three.js rotateX(rx), z' = y*sin(rx), so NEGATIVE rx tilts top (+Y) backward toward -Z.
+    const finBaseY = fy + 1.15;
+    const finBaseZ = -13.6;
+    const finSweep = 0.34;
+    const cosF = Math.cos(finSweep), sinF = Math.sin(finSweep);
+    body.push(box(0.54, 1.85, 5.2, 0, fy + 0.92, -12.1, white, 0, -0.18)); // dorsal fin fillet
+    body.push(box(0.46, 7.4, 4.8, 0, finBaseY, finBaseZ, white, 0, -finSweep));
+    // Livery stripes positioned strictly along the swept fin axis so every band sits flush inside the stabilizer
+    const finStripe = (s: number, h: number, d: number, w: number, col: number) =>
+      box(w, h, d, 0, finBaseY + s * cosF, finBaseZ - s * sinF - 0.12, col, 0, -finSweep);
+    trim.push(finStripe(0.85, 5.85, 3.85, 0.5, navy));
+    trim.push(finStripe(2.45, 1.22, 3.9, 0.52, sky));
+    trim.push(finStripe(3.98, 0.52, 3.9, 0.52, 0xf59e0b));
+
+    // 9. Heavy multi-wheel landing gear struts (nose + 4 main bogie struts)
+    trim.push(cyl(0.16, 0.16, 2.2, 0, 0.62, 11.6, metal, 10));
+    trim.push(box(0.72, 0.16, 0.22, 0, 0.54, 11.6, dark));
+    for (const [gx, gz] of [[3.2, -1.4], [-3.2, -1.4], [1.45, -3.5], [-1.45, -3.5]] as [number, number][]) {
+      trim.push(cyl(0.18, 0.18, 2.3, gx, 0.62, gz, metal, 10));
+      trim.push(box(0.84, 0.2, 1.38, gx, 0.54, gz, dark));
+    }
+
+    // Subtle heat-haze exhaust glow mesh behind inner engines (toggled on high thrust)
+    const abGeo = mergeGeometries([
+      new THREE.ConeGeometry(0.46, 3.2, 10).rotateX(-Math.PI / 2).translate(6.0, fy - 2.08, -2.8),
+      new THREE.ConeGeometry(0.46, 3.2, 10).rotateX(-Math.PI / 2).translate(-6.0, fy - 2.08, -2.8),
+    ], false)!;
+    afterburner = new THREE.Mesh(abGeo, afterburnerMat.clone());
+    tilt.add(afterburner);
+  } else if (isJet) {
     // Sleek supersonic strike jet fuselage, nose cone, swept delta wings, twin angled fins
     const fy = 1.45;
     body.push(cylZ(0.55, 0.72, 4.4, 0, fy, 1.2, white, 14));
@@ -372,17 +493,30 @@ function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane', paint: number): 
   tilt.add(trimMesh);
 
   // Navigation strobes (wingtip red/green + landing light)
-  const headMesh = new THREE.Mesh(box(0.28, 0.14, 0.1, 0, 1.15, sp.L * 0.42, white), headMat);
-  const tail = new THREE.Mesh(box(0.24, 0.18, 0.1, 0, 2.2, -sp.L * 0.46, white), tailDim);
+  const headMesh = new THREE.Mesh(
+    box(isJumbo ? 0.65 : 0.28, isJumbo ? 0.26 : 0.14, 0.12, 0, isJumbo ? 1.9 : 1.15, sp.L * 0.42, white),
+    headMat,
+  );
+  const tail = new THREE.Mesh(
+    box(isJumbo ? 0.45 : 0.24, isJumbo ? 0.35 : 0.18, 0.12, 0, isJumbo ? 11.4 : 2.2, -sp.L * 0.46, white),
+    tailDim,
+  );
   tilt.add(headMesh, tail);
 
   // Landing wheels (hidden on seaplane floats)
   const wheels: VehicleModel['wheels'] = [];
   if (!isSea) {
     const wg = wheelGeo(sp.wheelR);
-    const gearCoords: [number, number, boolean][] = isJet
-      ? [[0, 3.1, true], [1.55, -1.3, false], [-1.55, -1.3, false]]
-      : [[0, 2.6, true], [1.45, -0.2, false], [-1.45, -0.2, false]];
+    const gearCoords: [number, number, boolean][] = isJumbo
+      ? [
+          [0.34, 11.6, true], [-0.34, 11.6, true],
+          [3.55, -0.9, false], [2.85, -1.9, false],
+          [-3.55, -0.9, false], [-2.85, -1.9, false],
+          [1.8, -3.5, false], [-1.8, -3.5, false],
+        ]
+      : isJet
+        ? [[0, 3.1, true], [1.55, -1.3, false], [-1.55, -1.3, false]]
+        : [[0, 2.6, true], [1.45, -0.2, false], [-1.45, -0.2, false]];
     for (const [wx, wz, fr] of gearCoords) {
       const pivot = new THREE.Group();
       pivot.position.set(wx, sp.wheelR, wz);
@@ -396,9 +530,9 @@ function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane', paint: number): 
     }
   }
 
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(10, 22), beamMaterial);
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(isJumbo ? 22 : 10, isJumbo ? 46 : 22), beamMaterial);
   beam.rotation.x = -Math.PI / 2;
-  beam.position.set(0, 0.08, sp.L / 2 + 9);
+  beam.position.set(0, 0.08, sp.L / 2 + (isJumbo ? 18 : 9));
   beam.visible = false;
   g.add(beam);
 
@@ -412,7 +546,7 @@ function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane', paint: number): 
 }
 
 export function buildVehicle(type: VehicleType, paint: number, allowHeroSite = false): VehicleModel {
-  if (type === 'prop_plane' || type === 'jet' || type === 'seaplane') {
+  if (type === 'prop_plane' || type === 'jet' || type === 'seaplane' || type === 'jumbo_jet') {
     return buildAircraft(type, paint);
   }
   const sp = SPECS[type];
