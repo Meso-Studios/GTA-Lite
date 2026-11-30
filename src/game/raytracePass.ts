@@ -9,6 +9,7 @@
  *   4. Crisp Vibrant Neutral-Filmic Tone Preservation (NO desaturated grey haze, NO milky bloom)
  */
 import * as THREE from 'three';
+import { type DlssMode, computeDlssRenderSize } from './dlssSim';
 
 export interface RayTraceUniforms {
   tDiffuse: { value: THREE.Texture | null };
@@ -26,6 +27,9 @@ export interface RayTraceUniforms {
   uBlurVec: { value: THREE.Vector2 };
   uGrayscale: { value: number };
   uSlomoVignette: { value: number };
+  uDlssActive: { value: number };
+  uDlssSharpness: { value: number };
+  uUltraBoost: { value: number };
 }
 
 export interface RayTracePostFX {
@@ -34,6 +38,9 @@ export interface RayTracePostFX {
   blurY?: number;
   grayscale?: number;
   slomoVignette?: number;
+  dlssActive?: boolean;
+  dlssSharpness?: number;
+  ultraBoost?: number;
 }
 
 const RAYTRACE_VERT = /* glsl */ `
@@ -62,6 +69,9 @@ uniform float uMotionBlur;
 uniform vec2 uBlurVec;
 uniform float uGrayscale;
 uniform float uSlomoVignette;
+uniform float uDlssActive;
+uniform float uDlssSharpness;
+uniform float uUltraBoost;
 
 varying vec2 vUv;
 
@@ -107,6 +117,61 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// Non-AI Simulated DLSS 5: Edge-Directed Morphological Reconstruction + Contrast-Adaptive Sharpening (CAS)
+// Reconstructs crisp sub-pixel edges and micro-surface detail from lower internal render scales with anti-ringing clamp.
+vec3 sampleDlss5Reconstructed(vec2 uv) {
+  vec3 c = texture2D(tDiffuse, uv).rgb;
+  if (uDlssActive < 0.5) return c;
+
+  vec2 px = 1.0 / max(uResolution, vec2(1.0));
+  vec3 n = texture2D(tDiffuse, clamp(uv + vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 s = texture2D(tDiffuse, clamp(uv - vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 e = texture2D(tDiffuse, clamp(uv + vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+  vec3 w = texture2D(tDiffuse, clamp(uv - vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+
+  vec3 ne = texture2D(tDiffuse, clamp(uv + vec2(px.x, px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 nw = texture2D(tDiffuse, clamp(uv + vec2(-px.x, px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 se = texture2D(tDiffuse, clamp(uv + vec2(px.x, -px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 sw = texture2D(tDiffuse, clamp(uv + vec2(-px.x, -px.y), vec2(0.001), vec2(0.999))).rgb;
+
+  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+  float lC = dot(c, LUMA);
+  float lN = dot(n, LUMA), lS = dot(s, LUMA), lE = dot(e, LUMA), lW = dot(w, LUMA);
+  float lNE = dot(ne, LUMA), lNW = dot(nw, LUMA), lSE = dot(se, LUMA), lSW = dot(sw, LUMA);
+
+  // 1. Sub-pixel morphological anti-aliasing along dominant luminance tangent
+  float dirX = -((lNW + lNE) - (lSW + lSE));
+  float dirY = ((lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+  float invDir = 1.0 / (min(abs(dirX), abs(dirY)) + dirReduce);
+  vec2 dir = clamp(vec2(dirX, dirY) * invDir, vec2(-2.2), vec2(2.2)) * px;
+
+  vec3 aaA = 0.5 * (
+    texture2D(tDiffuse, clamp(uv + dir * (1.0 / 3.0 - 0.5), vec2(0.001), vec2(0.999))).rgb +
+    texture2D(tDiffuse, clamp(uv + dir * (2.0 / 3.0 - 0.5), vec2(0.001), vec2(0.999))).rgb
+  );
+  vec3 aaB = aaA * 0.5 + 0.25 * (
+    texture2D(tDiffuse, clamp(uv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb +
+    texture2D(tDiffuse, clamp(uv + dir * 0.5, vec2(0.001), vec2(0.999))).rgb
+  );
+  float lMin = min(lC, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lC, max(max(lNW, lNE), max(lSW, lSE)));
+  float lB = dot(aaB, LUMA);
+  vec3 recon = (lB < lMin || lB > lMax) ? aaA : aaB;
+  float edgeContrast = clamp((lMax - lMin) * 4.0, 0.0, 1.0);
+  vec3 base = mix(c, recon, edgeContrast * 0.62);
+
+  // 2. Contrast-Adaptive Super-Resolution Sharpening (CAS) with local neighborhood anti-ringing clamp
+  vec3 minRGB = min(base, min(min(n, s), min(e, w)));
+  vec3 maxRGB = max(base, max(max(n, s), max(e, w)));
+  vec3 amp = clamp(min(minRGB, 2.0 - maxRGB) / max(maxRGB, vec3(1e-4)), vec3(0.0), vec3(1.0));
+  amp = sqrt(amp);
+  float peak = -1.0 / mix(8.5, 4.6, clamp(uDlssSharpness, 0.0, 1.0));
+  vec3 wTap = amp * peak;
+  vec3 sharp = (base + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.25));
+  return clamp(sharp, minRGB * 0.92, maxRGB * 1.08);
+}
+
 vec3 applyCinematicPost(vec3 col, vec2 uv) {
   vec3 outCol = col;
 
@@ -135,7 +200,7 @@ vec3 applyCinematicPost(vec3 col, vec2 uv) {
     if (sunUv.x > -0.35 && sunUv.x < 1.35 && sunUv.y > -0.35 && sunUv.y < 1.35) {
       vec2 d = (uv - sunUv) * vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
       float sunDist = length(d);
-      float halo = exp(-sunDist * 4.4) * 0.11 + exp(-sunDist * 14.0) * 0.08;
+      float halo = exp(-sunDist * 4.4) * (0.11 + uUltraBoost * 0.03) + exp(-sunDist * 14.0) * 0.08;
       float sunDepth = readDepth(clamp(sunUv, vec2(0.01), vec2(0.99)));
       float vis = smoothstep(0.992, 0.9995, sunDepth) * (1.0 - uIsNight * 0.85);
       outCol += vec3(1.0, 0.92, 0.78) * halo * vis;
@@ -146,7 +211,6 @@ vec3 applyCinematicPost(vec3 col, vec2 uv) {
   if (uGrayscale > 0.005) {
     float g = clamp(uGrayscale, 0.0, 1.0);
     float luma = dot(outCol, vec3(0.299, 0.587, 0.114));
-    // Crisp noir S-curve contrast during killcam so silhouettes pop dramatically
     float noir = clamp((luma - 0.48) * 1.18 + 0.49, 0.0, 1.35);
     vec3 mono = vec3(noir * 0.97, noir * 0.99, noir * 1.02);
     outCol = mix(outCol, mono, g);
@@ -159,11 +223,10 @@ vec3 applyCinematicPost(vec3 col, vec2 uv) {
 }
 
 void main() {
-  vec4 baseSample = texture2D(tDiffuse, vUv);
-  vec3 col = baseSample.rgb;
+  vec3 col = sampleDlss5Reconstructed(vUv);
   float depth = readDepth(vUv);
 
-  // Bypass RTX shading on sky / far horizon or when RTX is disabled, while still running motion blur & killcam grayscale
+  // Bypass RTX shading on sky / far horizon or when RTX is disabled, while still running DLSS 5, motion blur & killcam
   if (depth >= 0.9996 || uRtxStrength <= 0.01) {
     gl_FragColor = vec4(applyCinematicPost(col, vUv), 1.0);
     return;
@@ -181,8 +244,8 @@ void main() {
   float NdotV = max(dot(N, V), 0.001);
   float jitter = hash12(vUv * uResolution);
 
-  // Distance fade so distant mountains never pick up noisy screen-space hits
   float distFade = 1.0 - smoothstep(75.0, 175.0, viewDist);
+  float ultra = clamp(uUltraBoost, 0.0, 1.0);
 
   // -------------------------------------------------------------------------
   // 1. SCREEN-SPACE RAY-TRACED AMBIENT OCCLUSION + 1-BOUNCE GI COLOR BLEEDING
@@ -196,7 +259,7 @@ void main() {
   const int AO_SAMPLES = 6;
   for (int i = 0; i < AO_SAMPLES; i++) {
     float fi = float(i);
-    float angle = (fi + jitter) * 2.3999632; // golden angle
+    float angle = (fi + jitter) * 2.3999632;
     float r = ((fi + 0.5) / float(AO_SAMPLES)) * radius;
     vec3 hemi = tangent * (cos(angle) * 0.78) + bitangent * (sin(angle) * 0.78) + N * (0.28 + 0.55 * fract(fi * 0.618 + jitter));
     vec3 samplePos = P + normalize(hemi) * r;
@@ -214,11 +277,11 @@ void main() {
       float occ = nd * rangeAtten;
       aoAccum += occ;
       vec3 sCol = texture2D(tDiffuse, suv).rgb;
-      giAccum += sCol * occ * 0.58;
+      giAccum += sCol * occ * (0.58 + ultra * 0.14);
     }
   }
-  float ao = 1.0 - clamp((aoAccum / float(AO_SAMPLES)) * 0.52, 0.0, 0.22) * distFade * uRtxStrength;
-  vec3 giBounce = (giAccum / float(AO_SAMPLES)) * 0.48 * distFade * uRtxStrength;
+  float ao = 1.0 - clamp((aoAccum / float(AO_SAMPLES)) * (0.52 + ultra * 0.12), 0.0, 0.22 + ultra * 0.06) * distFade * uRtxStrength;
+  vec3 giBounce = (giAccum / float(AO_SAMPLES)) * (0.48 + ultra * 0.14) * distFade * uRtxStrength;
 
   // -------------------------------------------------------------------------
   // 2. SCREEN-SPACE RAY-MARCHED SUN CONTACT SHADOWS (SSRT)
@@ -235,7 +298,7 @@ void main() {
       float rd = readDepth(ruv);
       if (rd < 0.9995) {
         vec3 hitP = viewPosFromDepth(ruv, rd);
-        float zDiff = hitP.z - rayP.z; // positive when surface is closer to camera than ray
+        float zDiff = hitP.z - rayP.z;
         if (zDiff > 0.035 && zDiff < 0.95) {
           occHit = 1.0 - float(s) / 7.0;
           break;
@@ -245,7 +308,7 @@ void main() {
       rayStep *= 1.12;
     }
     float shadowFade = (1.0 - smoothstep(45.0, 95.0, viewDist)) * (1.0 - uIsNight * 0.85);
-    contactShadow = 1.0 - occHit * 0.18 * shadowFade * uRtxStrength;
+    contactShadow = 1.0 - occHit * (0.18 + ultra * 0.08) * shadowFade * uRtxStrength;
   }
 
   // -------------------------------------------------------------------------
@@ -254,7 +317,6 @@ void main() {
   vec3 reflCol = vec3(0.0);
   float reflMask = 0.0;
   vec3 R = reflect(-V, N);
-  // Only trace screen-space reflections on genuinely wet/rain surfaces (zero glassy sheen on dry matte floors/walls/roads)
   if (uWetness > 0.16 && R.z < -0.02 && viewDist < 95.0) {
     float fresnel = pow(1.0 - NdotV, 5.0);
     float upwardness = smoothstep(0.84, 0.98, N.y);
@@ -307,25 +369,22 @@ void main() {
   }
 
   // -------------------------------------------------------------------------
-  // 4. COMPOSE BRIGHT NATURAL NON-SHINY ARCHITECTURAL LIGHTING
+  // 4. COMPOSE BRIGHT NATURAL NON-SHINY ARCHITECTURAL LIGHTING (+ ULTRA FILMIC MICRO-CONTRAST)
   // -------------------------------------------------------------------------
-  float softAo = mix(0.90, 1.0, ao);
-  float softContact = mix(0.90, 1.0, contactShadow);
-  // Subtle daytime sky-fill bounce lift so sunlit streets & interiors never look dim
-  float skyLift = (1.0 - uIsNight * 0.82) * 0.045 * uRtxStrength;
-  vec3 lit = col * softAo * softContact + giBounce * (0.52 + 0.32 * col) + col * skyLift;
+  float softAo = mix(0.88 - ultra * 0.04, 1.0, ao);
+  float softContact = mix(0.88 - ultra * 0.04, 1.0, contactShadow);
+  float skyLift = (1.0 - uIsNight * 0.82) * (0.045 + ultra * 0.015) * uRtxStrength;
+  vec3 lit = col * softAo * softContact + giBounce * (0.52 + 0.34 * col) + col * skyLift;
   lit = mix(lit, reflCol, reflMask);
 
-  // Subtle sunlit atmospheric perspective on distant skyline
-  float aerial = smoothstep(180.0, 880.0, viewDist) * (1.0 - uIsNight * 0.72) * 0.05 * uRtxStrength;
+  float aerial = smoothstep(180.0, 880.0, viewDist) * (1.0 - uIsNight * 0.72) * (0.05 + ultra * 0.015) * uRtxStrength;
   vec3 sunScatter = mix(vec3(0.62, 0.82, 0.98), vec3(1.0, 0.90, 0.74), clamp(dot(normalize(P), uSunDirView) * 0.5 + 0.5, 0.0, 1.0));
   lit = mix(lit, lit + sunScatter * 0.16, aerial);
 
-  // Clean vibrant grounded color balance (zero glossy washout)
   float outLuma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
-  lit = mix(vec3(outLuma), lit, 1.05);
+  lit = mix(vec3(outLuma), lit, 1.05 + ultra * 0.04);
   vec2 vig = vUv * 2.0 - 1.0;
-  lit *= 1.0 - dot(vig, vig) * 0.008;
+  lit *= 1.0 - dot(vig, vig) * (0.008 + ultra * 0.008);
 
   gl_FragColor = vec4(applyCinematicPost(lit, vUv), 1.0);
 }
@@ -348,10 +407,10 @@ export class RayTracePipeline {
   private _sunWorld = new THREE.Vector3();
   private _normalMat = new THREE.Matrix3();
 
-  constructor(width: number, height: number, pixelRatio: number) {
-    const rtPr = Math.min(pixelRatio, 1.0);
-    const rw = Math.max(2, Math.floor(width * rtPr));
-    const rh = Math.max(2, Math.floor(height * rtPr));
+  constructor(width: number, height: number, pixelRatio: number, dlssMode: DlssMode = 'off', isUltra = false) {
+    const sz = computeDlssRenderSize(width, height, pixelRatio, dlssMode, isUltra);
+    const rw = sz.width;
+    const rh = sz.height;
 
     const depthTexture = new THREE.DepthTexture(rw, rh);
     depthTexture.type = THREE.UnsignedIntType;
@@ -382,6 +441,9 @@ export class RayTracePipeline {
       uBlurVec: { value: new THREE.Vector2(0, 0) },
       uGrayscale: { value: 0.0 },
       uSlomoVignette: { value: 0.0 },
+      uDlssActive: { value: dlssMode !== 'off' ? 1.0 : 0.0 },
+      uDlssSharpness: { value: 0.65 },
+      uUltraBoost: { value: isUltra ? 1.0 : 0.0 },
     };
 
     this.mat = new THREE.ShaderMaterial({
@@ -399,13 +461,11 @@ export class RayTracePipeline {
     this.quadScene.add(quad);
   }
 
-  public setSize(width: number, height: number, pixelRatio: number): void {
-    const rtPr = Math.min(pixelRatio, 1.0);
-    const rw = Math.max(2, Math.floor(width * rtPr));
-    const rh = Math.max(2, Math.floor(height * rtPr));
-    if (this.rt.width === rw && this.rt.height === rh) return;
-    this.rt.setSize(rw, rh);
-    this.uniforms.uResolution.value.set(rw, rh);
+  public setSize(width: number, height: number, pixelRatio: number, dlssMode: DlssMode = 'off', isUltra = false): void {
+    const sz = computeDlssRenderSize(width, height, pixelRatio, dlssMode, isUltra);
+    if (this.rt.width === sz.width && this.rt.height === sz.height) return;
+    this.rt.setSize(sz.width, sz.height);
+    this.uniforms.uResolution.value.set(sz.width, sz.height);
   }
 
   public render(
@@ -418,13 +478,11 @@ export class RayTracePipeline {
     strength = 1.0,
     fx?: RayTracePostFX,
   ): void {
-    // 1. Render full 3D scene + hardware depth texture into offscreen HalfFloat target
     const prevTarget = renderer.getRenderTarget();
     renderer.setRenderTarget(this.rt);
     renderer.clear(true, true, false);
     renderer.render(scene, camera);
 
-    // 2. Update screen-space ray-tracing + motion blur + killcam grayscale uniforms
     this.uniforms.uProj.value.copy(camera.projectionMatrix);
     this.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
     this.uniforms.uNear.value = camera.near;
@@ -436,12 +494,14 @@ export class RayTracePipeline {
     this.uniforms.uBlurVec.value.set(fx?.blurX ?? 0, fx?.blurY ?? 0);
     this.uniforms.uGrayscale.value = fx?.grayscale ?? 0;
     this.uniforms.uSlomoVignette.value = fx?.slomoVignette ?? 0;
+    this.uniforms.uDlssActive.value = fx?.dlssActive ? 1.0 : 0.0;
+    this.uniforms.uDlssSharpness.value = fx?.dlssSharpness ?? 0.65;
+    this.uniforms.uUltraBoost.value = fx?.ultraBoost ?? 0;
 
     this._sunWorld.copy(sunPosition).normalize();
     this._normalMat.setFromMatrix4(camera.matrixWorldInverse);
     this.uniforms.uSunDirView.value.copy(this._sunWorld).applyMatrix3(this._normalMat).normalize();
 
-    // 3. Execute Screen-Space Ray-Tracing + Cinematic Post pass directly to screen framebuffer
     renderer.setRenderTarget(prevTarget);
     renderer.render(this.quadScene, this.quadCam);
   }

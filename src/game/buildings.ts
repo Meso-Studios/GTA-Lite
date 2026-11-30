@@ -360,12 +360,12 @@ export function addBuilding(c: BCtx, o: BOpts) {
         const unitName = sDef ? sDef.name : shopName;
         const unitKind = sDef ? sDef.doorKind : doorKind(unitName);
         const off = -fi.len / 2 + baySpan * (bIdx + 0.5);
-        const sx = fi.px + fi.nx * 0.16 + tx * off;
-        const sz = fi.pz + fi.nz * 0.16 + tz * off;
+        const sx = fi.px + fi.nx * 0.44 + tx * off;
+        const sz = fi.pz + fi.nz * 0.44 + tz * off;
         if (o.sign !== null) {
-          const signW = Math.min(5.6, baySpan * 0.78);
-          const signY = floors >= 2 ? 4.65 : 3.55;
-          c.b.add('sign', sign(signW, 1.08, sx, signY, sz, fi.yaw, signUV(sDef ? sDef.id : unitName)), ch);
+          const signW = Math.min(5.4, baySpan * 0.74);
+          const signY = floors >= 2 ? 3.88 : 3.55;
+          c.b.add('sign', sign(signW, 1.04, sx, signY, sz, fi.yaw, signUV(sDef ? sDef.id : unitName)), ch);
         }
         doorDone = true;
         c.doors.push({

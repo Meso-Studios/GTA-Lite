@@ -78,7 +78,22 @@ import {
   evaluateViolenceReaction,
   shouldNpcFightBack,
   stepMotionSubAnim,
+  triggerActionSubAnim,
 } from './subAnimations';
+import {
+  DEFAULT_CAMERA_SETTINGS,
+  DLSS_ORDER,
+  DLSS_PRESETS,
+  HITZONE_MULTIPLIERS,
+  clampCameraSettings,
+  clampDlssSharpness,
+  computeDlssRenderSize,
+  cycleCameraViewMode,
+  cycleShoulderSide,
+  evaluateBallisticHit,
+} from './dlssSim';
+import { makeFaceTraits } from './humans';
+import { Rng } from './config';
 import { ROOM_SPECS, buildInteriors } from './interiors';
 import { Batcher } from './geo';
 import { World } from './world';
@@ -2273,6 +2288,133 @@ test('dense forest zones and rural countryside terrain heights remain finite and
     }
   }
 });
+
+test('Simulated DLSS 5 presets scale monotonically, enforce ULTRA DPR cap, and clamp sharpness', () => {
+  assert.equal(DLSS_ORDER.length, 6);
+  // Scales must be non-increasing from off/native_aa down to performance
+  let prevScale = 2.0;
+  for (const mode of DLSS_ORDER) {
+    const preset = DLSS_PRESETS[mode];
+    assert.ok(preset.scale <= prevScale, `Expected ${mode} scale (${preset.scale}) <= ${prevScale}`);
+    prevScale = preset.scale;
+  }
+  assert.equal(DLSS_PRESETS.off.scale, 1.0);
+  assert.equal(DLSS_PRESETS.native_aa.scale, 1.0);
+  assert.ok(DLSS_PRESETS.performance.scale < DLSS_PRESETS.quality.scale);
+
+  // ULTRA allows higher DPR cap (1.5) vs standard (1.15)
+  const stdSz = computeDlssRenderSize(1280, 720, 2.0, 'quality', false);
+  const ultraSz = computeDlssRenderSize(1280, 720, 2.0, 'quality', true);
+  assert.ok(ultraSz.outputWidth > stdSz.outputWidth, 'ULTRA mode should allow higher output resolution');
+  assert.equal(ultraSz.width, Math.floor(ultraSz.outputWidth * 0.75));
+  assert.equal(clampDlssSharpness(-0.4), 0);
+  assert.equal(clampDlssSharpness(2.5), 1);
+  assert.equal(clampDlssSharpness(Number.NaN), 0.65);
+});
+
+test('Expanded camera settings clamp ranges cleanly and cycle view modes & shoulder offsets', () => {
+  const clamped = clampCameraSettings({
+    fov: 140,
+    followDist: 1.0,
+    heightOffset: 5.0,
+    shoulderSide: -1,
+    shakeScale: -2,
+    autoCenterSpeed: 9,
+    viewMode: 'close_cinematic',
+  });
+  assert.equal(clamped.fov, 95);
+  assert.equal(clamped.followDist, 3.2);
+  assert.equal(clamped.heightOffset, 0.9);
+  assert.equal(clamped.shoulderSide, -1);
+  assert.equal(clamped.shakeScale, 0);
+  assert.equal(clamped.autoCenterSpeed, 2.0);
+  assert.equal(clamped.viewMode, 'close_cinematic');
+
+  assert.equal(cycleCameraViewMode('third_person'), 'close_cinematic');
+  assert.equal(cycleCameraViewMode('close_cinematic'), 'hood_first_person');
+  assert.equal(cycleCameraViewMode('hood_first_person'), 'third_person');
+
+  assert.equal(cycleShoulderSide(1), -1);
+  assert.equal(cycleShoulderSide(-1), 0);
+  assert.equal(cycleShoulderSide(0), 1);
+  assert.equal(DEFAULT_CAMERA_SETTINGS.fov, 62);
+});
+
+test('Anatomical ballistic evaluation enforces hitzone hierarchy, distance falloff, and kevlar mitigation', () => {
+  const head = evaluateBallisticHit({ baseDamage: 30, distanceMeters: 18, weaponKind: 'pistol', zone: 'head', targetArmored: true });
+  const neck = evaluateBallisticHit({ baseDamage: 30, distanceMeters: 18, weaponKind: 'pistol', zone: 'neck', targetArmored: true });
+  const chestUnarmored = evaluateBallisticHit({ baseDamage: 30, distanceMeters: 18, weaponKind: 'pistol', zone: 'upper_torso', targetArmored: false });
+  const chestArmored = evaluateBallisticHit({ baseDamage: 30, distanceMeters: 18, weaponKind: 'pistol', zone: 'upper_torso', targetArmored: true });
+  const lower = evaluateBallisticHit({ baseDamage: 30, distanceMeters: 18, weaponKind: 'pistol', zone: 'lower_torso', targetArmored: false });
+  const limbs = evaluateBallisticHit({ baseDamage: 30, distanceMeters: 18, weaponKind: 'pistol', zone: 'limbs', targetArmored: true });
+
+  assert.ok(HITZONE_MULTIPLIERS.head > HITZONE_MULTIPLIERS.neck);
+  assert.ok(head.finalDamage > neck.finalDamage && neck.finalDamage > chestUnarmored.finalDamage);
+  assert.ok(chestUnarmored.finalDamage > lower.finalDamage && lower.finalDamage > limbs.finalDamage);
+  assert.equal(head.critical, true);
+  assert.equal(head.armorSpark, false, 'Headshots bypass chest kevlar');
+  assert.equal(chestArmored.armorSpark, true, 'Chest hits on armored cops trigger kevlar spark');
+  assert.ok(chestArmored.finalDamage < chestUnarmored.finalDamage, 'Kevlar must reduce torso damage');
+  assert.ok(limbs.stumbleSec > 1.0, 'Limb hits must cause brief stumble slowdown');
+
+  // Distance falloff reduces shotgun damage sharply at 40m
+  const closeSg = evaluateBallisticHit({ baseDamage: 40, distanceMeters: 8, weaponKind: 'shotgun', zone: 'upper_torso', targetArmored: false });
+  const farSg = evaluateBallisticHit({ baseDamage: 40, distanceMeters: 42, weaponKind: 'shotgun', zone: 'upper_torso', targetArmored: false });
+  assert.ok(farSg.finalDamage < closeSg.finalDamage * 0.5, 'Shotgun must fall off significantly at 42m');
+});
+
+test('Action sub-animations (open_door, enter_vehicle, exit_vehicle, combat_roll) drive arm overrides and expire cleanly', () => {
+  const clips = ['open_door', 'enter_vehicle', 'exit_vehicle', 'combat_roll'] as const;
+  for (const clip of clips) {
+    const st = createMotionAnimState();
+    triggerActionSubAnim(st, clip, 1);
+    let sawOverride = false;
+    let peakArmOrLean = 0;
+    for (let i = 0; i < 12; i++) {
+      const o = stepMotionSubAnim(
+        st,
+        { speed: 0.4, airborne: false, turnRate: 0, flinch: 0, crouch: false, slide: false, stridePhase: 0 },
+        0.04,
+      );
+      if (o.overrideArms) sawOverride = true;
+      peakArmOrLean = Math.max(peakArmOrLean, Math.abs(o.aRx), Math.abs(o.aLx), Math.abs(o.lean), Math.abs(o.hipsY));
+    }
+    assert.equal(sawOverride, true, `${clip} must assert overrideArms during active frames`);
+    assert.ok(peakArmOrLean > 0.15, `${clip} must produce distinct arm/spine displacement, got ${peakArmOrLean}`);
+
+    // Advance past clip duration -> settles cleanly back to 'none'
+    let finalSub = st.activeSub;
+    for (let i = 0; i < 40; i++) {
+      finalSub = stepMotionSubAnim(
+        st,
+        { speed: 0, airborne: false, turnRate: 0, flinch: 0, crouch: false, slide: false, stridePhase: 0 },
+        0.05,
+      ).activeSub;
+    }
+    assert.equal(finalSub, 'none', `${clip} must return cleanly to 'none' after completion`);
+  }
+});
+
+test('makeFaceTraits generates diverse facial geometry and facial hair across citizen seeds', () => {
+  const shapes = new Set<string>();
+  const beards = new Set<string>();
+  let frecklesCount = 0;
+  let ageLinesCount = 0;
+  const rng = new Rng(918273);
+  for (let i = 0; i < 60; i++) {
+    const ft = makeFaceTraits(rng, i % 2 === 0 ? 'm' : 'f');
+    if (ft.faceShape) shapes.add(ft.faceShape);
+    if (ft.facialHair) beards.add(ft.facialHair);
+    if (ft.freckles) frecklesCount++;
+    if (ft.ageLines) ageLinesCount++;
+    assert.ok(ft.jawWidth !== undefined && ft.jawWidth >= 0.7 && ft.jawWidth <= 1.3);
+    assert.ok(ft.noseLength !== undefined && ft.noseLength >= 0.7 && ft.noseLength <= 1.35);
+  }
+  assert.ok(shapes.size >= 4, `Expected >= 4 distinct face shapes, got ${shapes.size}`);
+  assert.ok(beards.size >= 4, `Expected >= 4 distinct facial hair styles, got ${beards.size}`);
+  assert.ok(frecklesCount > 0 && ageLinesCount > 0, 'Expected mix of freckles and age lines across citizens');
+});
+
 
 
 

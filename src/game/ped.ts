@@ -23,6 +23,7 @@ import {
 } from './combatAI';
 import type { CitizenProfile } from './npcLifeSim';
 import { computeGeminiSteering, type GeminiNpcDecision } from './geminiNpc';
+import type { HitZone } from './dlssSim';
 import type { Game } from './Game';
 import type { PushOut } from './world';
 
@@ -107,6 +108,8 @@ export class Ped {
   gunCrouching = false;
   gunAiming = false;
   underFireT = 0;
+  limpT = 0;
+  aimDisruptT = 0;
   guardT = 0;
   prevYaw = 0;
   turnRate = 0;
@@ -311,12 +314,28 @@ export class Ped {
     dz: number,
     byPlayer: boolean,
     headshot = false,
-    opts?: { shotgun?: boolean; explosive?: boolean; katana?: boolean; meleeKind?: 'fists' | 'melee'; blunt?: boolean },
+    opts?: {
+      shotgun?: boolean;
+      explosive?: boolean;
+      katana?: boolean;
+      meleeKind?: 'fists' | 'melee';
+      blunt?: boolean;
+      zone?: HitZone;
+      effectiveDmg?: number;
+      stumbleSec?: number;
+      aimDisruptSec?: number;
+    },
   ): boolean {
     if (this.dead) return false;
-    let effDmg = dmg * (headshot ? 2.5 : 1);
+    let effDmg = opts?.effectiveDmg !== undefined ? opts.effectiveDmg : dmg * (headshot ? 2.5 : 1);
     const isBlunt = !!opts?.blunt || opts?.meleeKind === 'fists';
-    this.underFireT = 2.4;
+    this.underFireT = 2.6;
+    if (opts?.zone === 'limbs') {
+      this.limpT = Math.max(this.limpT, 5.5);
+    }
+    if (opts?.aimDisruptSec && opts.aimDisruptSec > 0) {
+      this.aimDisruptT = Math.max(this.aimDisruptT, opts.aimDisruptSec);
+    }
 
     // Active melee blocking / bob-and-weave slip deflection when brawling
     if (this.state === 'brawl' && (opts?.meleeKind === 'fists' || opts?.meleeKind === 'melee')) {
@@ -332,14 +351,25 @@ export class Ped {
     }
 
     this.hp -= effDmg;
-    this.flinchT = Math.max(this.flinchT, 0.28);
+    const flinchDur = Math.max(0.28, Math.min(0.65, opts?.stumbleSec ?? 0.28));
+    this.flinchT = Math.max(this.flinchT, flinchDur);
     if (byPlayer) {
       if (this.kind === 'civ' || this.kind === 'tourist') g.crime(1, 'assault');
       else if (this.kind === 'cop') g.crime(2, 'assault');
       if (this.hostile) { this.aggro = true; g.alertAround(this, 28); }
     }
     const groundY = g.groundAt(this.x, this.z, this.y);
-    const hitY = this.y + (headshot ? 1.62 : 1.18);
+    const hitY = this.y + (
+      opts?.zone === 'head' || headshot
+        ? 1.64
+        : opts?.zone === 'neck'
+          ? 1.48
+          : opts?.zone === 'limbs'
+            ? 0.56
+            : opts?.zone === 'lower_torso'
+              ? 0.96
+              : 1.24
+    );
     // Check for a nearby wall behind the victim along the exit vector for realistic vertical wall blood splatter
     const dLen = Math.hypot(dx, dz) || 1;
     const ux = dx / dLen, uz = dz / dLen;
@@ -521,6 +551,8 @@ export class Ped {
     if (this.guardT > 0) this.guardT = Math.max(0, this.guardT - dt);
     if (this.brawlCooldown > 0) this.brawlCooldown = Math.max(0, this.brawlCooldown - dt);
     if (this.underFireT > 0) this.underFireT = Math.max(0, this.underFireT - dt);
+    if (this.limpT > 0) this.limpT = Math.max(0, this.limpT - dt);
+    if (this.aimDisruptT > 0) this.aimDisruptT = Math.max(0, this.aimDisruptT - dt);
     this.brawlBlocking = false;
     this.brawlDodgeDir = 0;
     this.brawlPunchProgress = 0;
@@ -641,7 +673,8 @@ export class Ped {
           this.vz *= 0.78;
         }
         if (gunOut.shootNow && los && dp < 62 && this.weapon) {
-          g.npcShoot(this, this.accuracy);
+          const disruptPenalty = this.aimDisruptT > 0 ? 0.55 : this.underFireT > 0.8 ? 0.78 : 1.0;
+          g.npcShoot(this, this.accuracy * disruptPenalty);
         }
         this.yaw = dampAngle(this.yaw, faceYaw, 12, dt);
         this.animate(dt, Math.hypot(this.vx, this.vz), false, gunOut.aiming ? 1 : 0.25);
@@ -955,9 +988,11 @@ export class Ped {
   }
 
   moveDir(dx: number, dz: number, speed: number, dt: number) {
+    const limpMul = this.limpT > 0 ? 0.64 : 1.0;
+    const effSpeed = speed * limpMul;
     const k = 1 - Math.exp(-9 * dt);
-    this.vx += (dx * speed - this.vx) * k;
-    this.vz += (dz * speed - this.vz) * k;
+    this.vx += (dx * effSpeed - this.vx) * k;
+    this.vz += (dz * effSpeed - this.vz) * k;
     if (this.state !== 'attack') {
       const sp = Math.hypot(this.vx, this.vz);
       if (sp > 0.3) this.yaw = dampAngle(this.yaw, Math.atan2(this.vx, this.vz), 10, dt);

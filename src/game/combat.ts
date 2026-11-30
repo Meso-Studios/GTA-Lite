@@ -9,6 +9,7 @@ import {
   registerPlayerShot,
   shouldTriggerPistolHeadshotSlomo,
 } from './aimAssist';
+import { type HitZone, evaluateBallisticHit } from './dlssSim';
 import type { Game } from './Game';
 import type { Ped } from './ped';
 import type { Prop } from './props';
@@ -23,8 +24,16 @@ export interface Hit {
   prop?: Prop;
   heli?: PoliceHelicopter;
   head?: boolean;
+  zone?: HitZone;
 }
-const SPH: [number, number][] = [[0.42, 0.3], [0.95, 0.3], [1.3, 0.27], [1.66, 0.15]];
+// 5 anatomical hitzones: limbs, lower_torso, upper_torso, neck, head
+const SPH: [number, number, HitZone][] = [
+  [0.44, 0.28, 'limbs'],
+  [0.94, 0.27, 'lower_torso'],
+  [1.28, 0.26, 'upper_torso'],
+  [1.5, 0.14, 'neck'],
+  [1.66, 0.145, 'head'],
+];
 const _m = new THREE.Vector3();
 
 export function castRay(g: Game, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number, ignoreVeh: Vehicle | null = null, ignorePed: Ped | null = null): Hit {
@@ -44,7 +53,13 @@ export function castRay(g: Game, ox: number, oy: number, oz: number, dx: number,
       const d2 = ex * ex + ey * ey + ez * ez - tca * tca;
       if (d2 > r * r) continue;
       const t0 = tca - Math.sqrt(r * r - d2);
-      if (t0 < best.t && t0 > 0) { best.t = t0; best.kind = 'ped'; best.ped = p; best.head = i === 3; }
+      if (t0 < best.t && t0 > 0) {
+        best.t = t0;
+        best.kind = 'ped';
+        best.ped = p;
+        best.zone = SPH[i][2];
+        best.head = SPH[i][2] === 'head';
+      }
     }
   }
   for (const v of g.vehicles) {
@@ -109,18 +124,45 @@ export function applyHit(
   const x = ox + dx * h.t, y = oy + dy * h.t, z = oz + dz * h.t;
   switch (h.kind) {
     case 'ped': {
-      const wasDead = h.ped!.dead;
-      h.ped!.hit(g, dmg, dx, dz, byPlayer, h.head, { shotgun });
+      const targetPed = h.ped!;
+      const wasDead = targetPed.dead;
+      const zone: HitZone = h.zone ?? (h.head ? 'head' : 'upper_torso');
+      const targetArmored = targetPed.kind === 'cop' || targetPed.kind === 'guard';
+      const ballistic = evaluateBallisticHit({
+        baseDamage: dmg,
+        distanceMeters: h.t,
+        zone,
+        weaponKind: byPlayer ? g.player.weapon : 'pistol',
+        targetArmored,
+      });
+      if (ballistic.armorSpark) {
+        for (let s = 0; s < 4; s++) g.fx.spark(x, y, z, -dx, 0.35, -dz);
+        g.audio.hit(0.45);
+      }
+      targetPed.hit(g, dmg, dx, dz, byPlayer, ballistic.critical, {
+        shotgun,
+        zone,
+        effectiveDmg: ballistic.finalDamage,
+        stumbleSec: ballistic.stumbleSec,
+        aimDisruptSec: ballistic.aimDisruptSec,
+      });
       if (byPlayer) {
-        g.onPlayerHitFeedback(Boolean(h.head));
-        if (shouldTriggerPistolHeadshotSlomo(g.player.weapon, Boolean(h.head), h.t)) {
+        g.onPlayerHitFeedback(ballistic.critical);
+        if (ballistic.critical) {
+          g.shake(0.11);
+        }
+        if (shouldTriggerPistolHeadshotSlomo(g.player.weapon, zone === 'head', h.t)) {
           g.triggerPistolHeadshotSlomo(h.t);
         }
-        if (!wasDead && h.ped!.dead) {
-          g.onPlayerKilledPed(h.ped!.x, h.ped!.z);
+        if (!wasDead && targetPed.dead) {
+          g.onPlayerKilledPed(targetPed.x, targetPed.z);
         }
       }
-      if (h.ped!.dead) { h.ped!.rvx += dx * 2; h.ped!.rvz += dz * 2; }
+      if (targetPed.dead) {
+        const pushMul = ballistic.critical ? 2.6 : zone === 'limbs' ? 1.4 : 2.1;
+        targetPed.rvx += dx * pushMul;
+        targetPed.rvz += dz * pushMul;
+      }
       break;
     }
     case 'veh':
@@ -247,6 +289,17 @@ export function playerFire(g: Game) {
   }
   const silenced = 'silenced' in w && w.silenced;
   if (!silenced) g.fx.muzzle(mx, my, mzz);
+  // Eject spent brass shell casing to the right & slightly upward from receiver breech
+  if (p.weapon !== 'revolver') {
+    g.fx.spark(
+      mx - cd.x * 0.22 + rightX * 0.1,
+      my + 0.04,
+      mzz - cd.z * 0.22 + rightZ * 0.1,
+      rightX * 1.9 - cd.x * 0.35,
+      1.35,
+      rightZ * 1.9 - cd.z * 0.35,
+    );
+  }
   g.audio.shot(p.weapon, 1, 0);
   g.alarm(p.x, p.z, silenced ? 16 : p.weapon === 'pistol' ? 45 : 75, !silenced);
   g.onViolenceEvent(p.x, p.z, silenced ? 16 : 44, 'gun', true);

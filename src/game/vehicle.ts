@@ -82,6 +82,8 @@ export class Vehicle {
   steerState: SteeringState = createSteeringState();
   bodyYOffset = 0;
   driftSmokeT = 0;
+  doorAnimT = 0;
+  doorAnimSide = 1;
   // Aircraft flight physics state & controls
   flight: FlightState | null = null;
   pitchIn = 0;
@@ -108,6 +110,12 @@ export class Vehicle {
   get fx() { return Math.sin(this.yaw); }
   get fz() { return Math.cos(this.yaw); }
   get radius() { return this.spec.W / 2; }
+
+  /** Triggers realistic driver-door entry/exit chassis dip & body rock. */
+  triggerDoorAnim(side = 1) {
+    this.doorAnimT = 0.72;
+    this.doorAnimSide = side >= 0 ? 1 : -1;
+  }
 
   addDriverBust(kind: 'civ' | 'cop' | 'racer') {
     this.hasDriver = true;
@@ -758,6 +766,7 @@ export class Vehicle {
     } else if (this.hp < this.maxHp * 0.4 && this.mode !== 'wreck') {
       if (Math.random() < dt * (this.hp < this.maxHp * 0.2 ? 14 : 6)) g.fx.smoke(this.x + this.fx * 1.6, this.y + 1.0, this.z + this.fz * 1.6, 0.6, this.hp < this.maxHp * 0.2);
     }
+    if (this.doorAnimT > 0) this.doorAnimT = Math.max(0, this.doorAnimT - dt);
     this.updateVisual(g);
   }
 
@@ -795,10 +804,17 @@ export class Vehicle {
       m.beam.visible = this.lightsOn && this.mode !== 'wreck' && (this.flight?.onGround ?? true);
       return;
     }
+    const doorPhase = this.doorAnimT > 0 ? Math.sin((this.doorAnimT / 0.72) * Math.PI * 2.2) * (this.doorAnimT / 0.72) : 0;
+    const doorRoll = doorPhase * 0.055 * this.doorAnimSide;
+    const doorDip = -Math.abs(doorPhase) * 0.032;
     this.group.position.set(this.x, this.y - this.sandSink, this.z);
     this.group.rotation.set(0, this.yaw, 0);
-    m.tiltGroup.rotation.set(this.pitch + this.slopePitch + (this.mode === 'wreck' ? 0.04 : 0), 0, this.roll + this.slopeRoll + (this.mode === 'wreck' ? 0.05 : 0));
-    m.tiltGroup.position.y = this.bodyYOffset;
+    m.tiltGroup.rotation.set(
+      this.pitch + this.slopePitch + (this.mode === 'wreck' ? 0.04 : 0),
+      0,
+      this.roll + this.slopeRoll + doorRoll + (this.mode === 'wreck' ? 0.05 : 0),
+    );
+    m.tiltGroup.position.y = this.bodyYOffset + doorDip;
     for (const w of m.wheels) {
       w.spin.rotation.x = this.wheelRot;
       if (w.front) w.pivot.rotation.y = this.steerAng;

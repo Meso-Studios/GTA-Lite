@@ -6,6 +6,14 @@ import { BankModal } from './components/BankModal';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
 import { OnlineOverlay } from './components/OnlineOverlay';
+import {
+  DEFAULT_CAMERA_SETTINGS,
+  DLSS_ORDER,
+  DLSS_PRESETS,
+  type CameraViewMode,
+  type DlssMode,
+  type QualityTier,
+} from './game/dlssSim';
 
 type Toast = { id: number; text: string; kind: string };
 type Banner = { kind: 'wasted' | 'passed' | 'failed'; title: string; sub?: string } | null;
@@ -14,22 +22,24 @@ const CONTROLS: [string, string][] = [
   ['W A S D', 'Move · Drive · Throttle'],
   ['Mouse', 'Look around'],
   ['Shift', 'Sprint (stamina)'],
-  ['C / Ctrl', 'Crouch · Sprint+C Slide'],
-  ['Space', 'Jump · Handbrake · Climb'],
+  ['C / Ctrl', 'Crouch · Sprint Slide'],
+  ['X / Alt', 'Combat Dodge-Roll'],
+  ['Space', 'Jump · Handbrake'],
+  ['N / B', 'Cam View · Shoulder'],
   ['↑ / ↓', 'Plane Dive / Climb'],
-  ['Left Click', 'Shoot / punch combo / rocket'],
+  ['Left Click', 'Shoot · Punch · Rocket'],
   ['Right Click', 'Aim'],
-  ['Tab', 'Smartphone (Text, Call, SnapNova)'],
-  ['E', 'NovaBank, ATMs & Random Events'],
-  ['F', 'Cars, planes, stores & banks'],
+  ['Tab', 'iFruit Smartphone'],
+  ['E', 'NovaBank, ATM & Events'],
+  ['F', 'Cars, planes & doors'],
   ['Q / Z / Wheel', '15 weapons · Rudder'],
   ['1–0 / - / =', 'Quick weapon slots'],
   ['R / H', 'Radio station · Horn'],
   ['G / T', 'Scope · Package finder'],
   ['M', '10km Map, Banks & GPS'],
-  ['O / T', 'Online Mode Lobby · Live Chat'],
-  ['V', 'Talk to nearby Gemini AI NPC'],
-  ['Esc / P', 'Pause · RTX / GLB / Gemini AI'],
+  ['O', 'Online Mode Lobby · Chat'],
+  ['V', 'Talk to Gemini AI NPC'],
+  ['Esc / P', 'Pause · ULTRA / DLSS 5'],
 ];
 
 function Skyline() {
@@ -97,7 +107,9 @@ export default function App() {
   const gameRef = useRef<Game | null>(null);
   const toastId = useRef(1);
   const [phase, setPhase] = useState<'title' | 'loading' | 'playing'>('title');
-  const [quality, setQuality] = useState<'low' | 'medium' | 'high'>('medium');
+  const [quality, setQuality] = useState<QualityTier>('medium');
+  const [dlssMode, setDlssMode] = useState<DlssMode>('off');
+  const [dlssSharpness, setDlssSharpness] = useState<number>(0.65);
   const [mobileMode, setMobileMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const p = new URLSearchParams(window.location.search);
@@ -154,6 +166,8 @@ export default function App() {
         });
         g.setMobileMode(mobileMode);
         g.setRtxEnabled(rtxEnabled);
+        g.setDlssMode(dlssMode);
+        if (dlssMode !== 'off') g.setDlssSharpness(dlssSharpness);
         g.setGoreEnabled(goreEnabled);
         g.setVoicesEnabled(voicesEnabled);
         g.setHdGlbMode(hdGlbMode);
@@ -190,7 +204,7 @@ export default function App() {
         setPhase('title');
       }
     }, 60);
-  }, [quality, mobileMode, rtxEnabled, goreEnabled, voicesEnabled, hdGlbMode, microtexturesEnabled, microFidelity, carSensitivity, motionBlurEnabled, motionBlurIntensity, experimentalBodyLogic, geminiNpcsEnabled, volume]);
+  }, [quality, dlssMode, dlssSharpness, mobileMode, rtxEnabled, goreEnabled, voicesEnabled, hdGlbMode, microtexturesEnabled, microFidelity, carSensitivity, motionBlurEnabled, motionBlurIntensity, experimentalBodyLogic, geminiNpcsEnabled, volume]);
 
   // Support ?autostart=1, ?room=CODE invite links, and Enter/Space to start on title screen
   useEffect(() => {
@@ -283,6 +297,19 @@ export default function App() {
     const next = !(hud?.geminiNpcsEnabled ?? geminiNpcsEnabled);
     setGeminiNpcsEnabled(next);
     g?.setGeminiNpcsEnabled(next);
+  };
+  const changeQuality = (q: QualityTier) => {
+    setQuality(q);
+    g?.setQuality(q);
+  };
+  const changeDlssMode = (m: DlssMode) => {
+    setDlssMode(m);
+    setDlssSharpness(DLSS_PRESETS[m].defaultSharpness);
+    g?.setDlssMode(m);
+  };
+  const changeDlssSharpness = (s: number) => {
+    setDlssSharpness(s);
+    g?.setDlssSharpness(s);
   };
   const playing = phase === 'playing' && hud;
   const isMobileHud = Boolean(hud?.mobileMode);
@@ -476,6 +503,8 @@ export default function App() {
                 <div className="mt-0.5 flex items-center gap-3 rounded bg-black/70 px-3 py-1 text-[11px]">
                   <span className="text-sky-300">CREW {hud.allies}/3</span>
                   <span className="text-lime-300">GRENADES {hud.grenades}</span>
+                  {hud.qualityName === 'ultra' && <span className="font-black text-amber-300">ULTRA</span>}
+                  {hud.dlssMode !== 'off' && <span className="font-bold text-emerald-300">DLSS 5 SIM</span>}
                   {hud.rtxEnabled && <span className="font-bold text-fuchsia-300">RT-RTX</span>}
                   {hud.experimentalBodyLogic && <span className="font-bold text-amber-300">BETA IK</span>}
                   {hud.geminiNpcsEnabled && <span className="font-bold text-cyan-300">GEMINI AI</span>}
@@ -794,7 +823,7 @@ export default function App() {
         )}
 
         {/* toasts */}
-        <div className={`absolute flex flex-col items-end gap-1.5 ${isMobileHud ? 'right-2.5 top-[210px]' : hud?.scope ? 'right-6 top-4' : 'right-6 top-[236px]'}`}>
+        <div className={`absolute flex flex-col items-end gap-1.5 ${isMobileHud ? 'right-2.5 top-[210px]' : hud?.scope ? 'right-6 top-4' : 'right-6 top-[292px]'}`}>
           {toasts.map((t) => (
             <div
               key={t.id}
@@ -849,7 +878,7 @@ export default function App() {
         {hud && !isMobileHud && <div className="absolute bottom-1 right-2 text-[10px] text-white/45">{hud.fps} FPS · {hud.storeCount} STORES · {hud.randomEventsTotal} EVENTS</div>}
       </div>
 
-      {/* ------------------------------------------------------------ GTA 5 Smartphone */}
+      {/* ------------------------------------------------------------ GTA 5 iFruit Smartphone */}
       {playing && hud.phoneOpen && !hud.paused && g && (
         <PhoneOverlay
           game={g}
@@ -861,6 +890,9 @@ export default function App() {
           onToggleVoices={toggleVoices}
           onToggleBetaBody={toggleExperimentalBodyLogic}
           onToggleGeminiNpcs={toggleGeminiNpcs}
+          onSetQuality={changeQuality}
+          onSetDlssMode={changeDlssMode}
+          onSetDlssSharpness={changeDlssSharpness}
         />
       )}
 
@@ -920,8 +952,96 @@ export default function App() {
               </div>
             </div>
 
+            {/* Graphics Quality & Simulated DLSS 5 (Non-AI Super-Resolution) */}
+            <div className="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <div className="rounded-lg border border-amber-400/35 bg-white/5 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-extrabold uppercase tracking-[0.22em] text-amber-300">
+                    GRAPHICS QUALITY PRESET
+                  </div>
+                  <span className="rounded bg-amber-400/20 px-2 py-0.5 text-[10px] font-black uppercase text-amber-200">
+                    {hud.qualityName}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                  {(['low', 'medium', 'high', 'ultra'] as QualityTier[]).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      data-pause-quality={q}
+                      onClick={() => changeQuality(q)}
+                      className={`rounded-md py-1.5 text-xs font-black uppercase tracking-wider transition ${
+                        hud.qualityName === q
+                          ? q === 'ultra'
+                            ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-black'
+                            : 'bg-sky-400 text-black'
+                          : q === 'ultra'
+                            ? 'border border-amber-400/45 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                            : 'bg-white/10 text-white/80 hover:bg-white/20'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-1.5 text-[11px] text-white/60">
+                  ULTRA enables 4096px soft shadows, 400m view distance, crisp micro-contrast & max traffic/crowds.
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-400/35 bg-white/5 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-extrabold uppercase tracking-[0.22em] text-emerald-300">
+                    SIMULATED DLSS 5 (NON-AI)
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-emerald-200">
+                    {Math.round(hud.dlssScale * 100)}% SCALE
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                  {DLSS_ORDER.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      data-pause-dlss={m}
+                      onClick={() => changeDlssMode(m)}
+                      className={`rounded py-1 text-[10px] font-black uppercase tracking-wide transition ${
+                        hud.dlssMode === m
+                          ? 'bg-emerald-400 text-black'
+                          : 'bg-white/10 text-white/75 hover:bg-white/20'
+                      }`}
+                    >
+                      {DLSS_PRESETS[m].shortLabel}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-1.5 text-[11px] text-white/65">
+                  {DLSS_PRESETS[hud.dlssMode].description}
+                </div>
+                {hud.dlssMode !== 'off' && (
+                  <div className="mt-2">
+                    <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                      <span>CAS Reconstruction Sharpness</span>
+                      <span>{Math.round(hud.dlssSharpness * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Simulated DLSS 5 Sharpness"
+                      data-slider-dlss-sharp="true"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={hud.dlssSharpness}
+                      onChange={(e) => changeDlssSharpness(+e.target.value)}
+                      className="mt-0.5 w-full accent-emerald-400"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Quick Mode & Graphics Toggles */}
-            <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               <button
                 type="button"
                 data-toggle-mobile="true"
@@ -1182,6 +1302,151 @@ export default function App() {
                     className="w-full accent-sky-400"
                   />
                 </div>
+                {/* Expanded Camera Settings Panel */}
+                <div
+                  data-testid="camera-settings-panel"
+                  className="space-y-2.5 rounded-lg border border-sky-400/30 bg-white/5 p-3.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-extrabold uppercase tracking-[0.26em] text-sky-300">
+                      CAMERA SETTINGS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => g?.setCameraSettings(DEFAULT_CAMERA_SETTINGS)}
+                      className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/80 hover:bg-white/20"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      ['third_person', 'Third-Person'],
+                      ['close_cinematic', 'Close Cine'],
+                      ['hood_first_person', 'First-Person'],
+                    ] as [CameraViewMode, string][]).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-cam-view={mode}
+                        onClick={() => g?.setCameraSettings({ viewMode: mode })}
+                        className={`rounded py-1.5 text-[10px] font-extrabold uppercase tracking-wide transition ${
+                          hud.cameraSettings.viewMode === mode
+                            ? 'bg-sky-400 text-black'
+                            : 'bg-white/10 text-white/75 hover:bg-white/20'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      [-1, 'Left Shoulder'],
+                      [0, 'Center'],
+                      [1, 'Right Shoulder'],
+                    ] as [-1 | 0 | 1, string][]).map(([side, label]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        data-cam-shoulder={String(side)}
+                        onClick={() => g?.setCameraSettings({ shoulderSide: side })}
+                        className={`rounded py-1 text-[10px] font-bold uppercase tracking-wide transition ${
+                          hud.cameraSettings.shoulderSide === side
+                            ? 'bg-amber-400 text-black'
+                            : 'bg-white/10 text-white/75 hover:bg-white/20'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-white/75">
+                      <span>Field of View (FOV)</span>
+                      <span className="text-sky-300">{hud.cameraSettings.fov}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Camera Field of View"
+                      min={50}
+                      max={95}
+                      step={1}
+                      value={hud.cameraSettings.fov}
+                      onChange={(e) => g?.setCameraSettings({ fov: +e.target.value })}
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-white/75">
+                        <span>Distance</span>
+                        <span className="text-sky-300">{hud.cameraSettings.followDist.toFixed(1)}m</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Camera Follow Distance"
+                        min={3.2}
+                        max={7.5}
+                        step={0.1}
+                        value={hud.cameraSettings.followDist}
+                        onChange={(e) => g?.setCameraSettings({ followDist: +e.target.value })}
+                        className="w-full accent-sky-400"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-white/75">
+                        <span>Height</span>
+                        <span className="text-sky-300">{hud.cameraSettings.heightOffset >= 0 ? '+' : ''}{hud.cameraSettings.heightOffset.toFixed(2)}m</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Camera Height Offset"
+                        min={-0.4}
+                        max={0.9}
+                        step={0.05}
+                        value={hud.cameraSettings.heightOffset}
+                        onChange={(e) => g?.setCameraSettings({ heightOffset: +e.target.value })}
+                        className="w-full accent-sky-400"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-white/75">
+                        <span>Cam Shake</span>
+                        <span className="text-amber-300">{Math.round(hud.cameraSettings.shakeScale * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Camera Shake Intensity"
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        value={hud.cameraSettings.shakeScale}
+                        onChange={(e) => g?.setCameraSettings({ shakeScale: +e.target.value })}
+                        className="w-full accent-amber-400"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-white/75">
+                        <span>Auto-Center</span>
+                        <span className="text-amber-300">{Math.round(hud.cameraSettings.autoCenterSpeed * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Camera Auto-Center Speed"
+                        min={0}
+                        max={2.0}
+                        step={0.1}
+                        value={hud.cameraSettings.autoCenterSpeed}
+                        onChange={(e) => g?.setCameraSettings({ autoCenterSpeed: +e.target.value })}
+                        className="w-full accent-amber-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div>
                   <div className="mb-1 text-xs font-bold tracking-[0.3em] text-white/50">VOLUME · {volume}%</div>
                   <input
@@ -1199,7 +1464,7 @@ export default function App() {
                   />
                 </div>
                 <div className="rounded-lg bg-white/5 p-3 text-xs leading-relaxed text-white/75">
-                  <b className="text-white">Tips:</b> Visit <b>Royal Palms Casino</b> & <b>Apex Motors Dealership</b>, open Phone → <b>Side Quests</b> for 18 new quests, or land a <b>30ft+ pistol headshot</b> for cinematic slow-mo grayscale!
+                  <b className="text-white">Tips:</b> Press <b>X</b> to combat dodge-roll, <b>B</b> to swap camera shoulder, <b>N</b> to cycle 3rd/Close/1st-person view, or open your <b>iFruit Phone (Tab)</b> for live ULTRA & DLSS 5 Sim controls!
                 </div>
               </div>
             </div>
@@ -1222,7 +1487,7 @@ export default function App() {
             </div>
             <div className="mt-2 text-xs font-semibold tracking-[0.42em] text-cyan-200 sm:text-lg">10 KM × 10 KM LEONIDA OPEN WORLD SANDBOX</div>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-bold tracking-[0.18em] text-white/90">
-              {['HANDCRAFTED .GLB PACK', 'RAY-TRACED RTX', 'GTA 5 PHONE & SNAPNOVA', 'NOVABANK & HEISTS', '192 RANDOM EVENTS', 'LIVING NPC PLANS', 'BETA BODY-LOGIC IK', '328 UNIQUE STORES'].map((f) => (
+              {['ULTRA REALISM', 'SIMULATED DLSS 5', 'HIGH-DETAIL .GLB PACK', 'GTA iFRUIT & ATM', 'ANATOMICAL COMBAT', 'RAY-TRACED RTX', '10KM LIVING CITY', '328 UNIQUE STORES'].map((f) => (
                 <span key={f} className="rounded border border-white/25 bg-black/55 px-2.5 py-1">{f}</span>
               ))}
             </div>
@@ -1231,16 +1496,55 @@ export default function App() {
               <div className="mt-10 flex flex-col items-center gap-4">
                 <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-amber-300" />
                 <div className="gta-font text-xl tracking-widest text-amber-200">BUILDING SAN NOVA…</div>
-                <div className="text-xs text-white/75">Generating 328 stores, airport runways, PBR microtextures, traffic & crowds</div>
+                <div className="text-xs text-white/75">Generating 328 stores, real-city transit & bridges, PBR microtextures, traffic & crowds</div>
               </div>
             ) : (
               <>
-                <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
-                  {/* Quality */}
-                  <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-black/65 p-1">
-                    {(['low', 'medium', 'high'] as const).map((q) => (
-                      <button key={q} type="button" onClick={() => setQuality(q)} className={`rounded-md px-4 py-1.5 text-xs font-bold uppercase tracking-wider transition ${quality === q ? 'bg-amber-400 text-black' : 'text-white/80 hover:bg-white/10'}`}>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                  {/* Quality including ULTRA */}
+                  <div className="flex items-center gap-1 rounded-lg border border-white/20 bg-black/70 p-1">
+                    {(['low', 'medium', 'high', 'ultra'] as QualityTier[]).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        data-quality-tier={q}
+                        onClick={() => setQuality(q)}
+                        className={`rounded-md px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider transition ${
+                          quality === q
+                            ? q === 'ultra'
+                              ? 'bg-gradient-to-b from-amber-300 to-orange-500 text-black shadow-[0_0_16px_rgba(251,191,36,0.55)]'
+                              : 'bg-amber-400 text-black'
+                            : q === 'ultra'
+                              ? 'border border-amber-400/50 text-amber-200 hover:bg-amber-400/20'
+                              : 'text-white/80 hover:bg-white/10'
+                        }`}
+                      >
                         {q}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Simulated DLSS 5 (Non-AI) Selector */}
+                  <div className="flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-black/70 p-1">
+                    <span className="px-2 text-[10px] font-black uppercase tracking-widest text-emerald-300">
+                      DLSS 5 SIM
+                    </span>
+                    {DLSS_ORDER.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        data-title-dlss={m}
+                        onClick={() => {
+                          setDlssMode(m);
+                          setDlssSharpness(DLSS_PRESETS[m].defaultSharpness);
+                        }}
+                        className={`rounded px-2 py-1.5 text-[10px] font-extrabold uppercase tracking-wider transition ${
+                          dlssMode === m
+                            ? 'bg-emerald-400 text-black'
+                            : 'text-white/75 hover:bg-white/10'
+                        }`}
+                      >
+                        {DLSS_PRESETS[m].shortLabel}
                       </button>
                     ))}
                   </div>

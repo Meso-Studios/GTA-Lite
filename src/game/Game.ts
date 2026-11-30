@@ -68,7 +68,18 @@ import { Look } from './humans';
 import { Collider } from './world';
 import { AmbientCandidate, AmbientDialogueController, AmbientSubtitle } from './ambientDialogue';
 import { GLB_CITY_LANDMARKS, cloneBuildingGlb, cloneLandmarkPropGlb, getGlbStatus, isGlbWorldMode, onGlbAssetReady, preloadGlbAssets, setGlbRtx, setGlbWorldMode } from './glbAssets';
-import type { BareHandMove, ViolenceWeaponKind } from './subAnimations';
+import { type BareHandMove, type ViolenceWeaponKind, triggerActionSubAnim } from './subAnimations';
+import {
+  type CameraSettings,
+  type DlssMode,
+  type QualityTier,
+  DEFAULT_CAMERA_SETTINGS,
+  DLSS_PRESETS,
+  clampCameraSettings,
+  clampDlssSharpness,
+  cycleCameraViewMode,
+  cycleShoulderSide,
+} from './dlssSim';
 import type { LiveNpcInitPayload, LiveWorldInitPayload } from './liveVoiceChat';
 import { NpcVoiceEngine, VoiceKind } from './npcVoices';
 import { ANIMATION_COUNT } from './animations';
@@ -136,10 +147,11 @@ import {
 } from './onlineProtocol';
 
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
-export const QUALITY: Record<string, Quality> = {
+export const QUALITY: Record<QualityTier, Quality> = {
   low: { traffic: 12, parked: 18, peds: 26, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
   medium: { traffic: 22, parked: 34, peds: 42, shadows: true, bloom: true, pr: 1, msaa: 0, shadowSize: 1024 },
   high: { traffic: 30, parked: 48, peds: 56, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 4, shadowSize: 2048 },
+  ultra: { traffic: 40, parked: 62, peds: 74, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 2.0), msaa: 4, shadowSize: 2048 },
 };
 
 export interface Goal { x: number; z: number; kind: 'goal' | 'enemy' | 'vehicle' | 'item'; r: number; label?: string; beam?: boolean }
@@ -219,6 +231,11 @@ export interface HudState {
   online: OnlineHudSnapshot;
   kills: number;
   policeBreach: PoliceBreachStepResult['hudBanner'];
+  qualityName: QualityTier;
+  dlssMode: DlssMode;
+  dlssSharpness: number;
+  dlssScale: number;
+  cameraSettings: CameraSettings;
 }
 export interface GameEvents {
   onHud(h: HudState): void;
@@ -308,6 +325,13 @@ export class Game {
   projM = new THREE.Matrix4();
   container: HTMLElement;
   quality: Quality;
+  qualityName: QualityTier = 'high';
+  dlssMode: DlssMode = 'off';
+  dlssSharpness = 0.65;
+  cameraSettings: CameraSettings = { ...DEFAULT_CAMERA_SETTINGS };
+  private rollCooldownT = 0;
+  private rollInvulnT = 0;
+  private doorAnimCooldownT = 0;
   mobileMode = false;
   rtxEnabled = true;
   goreEnabled = true;
@@ -482,7 +506,9 @@ export class Game {
   constructor(container: HTMLElement, quality: string, ev: GameEvents) {
     this.container = container;
     this.ev = ev;
-    this.quality = QUALITY[quality] ?? QUALITY.medium;
+    const qKey: QualityTier = (quality === 'low' || quality === 'medium' || quality === 'high' || quality === 'ultra') ? quality : 'high';
+    this.qualityName = qKey;
+    this.quality = QUALITY[qKey];
     const Q = this.quality;
     const w = container.clientWidth || window.innerWidth, h = container.clientHeight || window.innerHeight;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -502,12 +528,12 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(62, w / h, 0.35, 5800);
+    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.35, 5800);
     this.scene.add(this.camera);
 
-    // True WebGL2 Screen-Space Ray-Tracing post-process pass (SSR + SSRT contact shadows + RTAO/SSGI)
+    // True WebGL2 Screen-Space Ray-Tracing + Simulated DLSS 5 Reconstruction post-process pass
     if (!this.isSoftwareGl) {
-      this.rayTrace = new RayTracePipeline(w, h, pr);
+      this.rayTrace = new RayTracePipeline(w, h, pr, this.dlssMode, this.qualityName === 'ultra');
     }
 
     // Bright sunlit 4-light outdoor GI + soft rim rig
@@ -1017,6 +1043,20 @@ export class Game {
     }
     this.input.keys.add(e.code);
     this.input.pressed.add(e.code);
+    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
+      if (e.code === 'KeyB') {
+        this.cycleCameraShoulder();
+        return;
+      }
+      if (e.code === 'KeyN') {
+        this.cycleCameraView();
+        return;
+      }
+      if ((e.code === 'KeyX' || e.code === 'AltLeft') && !this.player.vehicle && this.player.alive) {
+        this.performCombatRoll();
+        return;
+      }
+    }
     if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
     if (e.code === 'Escape' && this.onlineChatOpen) { this.setOnlineChatOpen(false); return; }
     if (e.code === 'Escape' && this.onlineLobbyOpen) { this.setOnlineLobbyOpen(false); return; }
@@ -1067,7 +1107,7 @@ export class Game {
     const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
     const pr = this.isSoftwareGl ? 1 : this.quality.pr;
     this.renderer.setSize(w, h);
-    this.rayTrace?.setSize(w, h, pr);
+    this.rayTrace?.setSize(w, h, pr, this.dlssMode, this.qualityName === 'ultra');
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.staticDirty = true;
@@ -1143,6 +1183,89 @@ export class Game {
     this.motionBlurIntensity = clamp(intensity, 0.0, 1.0);
     this.staticDirty = true;
     this.emitHud(true);
+  }
+  setQuality(q: QualityTier) {
+    this.qualityName = q;
+    this.quality = QUALITY[q] ?? QUALITY.high;
+    const shadowsOn = this.quality.shadows && !this.isSoftwareGl;
+    const pr = this.isSoftwareGl ? 1 : this.quality.pr;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.sun.castShadow = shadowsOn;
+    if (this.sun.shadow.mapSize.x !== this.quality.shadowSize) {
+      this.sun.shadow.mapSize.set(this.quality.shadowSize, this.quality.shadowSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.sun.shadow.radius = q === 'ultra' ? 2.8 : 2.2;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h);
+    this.rayTrace?.setSize(w, h, pr, this.dlssMode, q === 'ultra');
+    if (q === 'ultra') {
+      this.microFidelity = Math.max(this.microFidelity, 1.5);
+      microtextures.setFidelity(this.microFidelity);
+    }
+    this.staticDirty = true;
+    this.ev.onToast(`Graphics Quality: ${q.toUpperCase()}`, 'info');
+    this.emitHud(true);
+  }
+  setDlssMode(mode: DlssMode) {
+    this.dlssMode = mode;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const pr = this.isSoftwareGl ? 1 : this.quality.pr;
+    this.rayTrace?.setSize(w, h, pr, this.dlssMode, this.qualityName === 'ultra');
+    this.staticDirty = true;
+    this.ev.onToast(`Simulated DLSS 5: ${DLSS_PRESETS[mode].label}`, 'info');
+    this.emitHud(true);
+  }
+  setDlssSharpness(sharpness: number) {
+    this.dlssSharpness = clampDlssSharpness(sharpness);
+    this.staticDirty = true;
+    this.emitHud(true);
+  }
+  setCameraSettings(partial: Partial<CameraSettings>) {
+    this.cameraSettings = clampCameraSettings({ ...this.cameraSettings, ...partial });
+    this.staticDirty = true;
+    this.emitHud(true);
+  }
+  cycleCameraView() {
+    const next = cycleCameraViewMode(this.cameraSettings.viewMode);
+    this.cameraSettings = { ...this.cameraSettings, viewMode: next };
+    const label = next === 'hood_first_person' ? 'First-Person / Hood' : next === 'close_cinematic' ? 'Close Cinematic' : 'Third-Person';
+    this.ev.onToast(`Camera View: ${label}`, 'info');
+    this.emitHud(true);
+  }
+  cycleCameraShoulder() {
+    const next = cycleShoulderSide(this.cameraSettings.shoulderSide);
+    this.cameraSettings = { ...this.cameraSettings, shoulderSide: next };
+    const label = next === 1 ? 'Right Shoulder' : next === -1 ? 'Left Shoulder' : 'Centered';
+    this.ev.onToast(`Camera Shoulder: ${label}`, 'info');
+    this.emitHud(true);
+  }
+  performCombatRoll() {
+    const p = this.player;
+    if (!p.alive || p.vehicle || !p.onGround || this.rollCooldownT > 0 || p.move.stamina < 16) return;
+    p.move.stamina = Math.max(0, p.move.stamina - 16);
+    this.rollCooldownT = 0.85;
+    this.rollInvulnT = 0.38;
+    const k = this.input.keys;
+    const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+    const rx = -fz, rz = fx;
+    const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    const fwd = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
+    let dx = fx * fwd + rx * strafe;
+    let dz = fz * fwd + rz * strafe;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 0.05) { dx /= dl; dz /= dl; } else { dx = Math.sin(p.yaw); dz = Math.cos(p.yaw); }
+    p.move.vx = dx * 8.4;
+    p.move.vz = dz * 8.4;
+    p.vx = p.move.vx;
+    p.vz = p.move.vz;
+    p.yaw = Math.atan2(dx, dz);
+    triggerActionSubAnim(p.rig.motionState, 'combat_roll', strafe < 0 ? -1 : 1, 1.0);
+    this.audio.slide();
   }
   onPlayerHitFeedback(head: boolean) {
     this.aimLock.hitmarkerT = head ? 0.34 : 0.22;
@@ -2020,7 +2143,10 @@ export class Game {
     const rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw);
     return clamp((dx * rx + dz * rz) / (Math.hypot(dx, dz) + 5), -0.8, 0.8);
   }
-  shake(a: number) { this.shakeAmt = Math.max(this.shakeAmt, a); }
+  shake(a: number) {
+    const scaled = a * this.cameraSettings.shakeScale;
+    this.shakeAmt = Math.max(this.shakeAmt, scaled);
+  }
   kick(a: number) {
     this.camPitch = clamp(this.camPitch + a, -0.5, 1.3);
     this.recoilT = Math.min(1, this.recoilT + 0.72);
@@ -2102,6 +2228,8 @@ export class Game {
   hurtPlayer(dmg: number, _src: string) {
     const p = this.player;
     if (!p.alive || dmg <= 0) return;
+    // Brief tactical combat-roll invulnerability window against gunfire/melee
+    if (this.rollInvulnT > 0 && (_src === 'bullet' || _src === 'melee' || _src === 'LSPD Chopper')) return;
     if (p.armor > 0) {
       const a = Math.min(p.armor, dmg * 0.7);
       p.armor -= a; dmg -= a;
@@ -2400,10 +2528,12 @@ export class Game {
 
   render() {
     if (this.renderer.getContext().isContextLost()) return;
+    const isUltra = this.qualityName === 'ultra';
+    const dlssOn = this.dlssMode !== 'off';
     const usePost =
       this.rayTrace &&
       !this.isSoftwareGl &&
-      (this.rtxEnabled || this.motionBlurEnabled || this.slomoKillcam.grayscale > 0.01);
+      (this.rtxEnabled || this.motionBlurEnabled || this.slomoKillcam.grayscale > 0.01 || dlssOn || isUltra);
     if (usePost && this.rayTrace) {
       this._sunPosTmp.copy(this.sun.position).sub(this.sun.target.position);
       // Restrained wetness so dry streets & building interiors stay naturally matte instead of glossy glass
@@ -2414,6 +2544,9 @@ export class Game {
         blurY: this.blurVecY,
         grayscale: this.slomoKillcam.grayscale,
         slomoVignette: this.slomoKillcam.vignette,
+        dlssActive: dlssOn,
+        dlssSharpness: this.dlssSharpness,
+        ultraBoost: isUltra ? 1.0 : 0.0,
       };
       this.rayTrace.render(
         this.renderer,
@@ -2422,7 +2555,7 @@ export class Game {
         this._sunPosTmp,
         this.night,
         wetness,
-        this.rtxEnabled ? 1.0 : 0.0,
+        this.rtxEnabled || isUltra ? 1.0 : 0.0,
         fx,
       );
     } else {
@@ -2433,6 +2566,9 @@ export class Game {
   update(dt: number) {
     const p = this.player;
     const k = this.input;
+    if (this.rollCooldownT > 0) this.rollCooldownT = Math.max(0, this.rollCooldownT - dt);
+    if (this.rollInvulnT > 0) this.rollInvulnT = Math.max(0, this.rollInvulnT - dt);
+    if (this.doorAnimCooldownT > 0) this.doorAnimCooldownT = Math.max(0, this.doorAnimCooldownT - dt);
     this.stepGlbUpgrades();
     this.applyTime(dt);
     const near = nearestNode(p.x, p.z);
@@ -3256,6 +3392,8 @@ export class Game {
     rig.root.rotation.set(0, 0, 0);
     rig.root.visible = true;
     setWeapon(rig, null);
+    v.triggerDoorAnim(1);
+    triggerActionSubAnim(rig.motionState, 'enter_vehicle', 1, 1.0);
     this.audio.door();
     this.camDist = v.spec.isAircraft ? 15 + v.spec.L * 0.45 : 6 + v.spec.L * 0.35;
     if (v.spec.isAircraft) {
@@ -3279,9 +3417,10 @@ export class Game {
     const left = [Math.cos(v.yaw), -Math.sin(v.yaw)];
     const sides = [1, -1];
     let placed = false;
+    let exitSide = 1;
     for (const s of sides) {
       const x = v.x + left[0] * s * (v.spec.W / 2 + 0.9), z = v.z + left[1] * s * (v.spec.W / 2 + 0.9);
-      if (!this.world.solidAt(x, 0.5, z)) { p.x = x; p.z = z; placed = true; break; }
+      if (!this.world.solidAt(x, 0.5, z)) { p.x = x; p.z = z; placed = true; exitSide = s; break; }
     }
     if (!placed) { p.x = v.x + v.fx * 3; p.z = v.z + v.fz * 3; }
     p.y = groundHeight(p.x, p.z, v.y);
@@ -3292,11 +3431,13 @@ export class Game {
     v.mode = 'idle';
     if (v.type === 'sports' && v.tag !== 'spawn-ferrari') upgradeVehicleToGlb(v.model, v.type, this.hdGlbMode, false);
     v.throttle = 0; v.brake = 0.6;
+    v.triggerDoorAnim(exitSide);
+    triggerActionSubAnim(p.rig.motionState, 'exit_vehicle', exitSide, 1.0);
     if (v.speed > 8) this.hurtPlayer((v.speed - 7) * 1.2, 'jump');
     this.audio.door();
     this.audio.setEngine(false, 0, 0);
     this.audio.setStation(0);
-    this.camDist = 4.6;
+    this.camDist = this.cameraSettings.followDist;
   }
 
   updateDriving(dt: number) {
@@ -3323,9 +3464,10 @@ export class Game {
       p.yaw = v.yaw;
       p.vx = v.vx; p.vz = v.vz;
       animateHuman(p.rig, dt, { mode: 'drive', speed: 0, aim: 0, aimPitch: 0, punch: 0, steer: v.rollIn });
-      if (this.time - this.lastMouse > 1.2) {
-        this.camYaw = dampAngle(this.camYaw, v.yaw, 3.2, dt);
-        this.camPitch += (clamp(0.18 - v.pitch * 0.45, -0.35, 0.55) - this.camPitch) * (1 - Math.exp(-2.8 * dt));
+      if (this.time - this.lastMouse > 1.2 && this.cameraSettings.autoCenterSpeed > 0.02) {
+        const autoRate = 3.2 * this.cameraSettings.autoCenterSpeed;
+        this.camYaw = dampAngle(this.camYaw, v.yaw, autoRate, dt);
+        this.camPitch += (clamp(0.18 - v.pitch * 0.45, -0.35, 0.55) - this.camPitch) * (1 - Math.exp(-2.8 * this.cameraSettings.autoCenterSpeed * dt));
       }
       return;
     }
@@ -3343,14 +3485,14 @@ export class Game {
     p.x = v.x; p.z = v.z; p.y = v.y;
     p.yaw = v.yaw;
     p.vx = v.vx; p.vz = v.vz;
-    // camera yaw follow
+    // camera yaw follow (respects cameraSettings.autoCenterSpeed)
     const sp = v.speed;
     const rig = p.rig;
     animateHuman(rig, dt, { mode: 'drive', speed: 0, aim: 0, aimPitch: 0, punch: 0, steer: v.steerIn });
-    if (this.time - this.lastMouse > 1.4 && sp > 2) {
+    if (this.time - this.lastMouse > 1.4 && sp > 2 && this.cameraSettings.autoCenterSpeed > 0.02) {
       const heading = sp > 4 && v.fwd > 0 ? Math.atan2(v.vx, v.vz) : v.yaw + (v.fwd < -1 ? Math.PI : 0);
-      this.camYaw = dampAngle(this.camYaw, heading, 2.2, dt);
-      this.camPitch += (0.2 - this.camPitch) * (1 - Math.exp(-1.5 * dt));
+      this.camYaw = dampAngle(this.camYaw, heading, 2.2 * this.cameraSettings.autoCenterSpeed, dt);
+      this.camPitch += (0.2 - this.camPitch) * (1 - Math.exp(-1.5 * this.cameraSettings.autoCenterSpeed * dt));
     }
   }
 
@@ -3866,23 +4008,29 @@ export class Game {
   updateCamera(dt: number, snap: boolean) {
     const p = this.player;
     const pv = p.vehicle;
+    const cs = this.cameraSettings;
+    const isHoodFp = cs.viewMode === 'hood_first_person';
+    const isClose = cs.viewMode === 'close_cinematic';
     const aiming = !pv && (this.input.aim || this.playerFiring || this.scope) && !isMeleeWeapon(p.weapon) && p.alive;
     const tgtEye = p.move.slideT > 0 ? 0.9 : p.move.crouching ? 1.15 : 1.55;
     p.eyeH += (tgtEye - p.eyeH) * (snap ? 1 : 1 - Math.exp(-10 * dt));
+    const distMul = isClose ? 0.72 : 1.0;
     const tgtDist = this.scope
       ? 0.55
-      : pv
-        ? pv.spec.isAircraft
-          ? pv.type === 'jumbo_jet'
-            ? 34.0 + Math.min(12, pv.speed * 0.1)
-            : 14.5 + pv.spec.L * 0.45 + Math.min(8, pv.speed * 0.08)
-          : 6.2 + pv.spec.L * 0.4 + Math.min(4, pv.speed * 0.07)
-        : aiming
-          ? 2.4
-          : this.interior
-            ? 3.05
-            : 4.7;
-    this.camDist += (tgtDist - this.camDist) * (snap ? 1 : 1 - Math.exp(-6 * dt));
+      : isHoodFp
+        ? (pv ? (pv.spec.isAircraft ? 0.45 : 0.22) : 0.14)
+        : pv
+          ? pv.spec.isAircraft
+            ? pv.type === 'jumbo_jet'
+              ? 34.0 + Math.min(12, pv.speed * 0.1)
+              : 14.5 + pv.spec.L * 0.45 + Math.min(8, pv.speed * 0.08)
+            : (cs.followDist * 1.32 + pv.spec.L * 0.36 + Math.min(4, pv.speed * 0.07)) * distMul
+          : aiming
+            ? 2.35
+            : this.interior
+              ? Math.min(3.1, cs.followDist * 0.68)
+              : cs.followDist * distMul;
+    this.camDist += (tgtDist - this.camDist) * (snap ? 1 : 1 - Math.exp(-6.5 * dt));
     if (!snap && dt > 0.0001) {
       const recDown = stepRecoilRecovery(this.recoilState, dt);
       if (recDown > 0) this.camPitch = clamp(this.camPitch + recDown, -1.0, 1.15);
@@ -3890,13 +4038,35 @@ export class Game {
     const cosP = Math.cos(this.camPitch), sinP = Math.sin(this.camPitch);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
     let tx: number, ty: number, tz: number;
-    if (pv) { tx = pv.x; ty = (pv.type === 'jumbo_jet' ? 6.2 : pv.spec.isAircraft ? 2.8 : 1.5) + pv.y; tz = pv.z; }
-    else { tx = p.x; ty = p.y + p.eyeH; tz = p.z; }
-    const shoulder = this.scope ? 0.42 : aiming ? 0.75 : 0;
+    if (pv) {
+      if (isHoodFp && !pv.spec.isAircraft) {
+        tx = pv.x + pv.fx * (pv.spec.L * 0.24);
+        ty = pv.y + (pv.type === 'van' ? 1.92 : pv.type === 'suv' || pv.type === 'pickup' ? 1.58 : 1.28);
+        tz = pv.z + pv.fz * (pv.spec.L * 0.24);
+      } else {
+        tx = pv.x;
+        ty = (pv.type === 'jumbo_jet' ? 6.2 : pv.spec.isAircraft ? 2.8 : 1.5 + cs.heightOffset * 0.55) + pv.y;
+        tz = pv.z;
+      }
+    } else {
+      tx = p.x;
+      ty = p.y + p.eyeH + (isHoodFp ? 0.1 : cs.heightOffset);
+      tz = p.z;
+    }
+    const shoulderSide = cs.shoulderSide;
+    const shoulder = this.scope
+      ? 0.42 * (shoulderSide || 1)
+      : isHoodFp
+        ? 0
+        : aiming
+          ? 0.74 * (shoulderSide || 1)
+          : !pv && shoulderSide !== 0
+            ? 0.38 * shoulderSide
+            : 0;
     const rx = -fz, rz = fx;
     tx += rx * shoulder; tz += rz * shoulder;
     let d = this.camDist;
-    if (!pv?.spec.isAircraft) {
+    if (!pv?.spec.isAircraft && !isHoodFp) {
       const stepT = this.interior ? 0.2 : 0.35;
       for (let t = 0.55; t <= d; t += stepT) {
         const x = tx - fx * cosP * t, y = ty + sinP * t, z = tz - fz * cosP * t;
@@ -3914,6 +4084,10 @@ export class Game {
       cy += (Math.random() - 0.5) * this.shakeAmt * 0.6;
       cz += (Math.random() - 0.5) * this.shakeAmt * 0.6;
       this.shakeAmt *= Math.exp(-6 * dt);
+    }
+    // Hide player body in true First-Person mode so head never clips the lens
+    if (!pv && p.alive) {
+      p.rig.root.visible = !this.scope && !isHoodFp;
     }
     // Realistic optical scope figure-8 breathing sway (steadied when holding Shift) + live raycast rangefinder
     let effYaw = this.camYaw;
@@ -3994,18 +4168,21 @@ export class Game {
       this.scopeRangeM = null;
     }
     this.camX = cx; this.camZ = cz;
+    const baseFov = cs.fov;
     const onFootSprint = !pv && !aiming && Math.hypot(p.vx, p.vz) > 6.8;
     const targetFov = this.scope
       ? (this.scopeZoom >= 8 ? 8.0 : 14.5)
       : aiming
-        ? 48
+        ? Math.max(40, baseFov - 15)
         : pv
           ? pv.spec.isAircraft
-            ? 66 + Math.min(24, pv.speed * 0.22)
-            : 62 + Math.min(20, pv.speed * 0.45)
+            ? baseFov + 4 + Math.min(22, pv.speed * 0.2)
+            : baseFov + (isHoodFp ? 6 : 0) + Math.min(18, pv.speed * 0.42)
           : onFootSprint
-            ? 68
-            : 62;
+            ? baseFov + 6
+            : isHoodFp
+              ? baseFov + 8
+              : baseFov;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * (snap ? 1 : 1 - Math.exp(-8 * dt));
       this.camera.updateProjectionMatrix();
@@ -4140,7 +4317,13 @@ export class Game {
       const d = door.spec;
       const midX = d.hingeX + Math.cos(d.closedYaw) * (d.width * 0.5);
       const midZ = d.hingeZ - Math.sin(d.closedYaw) * (d.width * 0.5);
-      let nearActor = Math.hypot(this.player.x - midX, this.player.z - midZ) < 2.75 && Math.abs(this.player.y - d.y) < 2.0;
+      const playerNearDoor = Math.hypot(this.player.x - midX, this.player.z - midZ) < 2.75 && Math.abs(this.player.y - d.y) < 2.0;
+      let nearActor = playerNearDoor;
+      if (playerNearDoor && Math.abs(door.angle) < 0.22 && this.doorAnimCooldownT <= 0) {
+        this.doorAnimCooldownT = 0.8;
+        triggerActionSubAnim(this.player.rig.motionState, 'open_door', d.openDir, 1.0);
+        this.audio.door();
+      }
       if (!nearActor) {
         for (const p of this.peds) {
           if (p.indoor && !p.dead && Math.abs(p.y - d.y) < 2.0 && Math.hypot(p.x - midX, p.z - midZ) < 2.3) {
@@ -4213,6 +4396,7 @@ export class Game {
     } else {
       this.spawnRoomNpcs(room);
     }
+    triggerActionSubAnim(this.player.rig.motionState, 'open_door', 1, 1.0);
     this.audio.door();
     this.ev.onToast(`Entering ${door.name}`, 'info');
     this.emitHud(true);
@@ -4392,6 +4576,7 @@ export class Game {
     this.player.vx = 0; this.player.vz = 0;
     this.player.yaw = b.yaw + Math.PI;
     this.camYaw = this.player.yaw;
+    triggerActionSubAnim(this.player.rig.motionState, 'open_door', -1, 1.0);
     this.audio.door();
     this.ev.onToast('Back outside', 'info');
   }
@@ -4735,6 +4920,11 @@ export class Game {
       },
       kills: this.playerKills,
       policeBreach: this.policeBreachHud,
+      qualityName: this.qualityName,
+      dlssMode: this.dlssMode,
+      dlssSharpness: this.dlssSharpness,
+      dlssScale: DLSS_PRESETS[this.dlssMode].scale,
+      cameraSettings: { ...this.cameraSettings },
       sideQuests: this.sideQuests.getSnapshot(),
       online: {
         connected: this.onlineClient.connected,

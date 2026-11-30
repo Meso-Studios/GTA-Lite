@@ -29,7 +29,25 @@ import {
   stepNeuroBody,
 } from './neuroBodyEngine';
 
-export interface Look {
+export type FaceShape = 'oval' | 'square' | 'heart' | 'round' | 'diamond' | 'long';
+export type FacialHairStyle = 'none' | 'stubble' | 'mustache' | 'goatee' | 'full_beard';
+
+export interface FaceTraits {
+  faceShape?: FaceShape;
+  jawWidth?: number;      // 0.82 .. 1.18
+  cheekbone?: number;     // 0.85 .. 1.22
+  noseLength?: number;    // 0.82 .. 1.22
+  noseWidth?: number;     // 0.82 .. 1.24
+  browTilt?: number;      // -0.18 .. 0.18 rad
+  browThickness?: number; // 0.75 .. 1.45
+  eyeSpacing?: number;    // 0.88 .. 1.14
+  lipFullness?: number;   // 0.78 .. 1.32
+  facialHair?: FacialHairStyle;
+  ageLines?: boolean;
+  freckles?: boolean;
+}
+
+export interface Look extends FaceTraits {
   gender: 'm' | 'f';
   skin: number;
   hair: number;
@@ -51,17 +69,46 @@ export interface Look {
   height: number;
 }
 
-const SKINS = [0xf4cfb0, 0xe5b28b, 0xca8b4c, 0x945b2c, 0x623f25, 0xffdfba, 0xdba36b];
-const HAIRS = [0x15110e, 0x2b1d14, 0x4a3020, 0x7a5230, 0xb08a4a, 0xd9c28a, 0x7a2e1c, 0x888888, 0x0a0a0a];
-const EYES = [0x4a3b2a, 0x2c5e7a, 0x3a6b48, 0x2a1f16, 0x5c4328];
+const SKINS = [0xf4cfb0, 0xe5b28b, 0xca8b4c, 0x945b2c, 0x623f25, 0xffdfba, 0xdba36b, 0xbe8254, 0x7a4c2d];
+const HAIRS = [0x15110e, 0x2b1d14, 0x4a3020, 0x7a5230, 0xb08a4a, 0xd9c28a, 0x7a2e1c, 0x888888, 0x0a0a0a, 0x5c2c18];
+const EYES = [0x4a3b2a, 0x2c5e7a, 0x3a6b48, 0x2a1f16, 0x5c4328, 0x4f7c8a, 0x6b4f2a];
 const TOPS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0xecf0f1, 0x8e44ad, 0xe67e22, 0x34495e, 0x16a085, 0xd35400, 0x95a5a6, 0xff6b9d, 0x1f2937, 0xfafafa];
 const TROPICAL_TOPS = [0xff5e78, 0x00b4d8, 0xffb703, 0x2ec4b6, 0xfb8500, 0xff70a6, 0x52b788, 0x4cc9f0];
 const BOTTOMS = [0x2c3e50, 0x34495e, 0x1c2833, 0x5d6d7e, 0x7f8c8d, 0x3b2f2f, 0x6e5a3c, 0x111111, 0x435a7a];
 const SHOES = [0x111111, 0xf5f5f5, 0x3b2a1a, 0x8b1a1a, 0x1d3557];
+const FACE_SHAPES: readonly FaceShape[] = ['oval', 'square', 'heart', 'round', 'diamond', 'long'];
+
+/** Generates distinct, realistic deterministic facial structure traits for a character. */
+export function makeFaceTraits(r: Rng, gender: 'm' | 'f', beardHint?: boolean): FaceTraits {
+  const f = gender === 'f';
+  const faceShape = r.pick(FACE_SHAPES);
+  const facialHair: FacialHairStyle = f
+    ? 'none'
+    : beardHint
+      ? r.pick(['full_beard', 'goatee', 'stubble'] as const)
+      : r.chance(0.32)
+        ? r.pick(['stubble', 'mustache', 'goatee', 'full_beard'] as const)
+        : 'none';
+  return {
+    faceShape,
+    jawWidth: Number(r.range(f ? 0.84 : 0.94, f ? 1.04 : 1.18).toFixed(2)),
+    cheekbone: Number(r.range(f ? 0.96 : 0.88, f ? 1.2 : 1.14).toFixed(2)),
+    noseLength: Number(r.range(0.84, 1.2).toFixed(2)),
+    noseWidth: Number(r.range(0.84, 1.22).toFixed(2)),
+    browTilt: Number(r.range(-0.15, 0.16).toFixed(2)),
+    browThickness: Number(r.range(f ? 0.78 : 0.95, f ? 1.14 : 1.42).toFixed(2)),
+    eyeSpacing: Number(r.range(0.9, 1.12).toFixed(2)),
+    lipFullness: Number(r.range(f ? 0.96 : 0.8, f ? 1.3 : 1.14).toFixed(2)),
+    facialHair,
+    ageLines: r.chance(0.24),
+    freckles: r.chance(0.18),
+  };
+}
 
 export function civilianLook(r: Rng): Look {
   const gender = r.chance(0.48) ? 'f' : 'm';
   const topStyle = r.pick(['tee', 'tee', 'long', 'jacket', 'tank', 'suit'] as const);
+  const beard = gender === 'm' && r.chance(0.22);
   return {
     gender,
     skin: r.pick(SKINS),
@@ -74,19 +121,21 @@ export function civilianLook(r: Rng): Look {
     bottomStyle: topStyle === 'suit' ? 'suit' : gender === 'f' && r.chance(0.35) ? 'skirt' : r.chance(0.22) ? 'shorts' : 'jeans',
     shoe: r.pick(SHOES),
     build: r.range(0.9, 1.14),
-    beard: gender === 'm' && r.chance(0.22),
+    beard,
     glasses: r.chance(0.2),
     hat: r.chance(0.17) ? r.pick(['cap', 'beanie', 'fedora'] as const) : undefined,
     hatColor: r.pick(TOPS),
     tie: topStyle === 'suit' && gender === 'm' ? r.pick([0xa11, 0x1133aa, 0x222222]) : undefined,
     bag: r.chance(0.16) ? r.pick([0x2d3436, 0x5d4037, 0x1e3799, 0x3c6382]) : undefined,
     height: gender === 'f' ? r.range(0.9, 1.0) : r.range(0.97, 1.08),
+    ...makeFaceTraits(r, gender, beard),
   };
 }
 
 export function touristLook(r: Rng): Look {
   const gender = r.chance(0.52) ? 'f' : 'm';
   const topStyle = r.pick(['hawaiian', 'hawaiian', 'tank', 'tee'] as const);
+  const beard = gender === 'm' && r.chance(0.15);
   return {
     gender,
     skin: r.pick(SKINS),
@@ -99,13 +148,14 @@ export function touristLook(r: Rng): Look {
     bottomStyle: gender === 'f' && r.chance(0.45) ? 'skirt' : 'shorts',
     shoe: r.pick([0xf5f5f5, 0xc29b61, 0x2a9d8f, 0xe76f51]),
     build: r.range(0.92, 1.15),
-    beard: gender === 'm' && r.chance(0.15),
+    beard,
     glasses: r.chance(0.68),
     hat: r.chance(0.58) ? r.pick(['sunhat', 'sunhat', 'visor', 'cap'] as const) : undefined,
     hatColor: r.pick([0xe3c88e, 0xd9b878, 0xf5f5f0, 0x00b4d8, 0xff6b6b]),
     bag: r.chance(0.42) ? r.pick([0xe76f51, 0x2a9d8f, 0x264653, 0xe9c46a]) : undefined,
     camera: r.chance(0.52),
     height: gender === 'f' ? r.range(0.91, 1.01) : r.range(0.97, 1.07),
+    ...makeFaceTraits(r, gender, beard),
   };
 }
 
@@ -128,37 +178,47 @@ export function beachgoerLook(r: Rng): Look {
     hatColor: r.pick([0xe6cc94, 0xf7e3b2, 0xffffff, 0xff6b6b]),
     camera: r.chance(0.22),
     height: gender === 'f' ? r.range(0.91, 1.0) : r.range(0.98, 1.07),
+    ...makeFaceTraits(r, gender),
   };
 }
 
 export function copLook(r: Rng): Look {
+  const gender = r.chance(0.2) ? 'f' : 'm';
   return {
-    gender: r.chance(0.2) ? 'f' : 'm', skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES), hairStyle: 'crew',
+    gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES), hairStyle: 'crew',
     top: 0x1e3a6e, topStyle: 'uniform', bottom: 0x15233f, bottomStyle: 'jeans', shoe: 0x0b0b0b,
     build: r.range(1.0, 1.15), hat: 'police', hatColor: 0x14213d, glasses: r.chance(0.4), height: r.range(1.0, 1.08),
+    ...makeFaceTraits(r, gender),
   };
 }
 export function gangLook(r: Rng, color: number): Look {
+  const beard = r.chance(0.4);
   return {
     gender: 'm', skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES), hairStyle: r.pick(['crew', 'bald', 'short'] as const),
     top: color, topStyle: r.pick(['jacket', 'long', 'tee'] as const), bottom: r.pick([0x111111, 0x2c3e50, 0x333333]),
-    bottomStyle: 'jeans', shoe: 0xf5f5f5, build: r.range(1.05, 1.2), beard: r.chance(0.4), glasses: r.chance(0.5),
+    bottomStyle: 'jeans', shoe: 0xf5f5f5, build: r.range(1.05, 1.2), beard, glasses: r.chance(0.5),
     hat: r.chance(0.4) ? 'beanie' : undefined, hatColor: 0x111111, height: r.range(1.0, 1.1),
+    ...makeFaceTraits(r, 'm', beard),
   };
 }
 export function guardLook(r: Rng): Look {
   return {
     gender: 'm', skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES), hairStyle: 'crew', top: 0x3a3f46, topStyle: 'uniform',
     bottom: 0x23262b, bottomStyle: 'jeans', shoe: 0x0b0b0b, build: 1.15, glasses: true, hat: 'cap', hatColor: 0x23262b, height: 1.06,
+    ...makeFaceTraits(r, 'm'),
   };
 }
 export const PLAYER_LOOK: Look = {
   gender: 'm', skin: 0xd9a066, hair: 0x15110e, eyeColor: 0x2c4a3e, hairStyle: 'short', top: 0x2f5d50, topStyle: 'jacket',
-  bottom: 0x2c3e50, bottomStyle: 'jeans', shoe: 0xf5f5f5, build: 1.06, beard: true, height: 1.04,
+  bottom: 0x2c3e50, bottomStyle: 'jeans', shoe: 0xf5f5f5, build: 1.04, beard: true, height: 1.03,
+  faceShape: 'square', jawWidth: 1.08, cheekbone: 1.06, noseLength: 1.02, noseWidth: 0.96,
+  browTilt: -0.05, browThickness: 1.18, eyeSpacing: 1.0, lipFullness: 0.96, facialHair: 'stubble', ageLines: false, freckles: false,
 };
 export const TARGET_LOOK: Look = {
   gender: 'm', skin: 0xe0ac86, hair: 0x888888, eyeColor: 0x3a4a5a, hairStyle: 'short', top: 0xf5f5f0, topStyle: 'suit',
-  bottom: 0xf5f5f0, bottomStyle: 'suit', shoe: 0x3b2a1a, build: 1.15, glasses: true, hat: 'fedora', hatColor: 0xf5f5f0, tie: 0xaa1111, height: 1.04,
+  bottom: 0xf5f5f0, bottomStyle: 'suit', shoe: 0x3b2a1a, build: 1.12, glasses: true, hat: 'fedora', hatColor: 0xf5f5f0, tie: 0xaa1111, height: 1.04,
+  faceShape: 'long', jawWidth: 1.1, cheekbone: 1.02, noseLength: 1.12, noseWidth: 1.02,
+  browTilt: -0.1, browThickness: 1.24, eyeSpacing: 0.98, lipFullness: 0.9, facialHair: 'goatee', ageLines: true, freckles: false,
 };
 
 export function blueShirtGuyLook(r: Rng): Look {
@@ -166,13 +226,17 @@ export function blueShirtGuyLook(r: Rng): Look {
     gender: 'm', skin: 0xf0c49b, hair: r.pick([0x2b1d14, 0x3a2618]), eyeColor: 0x355c7d, hairStyle: 'short',
     top: 0x3da9fc, topStyle: 'suit', bottom: 0x9c896c, bottomStyle: 'jeans', shoe: 0x3b2a1a,
     build: 1.02, tie: 0x1e3a5f, glasses: false, height: 1.02,
+    faceShape: 'oval', jawWidth: 1.0, cheekbone: 1.05, noseLength: 0.98, noseWidth: 0.96,
+    browTilt: 0.08, browThickness: 1.0, eyeSpacing: 1.02, lipFullness: 1.04, facialHair: 'none', ageLines: false, freckles: false,
   };
 }
 export function baristaLook(r: Rng): Look {
+  const gender = r.chance(0.55) ? 'f' : 'm';
   return {
-    gender: r.chance(0.55) ? 'f' : 'm', skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
+    gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
     hairStyle: r.chance(0.5) ? 'bun' : 'short', top: r.pick([0x3a5a40, 0x2d4a36]), topStyle: 'tee',
     bottom: 0x1c2228, bottomStyle: 'jeans', shoe: 0x151515, build: 0.96, hat: 'cap', hatColor: 0x2b4030, height: 0.98,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function doctorLook(r: Rng): Look {
@@ -182,6 +246,7 @@ export function doctorLook(r: Rng): Look {
     hairStyle: gender === 'f' ? r.pick(['bun', 'pony', 'short'] as const) : r.pick(['short', 'crew'] as const),
     top: 0xf4f7fa, topStyle: 'jacket', bottom: 0x2a7b78, bottomStyle: 'suit', shoe: 0xeaeef2,
     build: r.range(0.95, 1.08), glasses: r.chance(0.55), tie: 0x246a73, height: gender === 'f' ? 0.96 : 1.03,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function nurseLook(r: Rng): Look {
@@ -191,6 +256,7 @@ export function nurseLook(r: Rng): Look {
     hairStyle: gender === 'f' ? r.pick(['pony', 'bun', 'short'] as const) : 'crew',
     top: r.pick([0x38a3a5, 0x4ea8de]), topStyle: 'uniform', bottom: 0x2b7a78, bottomStyle: 'jeans', shoe: 0xf2f4f7,
     build: r.range(0.92, 1.04), glasses: r.chance(0.25), height: gender === 'f' ? 0.95 : 1.02,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function patientLook(r: Rng): Look {
@@ -200,6 +266,7 @@ export function patientLook(r: Rng): Look {
     hairStyle: gender === 'f' ? r.pick(['short', 'bun', 'long'] as const) : r.pick(['short', 'crew', 'bald'] as const),
     top: r.pick([0xbbe0f5, 0xd4eaf7, 0xc8e6df]), topStyle: 'tee', bottom: 0xaad4eb, bottomStyle: 'jeans', shoe: 0xe6ecf2,
     build: r.range(0.90, 1.06), glasses: r.chance(0.2), height: gender === 'f' ? 0.95 : 1.01,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function chefLook(r: Rng): Look {
@@ -209,6 +276,7 @@ export function chefLook(r: Rng): Look {
     hairStyle: gender === 'f' ? 'bun' : 'crew',
     top: 0xfafafa, topStyle: 'uniform', bottom: 0x1c2026, bottomStyle: 'jeans', shoe: 0x14161a,
     build: r.range(0.98, 1.14), hat: 'cap', hatColor: 0xffffff, height: gender === 'f' ? 0.96 : 1.04,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function serverLook(r: Rng): Look {
@@ -218,6 +286,7 @@ export function serverLook(r: Rng): Look {
     hairStyle: gender === 'f' ? r.pick(['pony', 'long', 'bun'] as const) : 'short',
     top: 0xf2f4f8, topStyle: 'tee', bottom: 0x1c2129, bottomStyle: 'suit', shoe: 0x14161a,
     build: r.range(0.92, 1.05), tie: 0x9b2626, height: gender === 'f' ? 0.95 : 1.02,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function attendantLook(r: Rng): Look {
@@ -227,21 +296,26 @@ export function attendantLook(r: Rng): Look {
     hairStyle: 'crew',
     top: 0xe6b81e, topStyle: 'uniform', bottom: 0x1d2c42, bottomStyle: 'jeans', shoe: 0x121418,
     build: r.range(0.98, 1.1), hat: 'cap', hatColor: 0x1d2c42, glasses: r.chance(0.35), height: 1.02,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function bankTellerLook(r: Rng): Look {
+  const gender = r.chance(0.4) ? 'f' : 'm';
   return {
-    gender: r.chance(0.4) ? 'f' : 'm', skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
+    gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
     hairStyle: 'crew', top: 0x8fb8de, topStyle: 'suit', bottom: 0x242c38, bottomStyle: 'suit',
     shoe: 0x111111, build: 1.0, tie: 0x20355a, glasses: r.chance(0.45), height: 1.0,
+    ...makeFaceTraits(r, gender),
   };
 }
 export function influencerLook(r: Rng): Look {
+  const gender = r.chance(0.65) ? 'f' : 'm';
   return {
-    gender: r.chance(0.65) ? 'f' : 'm', skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
+    gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES),
     hairStyle: r.chance(0.6) ? 'long' : 'pony', top: r.pick(TROPICAL_TOPS), topStyle: 'jacket',
     bottom: r.pick([0xf2f4f7, 0x2b2d42]), bottomStyle: 'shorts', shoe: 0xf5f5f5,
     build: 0.94, glasses: true, camera: true, height: 0.99,
+    ...makeFaceTraits(r, gender),
   };
 }
 
@@ -268,69 +342,140 @@ interface FaceParts { head: THREE.BufferGeometry[]; hair: THREE.BufferGeometry[]
 
 function buildFace(L: Look): FaceParts {
   const f = L.gender === 'f';
-  const skin = L.skin, lipCol = f ? tintOf(skin, 0.72) : tintOf(skin, 0.8);
+  const skin = L.skin;
+  const lipCol = f ? tintOf(skin, 0.72) : tintOf(skin, 0.8);
   const hc = L.hair;
   const iris = L.eyeColor ?? (f ? 0x4a3b2a : 0x35291c);
   const h: THREE.BufferGeometry[] = [];
   const hair: THREE.BufferGeometry[] = [];
   const hy = 0.115;
-  // cranium + mid-face + jaw
-  h.push(sph(1, 0, hy + 0.01, 0, skin, 0.094, 0.12, 0.106, 18));
-  h.push(sph(1, 0, hy - 0.035, 0.012, skin, 0.088, 0.098, 0.1, 16));
-  h.push(sph(1, 0, hy - 0.075, 0.018, tintOf(skin, 0.97), 0.071, 0.06, 0.084, 14));
-  h.push(sph(1, 0, hy - 0.1, 0.03, skin, 0.05, 0.03, 0.055, 12)); // chin
+
+  // Anatomical facial morph parameters for genuinely distinct faces
+  const shape = L.faceShape ?? 'oval';
+  const shapeW = shape === 'round' ? 1.09 : shape === 'square' ? 1.06 : shape === 'long' ? 0.91 : shape === 'diamond' ? 0.96 : 1.0;
+  const shapeH = shape === 'long' ? 1.09 : shape === 'round' ? 0.93 : 1.0;
+  const jawW = (L.jawWidth ?? (f ? 0.92 : 1.04)) * (shape === 'square' ? 1.12 : shape === 'heart' ? 0.86 : shape === 'diamond' ? 0.9 : 1.0);
+  const cheek = (L.cheekbone ?? (f ? 1.06 : 1.0)) * (shape === 'diamond' ? 1.15 : shape === 'heart' ? 1.1 : 1.0);
+  const noseLen = L.noseLength ?? 1.0;
+  const noseWid = L.noseWidth ?? 1.0;
+  const browTilt = L.browTilt ?? 0;
+  const browThick = L.browThickness ?? (f ? 0.9 : 1.12);
+  const eyeSp = L.eyeSpacing ?? 1.0;
+  const lipFull = L.lipFullness ?? (f ? 1.1 : 0.96);
+  const fHair: FacialHairStyle = L.facialHair ?? (L.beard ? 'full_beard' : 'none');
+
+  // Cranium + sculpted forehead + mid-face + tapered/angular jaw + chin
+  h.push(sph(1, 0, hy + 0.012 * shapeH, -0.002, skin, 0.091 * shapeW, 0.116 * shapeH, 0.105, 18));
+  h.push(sph(1, 0, hy + 0.055 * shapeH, 0.022, tintOf(skin, 1.02), 0.078 * shapeW, 0.048 * shapeH, 0.084, 14)); // forehead plane
+  h.push(sph(1, 0, hy - 0.032 * shapeH, 0.014, skin, 0.084 * shapeW, 0.092 * shapeH, 0.098, 16));
+  h.push(sph(1, 0, hy - 0.074 * shapeH, 0.02, tintOf(skin, 0.96), 0.066 * jawW, 0.056 * shapeH, 0.082, 14));
+  // Chin contour (sharper on heart/diamond, fuller on square/round)
+  const chinW = shape === 'square' ? 0.054 : shape === 'heart' ? 0.038 : 0.046;
+  h.push(sph(1, 0, hy - 0.102 * shapeH, 0.034, tintOf(skin, 1.01), chinW * jawW, 0.029, 0.052, 12));
+
   for (const s of [-1, 1]) {
-    h.push(sph(1, s * 0.06, hy + 0.005, 0.045, tintOf(skin, 1.015), 0.035, 0.04, 0.048, 10)); // cheekbone
-    h.push(sph(1, s * 0.086, hy + 0.005, -0.005, tintOf(skin, 0.94), 0.014, 0.033, 0.023, 10)); // ear
-    h.push(sph(1, s * 0.088, hy + 0.004, 0.006, tintOf(skin, 0.8), 0.007, 0.019, 0.011, 8)); // ear inner
-    h.push(box(0.03, 0.045, 0.03, s * 0.028, hy - 0.075, 0.065, tintOf(skin, 0.96), s * 0.35)); // jawline
-  }
-  // brow ridge + brows
-  h.push(sph(1, 0, hy + 0.048, 0.085, tintOf(skin, 1.0), 0.077, 0.014, 0.03, 12));
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      h.push(box(0.017, 0.006, 0.009, s * (0.024 + i * 0.014), hy + 0.052 + i * 0.002, 0.098 - i * 0.006, hc, s * 0.16));
+    // Zygomatic cheekbone highlight + hollow beneath
+    h.push(sph(1, s * 0.058 * shapeW, hy + 0.004, 0.048, tintOf(skin, 1.03), 0.033 * cheek, 0.036, 0.046 * cheek, 12));
+    h.push(sph(1, s * 0.052 * shapeW, hy - 0.038, 0.052, tintOf(skin, 0.95), 0.028, 0.032, 0.036, 10));
+    // Sculpted orbital recess shadow
+    h.push(sph(1, s * 0.035 * eyeSp, hy + 0.028, 0.081, tintOf(skin, 0.89), 0.025, 0.018, 0.014, 10));
+    // Ears with helix & tragus depth
+    h.push(sph(1, s * 0.087 * shapeW, hy + 0.004, -0.006, tintOf(skin, 0.94), 0.013, 0.033, 0.023, 10));
+    h.push(sph(1, s * 0.089 * shapeW, hy + 0.004, 0.005, tintOf(skin, 0.78), 0.0065, 0.019, 0.011, 8));
+    // Sculpted mandibular angle (jawline)
+    h.push(box(0.028 * jawW, 0.044, 0.032, s * 0.034 * jawW, hy - 0.072 * shapeH, 0.056, tintOf(skin, 0.95), s * 0.36));
+    // Optional nasolabial age lines
+    if (L.ageLines) {
+      h.push(box(0.004, 0.034, 0.006, s * 0.032, hy - 0.044, 0.094, tintOf(skin, 0.84), 0, 0, s * 0.24));
+      h.push(box(0.018, 0.003, 0.004, s * 0.056, hy + 0.028, 0.084, tintOf(skin, 0.86), 0, 0, -s * 0.14));
+    }
+    // Optional cheek freckles
+    if (L.freckles) {
+      for (let fk = 0; fk < 3; fk++) {
+        h.push(sph(1, s * (0.036 + fk * 0.012), hy - 0.008 - (fk % 2) * 0.007, 0.094 - fk * 0.004, tintOf(skin, 0.76), 0.0032, 0.0026, 0.002, 6));
+      }
     }
   }
-  // eyes
-  for (const s of [-1, 1]) {
-    const ex = s * 0.036;
-    h.push(sph(1, ex, hy + 0.027, 0.088, 0xf4efe8, 0.0195, 0.0145, 0.011, 14));
-    h.push(sph(1, ex, hy + 0.027, 0.0985, iris, 0.0095, 0.0095, 0.004, 12));
-    h.push(sph(1, ex, hy + 0.027, 0.1012, 0x080808, 0.0046, 0.0046, 0.0022, 10));
-    h.push(sph(1, ex - 0.003, hy + 0.031, 0.1028, 0xffffff, 0.0018, 0.0018, 0.001, 6));
-    // lids
-    h.push(sph(1, ex, hy + 0.037, 0.089, skin, 0.021, 0.0105, 0.013, 12));
-    h.push(sph(1, ex, hy + 0.0155, 0.0885, tintOf(skin, 0.95), 0.0205, 0.006, 0.011, 10));
-    if (f) h.push(box(0.028, 0.004, 0.008, ex, hy + 0.0405, 0.096, 0x1a1410, 0, 0, s * 0.1));
+  if (L.ageLines) {
+    h.push(box(0.056, 0.003, 0.004, 0, hy + 0.074, 0.092, tintOf(skin, 0.86)));
   }
-  // nose
-  h.push(box(0.02, 0.045, 0.022, 0, hy + 0.004, 0.088, skin, 0, 0.12));
-  h.push(sph(1, 0, hy - 0.012, 0.104, tintOf(skin, 1.03), 0.022, 0.019, 0.022, 12));
+
+  // Brow ridge + expressive sculpted eyebrows (varied tilt & thickness)
+  h.push(sph(1, 0, hy + 0.049, 0.084, tintOf(skin, 0.99), 0.074 * shapeW, 0.013, 0.028, 12));
   for (const s of [-1, 1]) {
-    h.push(sph(1, s * 0.019, hy - 0.018, 0.099, tintOf(skin, 0.98), 0.012, 0.011, 0.013, 10));
-    h.push(sph(1, s * 0.0115, hy - 0.026, 0.104, 0x3a2418, 0.0045, 0.0035, 0.003, 6));
+    for (let i = 0; i < 4; i++) {
+      const arch = i === 1 || i === 2 ? 0.004 : 0;
+      const tiltOff = (i - 1.5) * browTilt * 0.014;
+      h.push(box(
+        0.014,
+        0.0052 * browThick * (i === 3 ? 0.72 : 1),
+        0.008,
+        s * (0.02 * eyeSp + i * 0.0115),
+        hy + 0.051 + arch + tiltOff,
+        0.0985 - i * 0.0048,
+        hc,
+        s * 0.14,
+        0,
+        s * (browTilt * 0.45),
+      ));
+    }
   }
-  // lips + philtrum
-  h.push(box(0.012, 0.024, 0.012, 0, hy - 0.034, 0.097, skin));
-  h.push(sph(1, 0, hy - 0.056, 0.098, lipCol, 0.026, 0.0085, 0.011, 12));
-  h.push(sph(1, 0, hy - 0.068, 0.096, tintOf(lipCol, 1.08), 0.023, 0.0095, 0.011, 12));
-  h.push(box(0.043, 0.0035, 0.008, 0, hy - 0.062, 0.103, tintOf(lipCol, 0.55)));
-  if (f) h.push(box(0.045, 0.004, 0.008, 0, hy - 0.054, 0.103, tintOf(lipCol, 1.1)));
-  // stubble / beard
-  if (L.beard) {
-    h.push(sph(1, 0, hy - 0.078, 0.03, tintOf(hc, 0.9), 0.074, 0.055, 0.082, 14));
-    h.push(box(0.026, 0.032, 0.012, 0, hy - 0.06, 0.086, tintOf(hc, 0.9)));
-    for (const s of [-1, 1]) h.push(box(0.012, 0.03, 0.06, s * 0.075, hy - 0.045, 0.03, tintOf(hc, 0.95)));
-  } else {
-    for (let i = 0; i < 6; i++) h.push(sph(1, (i - 2.5) * 0.011, hy - 0.088, 0.07, tintOf(skin, 0.93), 0.008, 0.004, 0.006, 6));
+
+  // Realistic layered eyes: sclera, limbal ring, iris, pupil, corneal specular catchlight, upper/lower lids
+  for (const s of [-1, 1]) {
+    const ex = s * 0.0355 * eyeSp;
+    h.push(sph(1, ex, hy + 0.027, 0.0885, 0xf2ede6, 0.019, 0.0135, 0.011, 14));
+    h.push(sph(1, ex, hy + 0.027, 0.0982, tintOf(iris, 0.58), 0.0102, 0.0102, 0.0035, 12)); // limbal ring
+    h.push(sph(1, ex, hy + 0.027, 0.0992, iris, 0.0086, 0.0086, 0.0034, 12));
+    h.push(sph(1, ex, hy + 0.027, 0.1014, 0x070709, 0.0044, 0.0044, 0.002, 10));
+    h.push(sph(1, ex - 0.0028, hy + 0.0305, 0.1028, 0xffffff, 0.0017, 0.0017, 0.001, 6));
+    // Upper eyelid fold & lash line
+    h.push(sph(1, ex, hy + 0.0365, 0.0895, skin, 0.0205, 0.0098, 0.013, 12));
+    h.push(box(0.027, f ? 0.0042 : 0.0026, 0.007, ex, hy + 0.038, 0.0965, 0x161210, 0, 0, s * 0.08));
+    // Lower eyelid margin
+    h.push(sph(1, ex, hy + 0.016, 0.089, tintOf(skin, 0.94), 0.02, 0.0055, 0.011, 10));
+  }
+
+  // Sculpted nose: nasal bone bridge, tip, alae nostrils & columella
+  const nH = 0.044 * noseLen;
+  const nY = hy + 0.004 - (noseLen - 1) * 0.008;
+  h.push(box(0.017 * noseWid, nH, 0.022, 0, nY + 0.005, 0.088, skin, 0, 0.14));
+  h.push(sph(1, 0, nY - 0.015 * noseLen, 0.105, tintOf(skin, 1.03), 0.018 * noseWid, 0.016, 0.02, 12));
+  for (const s of [-1, 1]) {
+    h.push(sph(1, s * 0.0165 * noseWid, nY - 0.02 * noseLen, 0.099, tintOf(skin, 0.97), 0.011 * noseWid, 0.01, 0.012, 10));
+    h.push(sph(1, s * 0.0102 * noseWid, nY - 0.027 * noseLen, 0.1035, 0x352016, 0.0042 * noseWid, 0.0032, 0.003, 6));
+  }
+
+  // Philtrum + cupid's bow upper lip + fuller lower lip + mouth commissure
+  h.push(box(0.01, 0.021, 0.011, 0, hy - 0.035, 0.097, tintOf(skin, 0.98)));
+  h.push(sph(1, -0.008, hy - 0.055, 0.0985, lipCol, 0.016, 0.0075 * lipFull, 0.01, 10));
+  h.push(sph(1, 0.008, hy - 0.055, 0.0985, lipCol, 0.016, 0.0075 * lipFull, 0.01, 10));
+  h.push(sph(1, 0, hy - 0.0665, 0.0965, tintOf(lipCol, 1.08), 0.022, 0.0092 * lipFull, 0.011, 12));
+  h.push(box(0.041, 0.0032, 0.007, 0, hy - 0.061, 0.1035, tintOf(lipCol, 0.52)));
+  if (f) h.push(box(0.042, 0.0038, 0.007, 0, hy - 0.0535, 0.1032, tintOf(lipCol, 1.12)));
+
+  // Distinct facial hair styles (none, stubble, mustache, goatee, full_beard)
+  if (fHair === 'full_beard') {
+    h.push(sph(1, 0, hy - 0.079 * shapeH, 0.03, tintOf(hc, 0.9), 0.072 * jawW, 0.054, 0.082, 14));
+    h.push(box(0.048, 0.012, 0.012, 0, hy - 0.046, 0.097, tintOf(hc, 0.9)));
+    h.push(box(0.028, 0.032, 0.013, 0, hy - 0.076, 0.088, tintOf(hc, 0.9)));
+    for (const s of [-1, 1]) h.push(box(0.013, 0.034, 0.062, s * 0.072 * jawW, hy - 0.046, 0.028, tintOf(hc, 0.94)));
+  } else if (fHair === 'goatee') {
+    h.push(box(0.044, 0.01, 0.011, 0, hy - 0.046, 0.098, tintOf(hc, 0.92)));
+    h.push(sph(1, 0, hy - 0.094 * shapeH, 0.058, tintOf(hc, 0.9), 0.036, 0.028, 0.042, 12));
+  } else if (fHair === 'mustache') {
+    h.push(box(0.048, 0.012, 0.012, 0, hy - 0.046, 0.099, tintOf(hc, 0.92)));
+  } else if (fHair === 'stubble') {
+    const stubCol = tintOf(skin, 0.84);
+    h.push(sph(1, 0, hy - 0.08 * shapeH, 0.032, stubCol, 0.068 * jawW, 0.048, 0.078, 12));
+    h.push(box(0.044, 0.008, 0.009, 0, hy - 0.046, 0.097, stubCol));
   }
   if (f && L.topStyle !== 'tank') {
-    for (const s of [-1, 1]) h.push(cyl(0.005, 0.005, 0.012, s * 0.09, hy - 0.02, 0.0, 0xd9b84a, 6));
+    for (const s of [-1, 1]) h.push(cyl(0.0048, 0.0048, 0.012, s * 0.089 * shapeW, hy - 0.02, 0.0, 0xd9b84a, 6));
   }
-  // neck + collarbones
-  h.push(cyl(0.05, 0.06, 0.11, 0, hy - 0.22, 0.002, skin, 12));
-  h.push(sph(1, 0, hy - 0.2, 0.048, tintOf(skin, 1.02), 0.055, 0.025, 0.03, 10));
+  // Neck + sternocleidomastoid tendons + collarbones
+  h.push(cyl(0.048, 0.058, 0.115, 0, hy - 0.215, 0.002, skin, 14));
+  h.push(sph(1, 0, hy - 0.198, 0.046, tintOf(skin, 1.02), 0.054, 0.024, 0.028, 10));
   // ---------- hair
   const cap = (r: number, sy: number, rz: number, yOff = 0.045, z = -0.014) => sph(1, 0, hy + yOff, z, hc, 0.1 * r, 0.1 * sy, 0.114 * rz, 14);
   const lock = (x: number, y: number, z: number, w: number, hh: number, d: number, _rx = 0, rz = 0) => box(w, hh, d, x, y, z, tintOf(hc, 0.94), 0, _rx, rz);
@@ -861,14 +1006,22 @@ let sharedCollarGeo: THREE.CylinderGeometry | null = null;
 let sharedPelvisGeo: THREE.CylinderGeometry | null = null;
 let sharedSkirtGeo: THREE.CylinderGeometry | null = null;
 let sharedDeltGeo: THREE.SphereGeometry | null = null;
+let sharedKneeGeo: THREE.SphereGeometry | null = null;
 function getSharedGlbHumanGeos() {
   if (!sharedCollarGeo) {
-    sharedCollarGeo = new THREE.CylinderGeometry(0.058, 0.092, 0.078, 12);
-    sharedPelvisGeo = new THREE.CylinderGeometry(0.146, 0.136, 0.17, 12);
-    sharedSkirtGeo = new THREE.CylinderGeometry(0.142, 0.21, 0.34, 12);
-    sharedDeltGeo = new THREE.SphereGeometry(0.048, 10, 8);
+    sharedCollarGeo = new THREE.CylinderGeometry(0.055, 0.088, 0.082, 14);
+    sharedPelvisGeo = new THREE.CylinderGeometry(0.142, 0.132, 0.175, 14);
+    sharedSkirtGeo = new THREE.CylinderGeometry(0.142, 0.21, 0.34, 14);
+    sharedDeltGeo = new THREE.SphereGeometry(0.046, 12, 10);
+    sharedKneeGeo = new THREE.SphereGeometry(0.046, 10, 8);
   }
-  return { sharedCollarGeo, sharedPelvisGeo: sharedPelvisGeo!, sharedSkirtGeo: sharedSkirtGeo!, sharedDeltGeo: sharedDeltGeo! };
+  return {
+    sharedCollarGeo,
+    sharedPelvisGeo: sharedPelvisGeo!,
+    sharedSkirtGeo: sharedSkirtGeo!,
+    sharedDeltGeo: sharedDeltGeo!,
+    sharedKneeGeo: sharedKneeGeo!,
+  };
 }
 
 /** Upgrades a character rig with sculpted anatomical .glb parts cleanly using zero per-ped geometry leaks. */
@@ -893,28 +1046,29 @@ export function upgradeHumanToGlb(
       }
 
       const b = L.build;
-      // Anatomical ribcage depth & natural shoulder taper eliminate barrel-chest / floating-arm gaps
-      torsoGlb.position.set(0, 0.03, 0);
-      torsoGlb.scale.set(b * 1.02, 1.0, b * 0.66);
+      const isFem = L.gender === 'f';
+      // 7.5-head anatomical torso proportions: natural waist taper, realistic ribcage depth, zero barrel chest
+      torsoGlb.position.set(0, 0.025, 0);
+      torsoGlb.scale.set(b * (isFem ? 0.91 : 0.98), 1.02, b * (isFem ? 0.64 : 0.68));
       r.spine.add(torsoGlb);
 
-      // Tuck arm roots slightly closer into the torso so shoulders blend naturally without sticking out
-      r.armL.position.x = Math.abs(r.armL.position.x) * 0.86;
-      r.armR.position.x = -Math.abs(r.armR.position.x) * 0.86;
+      // Tuck arm sockets accurately onto clavicles so shoulders never float or clip
+      r.armL.position.x = Math.abs(r.armL.position.x) * (isFem ? 0.84 : 0.86);
+      r.armR.position.x = -Math.abs(r.armR.position.x) * (isFem ? 0.84 : 0.86);
 
       // Solid collar & upper-chest seal (reuses shared geometry -> zero GPU buffer leak)
       const collarMesh = new THREE.Mesh(geos.sharedCollarGeo, topMat);
-      collarMesh.position.set(0, 0.495, 0);
-      collarMesh.scale.set(b, 1.0, b * 0.72);
+      collarMesh.position.set(0, 0.502, 0);
+      collarMesh.scale.set(b * (isFem ? 0.9 : 0.98), 1.0, b * 0.7);
       collarMesh.castShadow = true;
       collarMesh.receiveShadow = true;
       r.spine.add(collarMesh);
-      r.head.position.y = 0.58;
+      r.head.position.y = 0.585;
 
-      // Grounded pelvis hip bridge matching trousers/skirt (reuses shared geometry)
+      // Grounded pelvis hip bridge tucked cleanly inside trousers/shirt hem
       const pelvisMesh = new THREE.Mesh(geos.sharedPelvisGeo, botMat);
-      pelvisMesh.position.set(0, 0.012, 0);
-      pelvisMesh.scale.set(b * 0.96, 1.0, b * 0.68);
+      pelvisMesh.position.set(0, -0.018, 0);
+      pelvisMesh.scale.set(b * (isFem ? 0.94 : 0.90), 0.95, b * 0.65);
       pelvisMesh.castShadow = true;
       pelvisMesh.receiveShadow = true;
       r.hips.add(pelvisMesh);
@@ -930,51 +1084,37 @@ export function upgradeHumanToGlb(
 
       const sleeveHex = L.topStyle === 'tank' ? L.skin : L.top;
       const sleeveRough = L.topStyle === 'tank' ? 0.58 : topRough;
-      const sleeveMat = getHumanPartMat(sleeveHex, sleeveRough);
       const foreHex = L.topStyle === 'long' || L.topStyle === 'jacket' || L.topStyle === 'suit' || L.topStyle === 'uniform' ? L.top : L.skin;
       const foreRough = foreHex === L.skin ? 0.58 : topRough;
-      // Sleek tapered deltoid transition tucked slightly inward toward the clavicle
+      // Seamless upper arms tucked cleanly into shoulder socket (uses human_base.glb natural deltoid taper, zero protruding ball-joint spheres)
       for (const arm of [r.armL, r.armR]) {
-        const inward = arm === r.armL ? -0.022 * b : 0.022 * b;
-        const delt = new THREE.Mesh(geos.sharedDeltGeo, sleeveMat);
-        delt.position.set(inward, -0.016, 0);
-        delt.scale.set(b * 0.84, b * 0.9, b * 0.72);
-        delt.castShadow = true;
-        arm.add(delt);
         const ua = cloneHumanGlbPart('arm_u', sleeveHex, sleeveRough);
         if (ua) {
-          ua.position.set(0, -0.015, 0);
-          ua.scale.set(b * 0.88, 1.02, b * 0.84);
+          ua.position.set(arm === r.armL ? -0.012 * b : 0.012 * b, -0.004, 0);
+          ua.scale.set(b * (isFem ? 0.86 : 0.94), 1.04, b * 0.88);
           arm.add(ua);
         }
       }
       for (const el of [r.elL, r.elR]) {
         const fa = cloneHumanGlbPart('arm_l', foreHex, foreRough);
-        if (fa) { fa.scale.set(b * 0.94, 1.05, b * 0.94); el.add(fa); }
+        if (fa) { fa.position.set(0, 0.012, 0); fa.scale.set(b * (isFem ? 0.88 : 0.94), 1.06, b * 0.9); el.add(fa); }
         const hd = cloneHumanGlbPart('hand', L.skin, 0.58);
-        if (hd) { hd.position.set(0, -0.25, 0); el.add(hd); }
+        if (hd) { hd.position.set(0, -0.25, 0); hd.scale.setScalar(isFem ? 0.92 : 1.0); el.add(hd); }
       }
       const thighHex = L.bottomStyle === 'skirt' ? L.skin : L.bottom;
       const thighRough = L.bottomStyle === 'skirt' ? 0.58 : 0.84;
       const shinHex = L.bottomStyle === 'shorts' || L.bottomStyle === 'skirt' ? L.skin : L.bottom;
       const shinRough = shinHex === L.skin ? 0.58 : 0.84;
-      const kneeMat = getHumanPartMat(shinHex, shinRough);
-      const kneeGeo = new THREE.SphereGeometry(0.047 * b, 10, 8);
       for (const leg of [r.legL, r.legR]) {
         const th = cloneHumanGlbPart('leg_u', thighHex, thighRough);
         if (th) { th.scale.set(b * 0.96, 1.09, b * 0.92); leg.add(th); }
       }
       for (const kn of [r.knL, r.knR]) {
-        // Seamless knee bridge eliminates dark crease seam on trousers/jeans
-        const kneeCap = new THREE.Mesh(kneeGeo, kneeMat);
-        kneeCap.position.set(0, 0.008, 0.004);
-        kneeCap.scale.set(0.95, 0.88, 0.9);
-        kneeCap.castShadow = true;
-        kn.add(kneeCap);
+        // Seamless shin overlapping smoothly inside thigh cuff (zero protruding kneecap ball!)
         const sh = cloneHumanGlbPart('leg_l', shinHex, shinRough);
-        if (sh) { sh.position.set(0, 0.02, 0); sh.scale.set(b * 0.96, 1.08, b * 0.92); kn.add(sh); }
+        if (sh) { sh.position.set(0, 0.022, 0); sh.scale.set(b * 0.95, 1.09, b * 0.91); kn.add(sh); }
         const shoe = cloneHumanGlbPart('shoe', L.shoe, 0.48);
-        if (shoe) { shoe.position.set(0, -0.41, 0.01); kn.add(shoe); }
+        if (shoe) { shoe.position.set(0, -0.415, 0.01); shoe.scale.setScalar(isFem ? 0.93 : 1.0); kn.add(shoe); }
       }
 
       r.glbAttached = true;
@@ -1400,13 +1540,23 @@ export function animateHuman(r: HumanRig, dt: number, a: AnimIn) {
     T.hipR += sub.hipR;
     T.knL = Math.max(0.02, T.knL + sub.knL);
     T.knR = Math.max(0.02, T.knR + sub.knR);
-    if (!holding && a.punch <= 0 && guardW < 0.05) {
-      T.aLx += sub.aLx;
-      T.aLz += sub.aLz;
-      T.aRx += sub.aRx;
-      T.aRz += sub.aRz;
-      T.elL += sub.elL;
-      T.elR += sub.elR;
+    if (sub.overrideArms || (!holding && a.punch <= 0 && guardW < 0.05)) {
+      if (sub.overrideArms) {
+        // Contextual action animations (open_door, enter_vehicle, exit_vehicle, combat_roll) blend directly onto arms
+        T.aLx = sub.aLx;
+        T.aLz = sub.aLz;
+        T.aRx = sub.aRx;
+        T.aRz = sub.aRz;
+        T.elL = sub.elL;
+        T.elR = sub.elR;
+      } else {
+        T.aLx += sub.aLx;
+        T.aLz += sub.aLz;
+        T.aRx += sub.aRx;
+        T.aRz += sub.aRz;
+        T.elL += sub.elL;
+        T.elR += sub.elR;
+      }
     }
     if (sub.springBoost > 0) rate = Math.max(rate, 16 + sub.springBoost * 10);
 

@@ -85,13 +85,20 @@ export const BARE_HAND_MOVES: Record<BareHandMove, BareHandMoveSpec> = {
   },
 };
 
+export type ActionSubAnimKind =
+  | 'open_door'
+  | 'enter_vehicle'
+  | 'exit_vehicle'
+  | 'combat_roll';
+
 export type SubAnimKind =
   | 'none'
   | 'sudden_stop_catch'
   | 'quick_start_lean'
   | 'sharp_turn_pivot'
   | 'land_absorb'
-  | 'stumble_recover';
+  | 'stumble_recover'
+  | ActionSubAnimKind;
 
 export interface MotionAnimState {
   prevSpeed: number;
@@ -138,6 +145,7 @@ export interface SubAnimOffset {
   elL: number;
   elR: number;
   springBoost: number;
+  overrideArms?: boolean;
 }
 
 export interface BareHandPose {
@@ -200,10 +208,35 @@ export function createMotionAnimState(): MotionAnimState {
   };
 }
 
+const ACTION_SUB_DURATIONS: Record<ActionSubAnimKind, number> = {
+  open_door: 0.56,
+  enter_vehicle: 0.62,
+  exit_vehicle: 0.68,
+  combat_roll: 0.54,
+};
+
+function isActionSubKind(kind: SubAnimKind): kind is ActionSubAnimKind {
+  return kind === 'open_door' || kind === 'enter_vehicle' || kind === 'exit_vehicle' || kind === 'combat_roll';
+}
+
+/** Triggers a dedicated contextual action animation (door opening, entering/exiting vehicle, combat roll). */
+export function triggerActionSubAnim(
+  st: MotionAnimState,
+  kind: ActionSubAnimKind,
+  leadSign = 1,
+  intensity = 1.0,
+): void {
+  st.activeSub = kind;
+  st.subT = 0;
+  st.subDur = ACTION_SUB_DURATIONS[kind];
+  st.subIntensity = clamp01(intensity);
+  st.leadFootSign = leadSign >= 0 ? 1 : -1;
+}
+
 /**
- * Advances physics-reactive sub-animations (sudden run/sprint stop balance-catch,
- * quick-start push-off lean, airborne landing knee absorption, sharp turn pivot,
- * and hit-stagger stumble recovery) to eliminate stiff/cubic transitions.
+ * Advances physics-reactive & contextual action sub-animations (sudden stop balance-catch,
+ * quick-start lean, landing absorption, sharp turn pivot, stumble recovery, door opening,
+ * entering/exiting vehicles, and tactical combat rolls).
  */
 export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: number): SubAnimOffset {
   const safeDt = Math.min(Math.max(dt, 0.0001), 0.1);
@@ -228,9 +261,9 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
     elL: 0,
     elR: 0,
     springBoost: 0,
+    overrideArms: false,
   };
 
-  // Track recent peak running speed so a multi-frame deceleration from sprint still triggers balance-catch
   if (inp.speed >= st.peakRecentSpeed) {
     st.peakRecentSpeed = inp.speed;
     st.peakDecayT = 0.28;
@@ -247,50 +280,53 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
   const decel = (st.prevSpeed - inp.speed) / safeDt;
   const accel = (inp.speed - st.prevSpeed) / safeDt;
 
-  // Trigger priority: Land Absorb > Stumble Recover > Sudden Stop Catch > Quick Start Lean
-  if (st.prevAirborne && !inp.airborne && !inp.slide && st.airborneTime > 0.08) {
-    st.activeSub = 'land_absorb';
-    st.subT = 0;
-    st.subDur = 0.36;
-    st.subIntensity = clamp01(0.45 + st.airborneTime * 0.85);
-    st.leadFootSign = Math.sin(inp.stridePhase) >= 0 ? 1 : -1;
-    st.airborneTime = 0;
-  } else if (inp.flinch > 0.65 && st.activeSub !== 'stumble_recover') {
-    st.activeSub = 'stumble_recover';
-    st.subT = 0;
-    st.subDur = 0.46;
-    st.subIntensity = clamp01(inp.flinch);
-    st.leadFootSign = Math.cos(inp.stridePhase) >= 0 ? 1 : -1;
-  } else if (
-    !inp.airborne &&
-    !inp.slide &&
-    !inp.crouch &&
-    st.peakRecentSpeed >= 3.2 &&
-    inp.speed <= 1.25 &&
-    (decel >= 4.2 || st.prevSpeed - inp.speed >= 0.45) &&
-    st.activeSub !== 'sudden_stop_catch'
-  ) {
-    // Character was running/sprinting and abruptly stopped -> catch forward momentum so they don't fall!
-    st.activeSub = 'sudden_stop_catch';
-    st.subT = 0;
-    st.subDur = 0.56 + clamp01((st.peakRecentSpeed - 3.2) / 5.0) * 0.22;
-    st.subIntensity = clamp01(0.55 + (st.peakRecentSpeed - 3.2) / 5.5);
-    st.leadFootSign = Math.sin(inp.stridePhase) >= 0 ? 1 : -1;
-    st.peakRecentSpeed = inp.speed;
-  } else if (
-    !inp.airborne &&
-    !inp.slide &&
-    !inp.crouch &&
-    st.prevSpeed < 0.7 &&
-    inp.speed > 1.35 &&
-    accel > 5.0 &&
-    st.activeSub === 'none'
-  ) {
-    st.activeSub = 'quick_start_lean';
-    st.subT = 0;
-    st.subDur = 0.32;
-    st.subIntensity = clamp01(inp.speed / 5.5);
-    st.leadFootSign = Math.sin(inp.stridePhase) >= 0 ? 1 : -1;
+  // Do not let passive locomotion micro-reactions override an active contextual action animation
+  const lockedByAction = isActionSubKind(st.activeSub);
+
+  if (!lockedByAction) {
+    if (st.prevAirborne && !inp.airborne && !inp.slide && st.airborneTime > 0.08) {
+      st.activeSub = 'land_absorb';
+      st.subT = 0;
+      st.subDur = 0.36;
+      st.subIntensity = clamp01(0.45 + st.airborneTime * 0.85);
+      st.leadFootSign = Math.sin(inp.stridePhase) >= 0 ? 1 : -1;
+      st.airborneTime = 0;
+    } else if (inp.flinch > 0.65 && st.activeSub !== 'stumble_recover') {
+      st.activeSub = 'stumble_recover';
+      st.subT = 0;
+      st.subDur = 0.46;
+      st.subIntensity = clamp01(inp.flinch);
+      st.leadFootSign = Math.cos(inp.stridePhase) >= 0 ? 1 : -1;
+    } else if (
+      !inp.airborne &&
+      !inp.slide &&
+      !inp.crouch &&
+      st.peakRecentSpeed >= 3.2 &&
+      inp.speed <= 1.25 &&
+      (decel >= 4.2 || st.prevSpeed - inp.speed >= 0.45) &&
+      st.activeSub !== 'sudden_stop_catch'
+    ) {
+      st.activeSub = 'sudden_stop_catch';
+      st.subT = 0;
+      st.subDur = 0.56 + clamp01((st.peakRecentSpeed - 3.2) / 5.0) * 0.22;
+      st.subIntensity = clamp01(0.55 + (st.peakRecentSpeed - 3.2) / 5.5);
+      st.leadFootSign = Math.sin(inp.stridePhase) >= 0 ? 1 : -1;
+      st.peakRecentSpeed = inp.speed;
+    } else if (
+      !inp.airborne &&
+      !inp.slide &&
+      !inp.crouch &&
+      st.prevSpeed < 0.7 &&
+      inp.speed > 1.35 &&
+      accel > 5.0 &&
+      st.activeSub === 'none'
+    ) {
+      st.activeSub = 'quick_start_lean';
+      st.subT = 0;
+      st.subDur = 0.32;
+      st.subIntensity = clamp01(inp.speed / 5.5);
+      st.leadFootSign = Math.sin(inp.stridePhase) >= 0 ? 1 : -1;
+    }
   }
 
   if (!inp.airborne && !st.prevAirborne) {
@@ -300,7 +336,7 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
   // Smooth turn-rate banking / pivot reaction (continuous sub-animation layer)
   const turnK = 1 - Math.exp(-12 * safeDt);
   st.turnSmooth += (inp.turnRate - st.turnSmooth) * turnK;
-  if (!inp.airborne && !inp.slide && Math.abs(st.turnSmooth) > 0.35 && inp.speed > 0.8) {
+  if (!lockedByAction && !inp.airborne && !inp.slide && Math.abs(st.turnSmooth) > 0.35 && inp.speed > 0.8) {
     const turnMag = clamp01((Math.abs(st.turnSmooth) - 0.35) / 4.2) * clamp01(inp.speed / 4.5);
     const dir = Math.sign(st.turnSmooth);
     out.bank += -dir * 0.19 * turnMag;
@@ -325,9 +361,6 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
     out.progress = u;
 
     if (st.activeSub === 'sudden_stop_catch') {
-      // Phase 1 (0..0.38): forward momentum pitch, deep lead-foot plant & knee brace, arms whip out & slightly back to arrest momentum
-      // Phase 2 (0.38..0.72): slight counter-recoil upright catch, trailing foot steps in
-      // Phase 3 (0.72..1.0): smooth elastic settle into calm standing balance
       const lunge = u < 0.38 ? smoothstep(0, 0.38, u) : 1 - smoothstep(0.38, 0.88, u);
       const recoil = u > 0.32 ? Math.sin(clamp01((u - 0.32) / 0.68) * Math.PI) * (1 - u * 0.45) : 0;
       const brace = Math.sin(clamp01(u / 0.85) * Math.PI);
@@ -340,7 +373,6 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
       out.headX += (-0.22 * lunge + 0.07 * recoil) * inten;
       out.headY += -s * 0.14 * lunge * inten;
 
-      // Lead foot plants forward with bent bracing knee; trail leg stabilizes behind
       if (s > 0) {
         out.hipL += -0.52 * lunge * inten;
         out.knL += 0.68 * lunge * inten;
@@ -353,7 +385,6 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
         out.knL += 0.32 * brace * inten;
       }
 
-      // Arms windmill/flair outward and slightly forward-then-back to catch balance
       out.aLx += (-0.42 * lunge + 0.28 * recoil) * inten;
       out.aRx += (-0.34 * lunge + 0.32 * recoil) * inten;
       out.aLz += (0.48 * brace + 0.12 * recoil) * inten;
@@ -372,7 +403,6 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
       out.headX += -0.14 * env * inten;
       out.springBoost = 0.35;
     } else if (st.activeSub === 'land_absorb') {
-      // Elastic squat absorption + soft rebound
       const compress = u < 0.34 ? smoothstep(0, 0.34, u) : 1 - smoothstep(0.34, 1.0, u);
       out.hipsY += -0.19 * compress * inten;
       out.lean += 0.26 * compress * inten;
@@ -403,6 +433,81 @@ export function stepMotionSubAnim(st: MotionAnimState, inp: MotionSubInput, dt: 
       out.knL += 0.34 * recover * inten;
       out.knR += 0.26 * recover * inten;
       out.springBoost = 0.6;
+    } else if (st.activeSub === 'open_door') {
+      // Phase 1 (0..0.42): reach right arm forward to handle & turn torso slightly; Phase 2 (0.42..0.8): push door open & step through
+      const reach = u < 0.42 ? smoothstep(0, 0.42, u) : 1 - smoothstep(0.42, 0.96, u);
+      const push = u > 0.35 ? Math.sin(clamp01((u - 0.35) / 0.65) * Math.PI) : 0;
+      out.overrideArms = true;
+      out.aRx += (-1.28 * reach - 0.22 * push) * inten;
+      out.aRz += (-0.18 * reach + 0.26 * push) * inten;
+      out.elR += (-0.65 * reach + 0.32 * push) * inten;
+      out.aLx += (-0.28 * push) * inten;
+      out.elL += (-0.38 * push) * inten;
+      out.twist += (-0.24 * reach + 0.22 * push) * inten;
+      out.lean += (0.14 * reach + 0.08 * push) * inten;
+      out.headY += (0.14 * reach) * inten;
+      out.hipsY += -0.03 * push * inten;
+      out.springBoost = 0.65;
+    } else if (st.activeSub === 'enter_vehicle') {
+      // Reach for car handle, pull door wide, duck head & swing lead leg into cabin
+      const pull = u < 0.38 ? smoothstep(0, 0.38, u) : 1 - smoothstep(0.38, 0.85, u);
+      const duck = u > 0.28 ? Math.sin(clamp01((u - 0.28) / 0.72) * Math.PI) : 0;
+      out.overrideArms = true;
+      out.hipsY += -0.22 * duck * inten;
+      out.lean += 0.34 * duck * inten;
+      out.twist += -s * 0.42 * pull * inten;
+      out.headX += 0.28 * duck * inten;
+      out.aLx += (-1.05 * pull - 0.35 * duck) * inten;
+      out.aLz += 0.42 * pull * inten;
+      out.elL += -0.82 * pull * inten;
+      out.aRx += -0.68 * duck * inten;
+      out.elR += -0.75 * duck * inten;
+      out.hipL += -0.78 * duck * inten;
+      out.knL += 0.88 * duck * inten;
+      out.springBoost = 0.8;
+    } else if (st.activeSub === 'exit_vehicle') {
+      // Push car door open with left arm, step out & stand upright, then swing right/left arm back to shut door
+      const rise = u < 0.55 ? 1 - smoothstep(0, 0.55, u) : 0;
+      const stepOut = Math.sin(clamp01(u / 0.78) * Math.PI);
+      const shutDoor = u > 0.45 ? Math.sin(clamp01((u - 0.45) / 0.55) * Math.PI) : 0;
+      out.overrideArms = true;
+      out.hipsY += (-0.28 * rise - 0.04 * shutDoor) * inten;
+      out.lean += (0.28 * rise - 0.08 * shutDoor) * inten;
+      out.twist += (s * 0.44 * stepOut - s * 0.36 * shutDoor) * inten;
+      out.bank += -s * 0.14 * stepOut * inten;
+      out.headY += -s * 0.28 * shutDoor * inten;
+      out.aLx += (-1.12 * stepOut - 0.65 * shutDoor) * inten;
+      out.aLz += (0.52 * stepOut - 0.28 * shutDoor) * inten;
+      out.elL += (-0.52 * stepOut - 0.45 * shutDoor) * inten;
+      out.aRx += (-0.42 * rise + 0.18 * shutDoor) * inten;
+      out.elR += -0.45 * rise * inten;
+      out.hipL += (-0.75 * rise - 0.32 * stepOut) * inten;
+      out.knL += (0.95 * rise + 0.34 * stepOut) * inten;
+      out.hipR += (-0.52 * rise + 0.24 * stepOut) * inten;
+      out.knR += (0.72 * rise + 0.2 * stepOut) * inten;
+      out.springBoost = 0.85;
+    } else if (st.activeSub === 'combat_roll') {
+      // Tactical GTA-style combat evasion roll: crouch dive, tucked shoulder roll & athletic spring recovery
+      const tuck = Math.sin(u * Math.PI);
+      const dip = u < 0.5 ? smoothstep(0, 0.5, u) : 1 - smoothstep(0.5, 1.0, u);
+      out.overrideArms = true;
+      out.hipsY += -0.44 * dip * inten;
+      out.hipsX += s * 0.16 * tuck * inten;
+      out.lean += (0.85 * tuck) * inten;
+      out.bank += s * 0.55 * tuck * inten;
+      out.twist += s * 0.72 * tuck * inten;
+      out.headX += 0.42 * tuck * inten;
+      out.hipL += -1.05 * dip * inten;
+      out.hipR += -0.92 * dip * inten;
+      out.knL += 1.48 * dip * inten;
+      out.knR += 1.38 * dip * inten;
+      out.aLx += -1.35 * tuck * inten;
+      out.aRx += -1.25 * tuck * inten;
+      out.aLz += 0.35 * tuck * inten;
+      out.aRz += -0.35 * tuck * inten;
+      out.elL += -1.45 * tuck * inten;
+      out.elR += -1.45 * tuck * inten;
+      out.springBoost = 1.1;
     }
 
     if (st.subT >= st.subDur) {
