@@ -193,7 +193,7 @@ void main() {
   vec3 tangent = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
   vec3 bitangent = cross(N, tangent);
 
-  const int AO_SAMPLES = 8;
+  const int AO_SAMPLES = 6;
   for (int i = 0; i < AO_SAMPLES; i++) {
     float fi = float(i);
     float angle = (fi + jitter) * 2.3999632; // golden angle
@@ -229,7 +229,7 @@ void main() {
     vec3 rayStep = uSunDirView * clamp(viewDist * 0.012, 0.08, 0.52);
     vec3 rayP = P + N * 0.06 + rayStep * (0.4 + jitter * 0.6);
     float occHit = 0.0;
-    for (int s = 0; s < 10; s++) {
+    for (int s = 0; s < 7; s++) {
       vec2 ruv = projectToUv(rayP);
       if (ruv.x < 0.01 || ruv.x > 0.99 || ruv.y < 0.01 || ruv.y > 0.99) break;
       float rd = readDepth(ruv);
@@ -237,7 +237,7 @@ void main() {
         vec3 hitP = viewPosFromDepth(ruv, rd);
         float zDiff = hitP.z - rayP.z; // positive when surface is closer to camera than ray
         if (zDiff > 0.035 && zDiff < 0.95) {
-          occHit = 1.0 - float(s) / 10.0;
+          occHit = 1.0 - float(s) / 7.0;
           break;
         }
       }
@@ -267,7 +267,7 @@ void main() {
       bool hit = false;
       vec2 hitUv = vec2(0.0);
 
-      for (int i = 0; i < 12; i++) {
+      for (int i = 0; i < 8; i++) {
         vec2 muv = projectToUv(marchP);
         if (muv.x < 0.005 || muv.x > 0.995 || muv.y < 0.005 || muv.y > 0.995) break;
         float md = readDepth(muv);
@@ -349,8 +349,9 @@ export class RayTracePipeline {
   private _normalMat = new THREE.Matrix3();
 
   constructor(width: number, height: number, pixelRatio: number) {
-    const rw = Math.max(2, Math.floor(width * pixelRatio));
-    const rh = Math.max(2, Math.floor(height * pixelRatio));
+    const rtPr = Math.min(pixelRatio, 1.0);
+    const rw = Math.max(2, Math.floor(width * rtPr));
+    const rh = Math.max(2, Math.floor(height * rtPr));
 
     const depthTexture = new THREE.DepthTexture(rw, rh);
     depthTexture.type = THREE.UnsignedIntType;
@@ -399,8 +400,9 @@ export class RayTracePipeline {
   }
 
   public setSize(width: number, height: number, pixelRatio: number): void {
-    const rw = Math.max(2, Math.floor(width * pixelRatio));
-    const rh = Math.max(2, Math.floor(height * pixelRatio));
+    const rtPr = Math.min(pixelRatio, 1.0);
+    const rw = Math.max(2, Math.floor(width * rtPr));
+    const rh = Math.max(2, Math.floor(height * rtPr));
     if (this.rt.width === rw && this.rt.height === rh) return;
     this.rt.setSize(rw, rh);
     this.uniforms.uResolution.value.set(rw, rh);

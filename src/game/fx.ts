@@ -295,6 +295,13 @@ export class FX {
   }
 
   tracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color = 0xfff0b0) {
+    if (!Number.isFinite(x0 + y0 + z0 + x1 + y1 + z1)) return;
+    if (this.tracers.length >= 40) {
+      const old = this.tracers.shift()!;
+      this.scene.remove(old.line);
+      old.line.geometry.dispose();
+      (old.line.material as THREE.Material).dispose();
+    }
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)]);
     const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const line = new THREE.Line(geo, mat);
@@ -303,6 +310,7 @@ export class FX {
   }
 
   flash(x: number, y: number, z: number, color: number, peak: number, dist: number, dur: number) {
+    if (!Number.isFinite(x + y + z)) return;
     if (this.flashes.length >= 6) {
       const f = this.flashes.shift()!;
       this.scene.remove(f.light);
@@ -314,17 +322,24 @@ export class FX {
   }
 
   muzzle(x: number, y: number, z: number) {
+    if (!Number.isFinite(x + y + z)) return;
     this.add.emit(x, y, z, 0, 0, 0, 0.06, 0.95, 0.25, 1, 0.85, 0.4, 1, 0, 0);
     this.flash(x, y, z, 0xffc864, 5.5, 11, 0.055);
   }
 
   spark(x: number, y: number, z: number, nx = 0, ny = 1, nz = 0) {
+    if (!Number.isFinite(x + y + z + nx + ny + nz)) return;
+    // Clamp normal magnitude so accidental large values can never explode particle velocity
+    const nLen = Math.hypot(nx, ny, nz);
+    const snx = nLen > 1.5 ? nx / nLen : nx;
+    const sny = nLen > 1.5 ? ny / nLen : ny;
+    const snz = nLen > 1.5 ? nz / nLen : nz;
     for (let i = 0; i < 6; i++) {
       this.add.emit(
         x, y, z,
-        nx * 2 + (Math.random() - 0.5) * 6,
-        ny * 2 + Math.random() * 4,
-        nz * 2 + (Math.random() - 0.5) * 6,
+        snx * 2 + (Math.random() - 0.5) * 6,
+        sny * 2 + Math.random() * 4,
+        snz * 2 + (Math.random() - 0.5) * 6,
         0.18 + Math.random() * 0.2, 0.24, -0.1, 1, 0.82, 0.35, 0.95, 14, 0.2,
       );
     }

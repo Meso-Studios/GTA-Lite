@@ -471,6 +471,7 @@ export class MapRenderer {
     if (g.finderOn) for (const pk of g.pickups) if (pk.kind === 'package' && !pk.taken && Math.hypot(pk.x - g.playerX, pk.z - g.playerZ) < 200) list.push({ x: pk.x, z: pk.z, kind: 'package' });
     if (g.wanted > 0) for (const p of g.peds) if (p.kind === 'cop' && !p.dead) list.push({ x: p.x, z: p.z, kind: 'cop' });
     if (g.wanted > 0) for (const v of g.vehicles) if (v.mode === 'police') list.push({ x: v.x, z: v.z, kind: 'cop' });
+    for (const h of g.policeHelis) if (h.state.phase !== 'crashed') list.push({ x: h.state.x, z: h.state.z, kind: 'heli' });
     return list;
   }
 
@@ -497,6 +498,30 @@ export class MapRenderer {
     if (kind === 'cop') {
       d.fillStyle = Math.floor(t * 4) % 2 ? '#ff2a2a' : '#2a6aff';
       d.beginPath(); d.arc(0, 0, 3.5 * s, 0, 7); d.fill();
+      return;
+    }
+    if (kind === 'heli') {
+      const flash = Math.floor(t * 8) % 2 === 0;
+      const colH = flash ? '#ff2a2a' : '#2a75ff';
+      d.save();
+      d.rotate(t * 7.5);
+      d.strokeStyle = '#000000';
+      d.lineWidth = 3.2 * s;
+      d.beginPath();
+      d.moveTo(-6.5 * s, 0); d.lineTo(6.5 * s, 0);
+      d.moveTo(0, -6.5 * s); d.lineTo(0, 6.5 * s);
+      d.stroke();
+      d.strokeStyle = '#ffffff';
+      d.lineWidth = 1.6 * s;
+      d.beginPath();
+      d.moveTo(-6.2 * s, 0); d.lineTo(6.2 * s, 0);
+      d.moveTo(0, -6.2 * s); d.lineTo(0, 6.2 * s);
+      d.stroke();
+      d.restore();
+      d.fillStyle = colH;
+      d.strokeStyle = '#000';
+      d.lineWidth = 1.4;
+      d.beginPath(); d.arc(0, 0, 3.2 * s, 0, Math.PI * 2); d.fill(); d.stroke();
       return;
     }
     if (kind === 'enemy') {
@@ -942,6 +967,22 @@ export class MapRenderer {
         d.textAlign = 'center';
         d.textBaseline = 'middle';
         d.fillText(label, ox, oy - 19);
+      }
+      d.restore();
+    }
+
+    // Active Police Helicopters on Google Maps Explorer
+    if (g.policeHelis.length > 0) {
+      const t = performance.now() / 1000;
+      d.save();
+      for (const h of g.policeHelis) {
+        if (h.state.phase === 'crashed') continue;
+        const [hx, hy] = worldToScreen(vp, W, H, h.state.x, h.state.z);
+        if (hx < -30 || hx > W + 30 || hy < -30 || hy > H + 30) continue;
+        d.save();
+        d.translate(hx, hy);
+        this.icon(d, 'heli', undefined, 1.35, t);
+        d.restore();
       }
       d.restore();
     }

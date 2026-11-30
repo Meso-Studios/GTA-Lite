@@ -60,11 +60,29 @@ export class World {
   }
 
   /** Push a circle out of static colliders. y = feet height (colliders fully below feet or above head are ignored). */
-  resolve(px: number, pz: number, r: number, y: number, out: PushOut): PushOut {
+  resolve(px: number, pz: number, r: number, y: number, out: PushOut, airborne = false): PushOut {
     out.hit = false; out.depth = 0; out.nx = 0; out.nz = 0; out.tag = undefined;
     let x = px, z = pz;
     const cx0 = Math.floor((x - r) / CELL), cx1 = Math.floor((x + r) / CELL);
     const cz0 = Math.floor((z - r) / CELL), cz1 = Math.floor((z + r) / CELL);
+    const AIRBORNE_SKIP_TAGS =
+      airborne
+        ? new Set([
+            'shrub',
+            'hydrant',
+            'cafe',
+            'busstop',
+            'signal',
+            'lamp',
+            'steps',
+            'fountain',
+            'pond',
+            'post',
+            'display_car',
+            'guardrail',
+            'tree',
+          ])
+        : null;
     for (let iter = 0; iter < 2; iter++) {
       for (let cx = cx0; cx <= cx1; cx++)
         for (let cz = cz0; cz <= cz1; cz++) {
@@ -72,7 +90,13 @@ export class World {
           if (!arr) continue;
           for (let i = 0; i < arr.length; i++) {
             const c = arr[i];
-            if (c.h <= y + 0.05 || c.minY > y + 1.65) continue;
+            if (airborne) {
+              // Airborne planes only collide with genuine tall solid structures (buildings/towers/pylons)
+              if (c.h <= Math.max(4.5, y + 0.45) || c.minY > y + 2.4) continue;
+              if (c.tag && AIRBORNE_SKIP_TAGS!.has(c.tag)) continue;
+            } else {
+              if (c.h <= y + 0.05 || c.minY > y + 1.65) continue;
+            }
             if (x + r < c.minX || x - r > c.maxX || z + r < c.minZ || z - r > c.maxZ) continue;
             if (c.type === 1) {
               const dx = x - c.x, dz = z - c.z;
@@ -110,8 +134,8 @@ export class World {
         }
       if (!out.hit) break;
     }
-    // 10km world limits
-    if (this.boundsOff) { out.x = x; out.z = z; return out; }
+    // Airborne aircraft fly freely over ocean, bays, piers, and approach airspace edges without invisible wall crashes
+    if (this.boundsOff || airborne) { out.x = x; out.z = z; return out; }
     const B = BOUNDS;
     if (x < B.minX + r) { x = B.minX + r; out.hit = true; out.nx = 1; out.nz = 0; }
     if (x > B.maxX - r) { x = B.maxX - r; out.hit = true; out.nx = -1; out.nz = 0; }

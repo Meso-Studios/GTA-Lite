@@ -216,6 +216,12 @@ export function sanitizePlayerUpdate(raw: Record<string, unknown>, prev: OnlineP
   };
 }
 
+export interface OnlineRoomEvent {
+  seq: number;
+  type: 'player:join' | 'player:leave' | 'chat' | 'emote' | 'shoot' | 'player:damaged' | 'player:killed';
+  payload: Record<string, unknown>;
+}
+
 export interface ServerRoom {
   code: string;
   isPrivate: boolean;
@@ -224,7 +230,10 @@ export interface ServerRoom {
   worldHour: number;
   lastClockAt: number;
   players: Map<string, OnlinePlayerState>;
+  lastSeenAt: Map<string, number>;
   chat: OnlineChatMessage[];
+  events: OnlineRoomEvent[];
+  eventSeq: number;
   lastHitByPair: Map<string, number>;
 }
 
@@ -265,12 +274,55 @@ export class OnlineRoomManager {
         worldHour: 11.2,
         lastClockAt: now,
         players: new Map(),
+        lastSeenAt: new Map(),
         chat: [],
+        events: [],
+        eventSeq: 0,
         lastHitByPair: new Map(),
       };
       this.rooms.set(clean, room);
     }
     return room;
+  }
+
+  /** Appends a real-time room event to the ring buffer so HTTP-sync peers receive identical live events as WS peers. */
+  pushRoomEvent(roomCode: string, type: OnlineRoomEvent['type'], payload: Record<string, unknown>): OnlineRoomEvent | null {
+    const room = this.rooms.get(roomCode);
+    if (!room) return null;
+    const ev: OnlineRoomEvent = { seq: ++room.eventSeq, type, payload };
+    room.events.push(ev);
+    if (room.events.length > 120) {
+      room.events.splice(0, room.events.length - 120);
+    }
+    return ev;
+  }
+
+  /** Returns all room events strictly newer than sinceSeq. */
+  getRoomEventsSince(roomCode: string, sinceSeq: number): OnlineRoomEvent[] {
+    const room = this.rooms.get(roomCode);
+    if (!room || room.events.length === 0) return [];
+    const safeSeq = Number.isFinite(sinceSeq) ? sinceSeq : 0;
+    return room.events.filter((e) => e.seq > safeSeq);
+  }
+
+  /** Prunes stale non-WebSocket players that have stopped syncing for longer than maxIdleMs. */
+  pruneStalePlayers(
+    activeWsPlayerIds: Set<string>,
+    maxIdleMs = 14000,
+    now = Date.now(),
+  ): { roomCode: string; removed: OnlinePlayerState }[] {
+    const pruned: { roomCode: string; removed: OnlinePlayerState }[] = [];
+    for (const [code, room] of Array.from(this.rooms.entries())) {
+      for (const [pid, player] of Array.from(room.players.entries())) {
+        if (activeWsPlayerIds.has(pid)) continue;
+        const last = room.lastSeenAt.get(pid) ?? room.createdAt;
+        if (now - last > maxIdleMs) {
+          this.leavePlayer(code, pid);
+          pruned.push({ roomCode: code, removed: player });
+        }
+      }
+    }
+    return pruned;
   }
 
   /** Picks an open public lobby with space (< MAX_PLAYERS_PER_ROOM), auto-creating PUBLIC-2 etc. if needed. */
@@ -367,6 +419,7 @@ export class OnlineRoomManager {
     player.passive = Boolean(passive);
 
     room.players.set(playerId, player);
+    room.lastSeenAt.set(playerId, now);
     return { ok: true, room, player };
   }
 
@@ -377,6 +430,7 @@ export class OnlineRoomManager {
     const removed = room.players.get(playerId) ?? null;
     if (removed) {
       room.players.delete(playerId);
+      room.lastSeenAt.delete(playerId);
     }
     // Keep PUBLIC-1 always alive; prune empty private rooms or extra empty public rooms
     if (room.players.size === 0 && room.code !== DEFAULT_PUBLIC_ROOM) {
@@ -386,11 +440,12 @@ export class OnlineRoomManager {
   }
 
   /** Applies a validated state delta for a connected player. */
-  updatePlayer(roomCode: string, playerId: string, raw: Record<string, unknown>): OnlinePlayerState | null {
+  updatePlayer(roomCode: string, playerId: string, raw: Record<string, unknown>, now = Date.now()): OnlinePlayerState | null {
     const room = this.rooms.get(roomCode);
     if (!room) return null;
     const p = room.players.get(playerId);
     if (!p) return null;
+    room.lastSeenAt.set(playerId, now);
     const clean = sanitizePlayerUpdate(raw, p);
     p.x = clean.x;
     p.y = clean.y;

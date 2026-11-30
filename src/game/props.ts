@@ -419,6 +419,16 @@ export class Rocket {
         }
       }
     }
+    if (!hit) {
+      for (const h of g.policeHelis) {
+        if (h.state.phase === 'crashed') continue;
+        const dHeli = Math.hypot(h.state.x - this.x, h.state.y + 0.8 - this.y, h.state.z - this.z);
+        if (dHeli < 4.8) {
+          hit = true;
+          break;
+        }
+      }
+    }
     if (hit) {
       this.done = true;
       g.explode(this.x, Math.max(gh + 0.3, this.y), this.z, 12, 165, null);

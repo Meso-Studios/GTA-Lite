@@ -13,13 +13,15 @@ import type { Game } from './Game';
 import type { Ped } from './ped';
 import type { Prop } from './props';
 import type { Vehicle } from './vehicle';
+import type { PoliceHelicopter } from './policeHelicopter';
 
 export interface Hit {
   t: number;
-  kind: 'none' | 'static' | 'ground' | 'ped' | 'veh' | 'prop';
+  kind: 'none' | 'static' | 'ground' | 'ped' | 'veh' | 'prop' | 'heli';
   ped?: Ped;
   veh?: Vehicle;
   prop?: Prop;
+  heli?: PoliceHelicopter;
   head?: boolean;
 }
 const SPH: [number, number][] = [[0.42, 0.3], [0.95, 0.3], [1.3, 0.27], [1.66, 0.15]];
@@ -77,6 +79,17 @@ export function castRay(g: Game, ox: number, oy: number, oz: number, dx: number,
     const t0 = tca - Math.sqrt(r * r - d2);
     if (t0 < best.t && t0 > 0) { best.t = t0; best.kind = 'prop'; best.prop = pr; }
   }
+  for (const h of g.policeHelis) {
+    if (h.state.phase === 'crashed') continue;
+    const ex = h.state.x - ox, ey = h.state.y + 1.4 - oy, ez = h.state.z - oz;
+    const tca = ex * dx + ey * dy + ez * dz;
+    if (tca < 0 || tca > best.t) continue;
+    const d2 = ex * ex + ey * ey + ez * ez - tca * tca;
+    const r = 3.2;
+    if (d2 > r * r) continue;
+    const t0 = tca - Math.sqrt(r * r - d2);
+    if (t0 < best.t && t0 > 0) { best.t = t0; best.kind = 'heli'; best.heli = h; }
+  }
   return best;
 }
 
@@ -115,6 +128,12 @@ export function applyHit(
       for (let i = 0; i < 3; i++) g.fx.spark(x, y, z, -dx, 0.4, -dz);
       g.audio.hit(0.5);
       if (h.veh!.mode === 'ai' || h.veh!.mode === 'racer') { h.veh!.stunned = 0.6; if (h.veh!.hasDriver && byPlayer) g.crime(1, 'attack'); }
+      break;
+    case 'heli':
+      g.damagePoliceHelicopter(h.heli!, dmg, byPlayer);
+      for (let i = 0; i < 4; i++) g.fx.spark(x, y, z, -dx, 0.3, -dz);
+      g.audio.hit(0.75);
+      if (byPlayer) g.onPlayerHitFeedback(false);
       break;
     case 'prop':
       h.prop!.hurt(g, dmg);
@@ -365,6 +384,13 @@ export function explode(g: Game, x: number, y: number, z: number, radius: number
     const l = d || 1;
     pr.impulse((dx / l) * k * 22, 6 + k * 9, (dz / l) * k * 22, 12);
     if (pr.kind === 'xbarrel' && !pr.exploded) pr.hp -= 70 * k + 10;
+  }
+  for (const h of g.policeHelis) {
+    if (h.state.phase === 'crashed') continue;
+    const d = Math.hypot(h.state.x - x, h.state.y + 1.4 - y, h.state.z - z);
+    if (d > R * 2.2) continue;
+    const k = clamp(1 - d / (R * 2.2), 0.25, 1);
+    g.damagePoliceHelicopter(h, dmg * k * 3.8, byPlayer);
   }
   const dp = Math.hypot(g.playerX - x, g.playerZ - z);
   if (dp < R) {

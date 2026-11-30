@@ -23,6 +23,8 @@ export class GameAudio {
   engRoadGain!: GainNode;
   sirenOsc!: OscillatorNode;
   sirenGain!: GainNode;
+  private heliGain!: GainNode;
+  private heliTurbineGain!: GainNode;
 
   // Continuous ambient noise layers (smoothly crossfaded via setTargetAtTime)
   private ambCity!: AmbienceBed;
@@ -92,6 +94,7 @@ export class GameAudio {
     this.initAmbience(ctx);
     this.initEngine(ctx);
     this.initSiren(ctx);
+    this.initHeliRotor(ctx);
 
     this.radioFilter = ctx.createBiquadFilter();
     this.radioFilter.type = 'lowpass';
@@ -305,6 +308,42 @@ export class GameAudio {
     this.sirenOsc.start();
   }
 
+  private initHeliRotor(ctx: AudioContext) {
+    // Rhythmic twin-blade lowpass thump (11.5 Hz blade-slap AM on brown noise) + soft turbine whine
+    const rotorSrc = this.loopNoise(ctx, this.brownBuf);
+    const rotorLp = ctx.createBiquadFilter();
+    rotorLp.type = 'lowpass';
+    rotorLp.frequency.value = 185;
+    rotorLp.Q.value = 1.6;
+
+    const chopMod = ctx.createGain();
+    chopMod.gain.value = 0.55;
+    const chopLfo = ctx.createOscillator();
+    chopLfo.type = 'sine';
+    chopLfo.frequency.value = 11.8;
+    const chopDepth = ctx.createGain();
+    chopDepth.gain.value = 0.45;
+    chopLfo.connect(chopDepth).connect(chopMod.gain);
+    chopLfo.start();
+
+    this.heliGain = ctx.createGain();
+    this.heliGain.gain.value = 0;
+    rotorSrc.connect(rotorLp).connect(chopMod).connect(this.heliGain).connect(this.bus);
+
+    // Subtle high turbine jet whine
+    const turbOsc = ctx.createOscillator();
+    turbOsc.type = 'triangle';
+    turbOsc.frequency.value = 415;
+    const turbBp = ctx.createBiquadFilter();
+    turbBp.type = 'bandpass';
+    turbBp.frequency.value = 420;
+    turbBp.Q.value = 3.5;
+    this.heliTurbineGain = ctx.createGain();
+    this.heliTurbineGain.gain.value = 0;
+    turbOsc.connect(turbBp).connect(this.heliTurbineGain).connect(this.bus);
+    turbOsc.start();
+  }
+
   /** Smoothly crossfades all background ambience beds (city, wind, surf, night, indoor room tone & crowd chatter). */
   updateAmbience(ctxState: AmbienceContext) {
     const targets = computeAmbienceTargets(ctxState);
@@ -349,6 +388,14 @@ export class GameAudio {
     const f = 620 + 310 * (0.5 + 0.5 * Math.sin(t * 6.2));
     this.sirenOsc.frequency.setTargetAtTime(f, t, 0.03);
     this.sirenGain.gain.setTargetAtTime(Math.max(0, Math.min(0.055, vol * 0.055)), t, 0.14);
+  }
+
+  setHeliRotor(vol: number) {
+    if (!this.ctx || !this.heliGain) return;
+    const t = this.ctx.currentTime;
+    const v = Math.max(0, Math.min(1, vol));
+    this.heliGain.gain.setTargetAtTime(v * 0.22, t, 0.18);
+    this.heliTurbineGain.gain.setTargetAtTime(v * 0.018, t, 0.18);
   }
 
   private noise(

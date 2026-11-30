@@ -48,6 +48,13 @@ import {
 import { DEFAULT_GLB_BUDGET, runBudgetedBatch } from './glbBudget';
 import { VehicleType, beamMaterial, headMat, tailDim, sirenRed, sirenBlue, paintMat, setVehicleRtx, upgradeVehicleToGlb, repaintVehicleGlb } from './vehicles';
 import { castRay, explode as doExplode, npcShoot as doNpcShoot, playerFire, playerMelee } from './combat';
+import {
+  PoliceHelicopter,
+  createPoliceHeliState,
+  damagePoliceHeli,
+  policeHeliTargetCount,
+  stepPoliceHeliAI,
+} from './policeHelicopter';
 import { MapRenderer, buildRoute } from './minimap';
 import { SpawnOpts, deployCops as doDeploy, removeVehicle, spawnVehicle as doSpawnVehicle, streamCrowds, streamParked, streamPeds, updatePolice, spawnFreeCitySpawnPlaza } from './spawn';
 import { MISSIONS, MissionDef } from './missions';
@@ -328,6 +335,10 @@ export class Game {
   onlineSync!: OnlineWorldSync;
   onlinePlayers: OnlinePlayerState[] = [];
   onlineChat: OnlineChatMessage[] = [];
+  // ── LSPD Air Support (Police Helicopters) ──
+  policeHelis: PoliceHelicopter[] = [];
+  private policeHeliNextId = 1;
+  private policeHeliRespawnT = 0;
   onlineKillFeed: OnlineKillEntry[] = [];
   onlineStatusText = 'Offline (Solo)';
   onlineError: string | null = null;
@@ -867,7 +878,7 @@ export class Game {
       this.interior ? this.interior.room.kind : null,
     );
     if (!hit) return false;
-    this.fx.spark(hit.hitPoint.x, hit.hitPoint.y, hit.hitPoint.z, 0xf43f5e);
+    this.fx.spark(hit.hitPoint.x, hit.hitPoint.y, hit.hitPoint.z, -dx, 0.35, -dz);
     this.aimLock.hitmarkerT = 0.24;
     this.aimLock.hitmarkerHead = hit.headshot;
     this.onlineClient.sendHit(hit.playerId, dmg, weapon, hit.headshot);
@@ -1939,8 +1950,11 @@ export class Game {
     document.removeEventListener('pointerlockchange', this.onLockChange);
     document.removeEventListener('pointerlockerror', this.onLockError);
     if (document.pointerLockElement) document.exitPointerLock();
+    for (const h of this.policeHelis) h.dispose(this.scene);
+    this.policeHelis.length = 0;
     this.audio.setEngine(false, 0, 0);
     this.audio.setSiren(0);
+    this.audio.setHeliRotor(0);
     this.audio.setStation(0);
     this.rayTrace?.dispose();
     this.rtxEnvs.dispose();
@@ -2367,6 +2381,7 @@ export class Game {
   };
 
   render() {
+    if (this.renderer.getContext().isContextLost()) return;
     const usePost =
       this.rayTrace &&
       !this.isSoftwareGl &&
@@ -2463,6 +2478,7 @@ export class Game {
       this.updateIndoorDynamics(dt);
     }
     updatePolice(this, dt);
+    this.updatePoliceHelicopters(dt);
     for (const gr of this.grenadeList.slice()) {
       gr.update(dt, this);
       if (gr.done) { this.scene.remove(gr.mesh); this.grenadeList.splice(this.grenadeList.indexOf(gr), 1); }
@@ -2487,6 +2503,7 @@ export class Game {
     this.updateFinder(dt);
     this.updateRoute(dt);
     this.updateLightsAndAudio(dt);
+    this.city.setGrassVisible(!this.interior);
     this.city.update(dt, this.time);
     this.updateCamera(dt, false);
     if (this.onlineClient.connected) {
@@ -3464,6 +3481,7 @@ export class Game {
       if (d < 55 || (d < 110 && this.world.los(v.x, 1, v.z, this.playerX, 1, this.playerZ))) { seen = true; break; }
     }
     if (!seen) for (const p of this.peds) if (p.kind === 'cop' && !p.dead && Math.hypot(p.x - this.playerX, p.z - this.playerZ) < 60) { seen = true; break; }
+    if (!seen) for (const h of this.policeHelis) if (h.state.spottingPlayer) { seen = true; break; }
     this.searching = !seen;
     if (seen) this.lastSeen = this.time;
     else if (this.time - this.lastSeen > 12 + this.wanted * 3) {
@@ -3484,6 +3502,110 @@ export class Game {
       repaintVehicleGlb(pv.model, newPaint);
       this.audio.cash();
       this.ev.onToast('Pay N\' Spray: car repaired & repainted, wanted level cleared!', 'good');
+    }
+  }
+
+  // =============================================================== police helicopters (Air Support)
+  damagePoliceHelicopter(h: PoliceHelicopter, dmg: number, byPlayer = true) {
+    const res = damagePoliceHeli(h.state, dmg);
+    if (!res.damaged) return;
+    if (byPlayer && this.wanted < 3) {
+      this.crime(3, 'attacking LSPD aircraft');
+    }
+    if (res.startedCrash) {
+      this.policeHeliRespawnT = 32;
+      this.audio.explosion(0.65);
+      this.fx.explosion(h.state.x, h.state.y, h.state.z, 1.45);
+      this.ev.onToast('Police Helicopter hit — going down!', 'good');
+    }
+  }
+
+  updatePoliceHelicopters(dt: number) {
+    this.policeHeliRespawnT = Math.max(0, this.policeHeliRespawnT - dt);
+    const targetCount = policeHeliTargetCount(this.wanted);
+    let activeCount = 0;
+    for (const h of this.policeHelis) {
+      if (h.state.phase === 'pursuing' || h.state.phase === 'orbiting') activeCount++;
+    }
+    if (!this.interior && activeCount < targetCount && this.policeHeliRespawnT <= 0 && this.policeHelis.length < 3) {
+      const id = this.policeHeliNextId++;
+      const angle = (id * 2.1 + this.time * 0.35) % (Math.PI * 2);
+      const orbitDir: 1 | -1 = id % 2 === 0 ? 1 : -1;
+      const spawnGround = this.groundAt(this.playerX, this.playerZ, 0);
+      const st = createPoliceHeliState(id, this.playerX, this.playerZ, spawnGround, angle, orbitDir);
+      const heli = new PoliceHelicopter(this.scene, st);
+      this.policeHelis.push(heli);
+      this.policeHeliRespawnT = 8;
+      if (activeCount === 0) {
+        this.ev.onToast('LSPD Air Support deployed — Police Helicopter inbound!', 'warn');
+      }
+    }
+
+    const targetGroundY = this.interior ? 0 : this.groundAt(this.playerX, this.playerZ, this.player.y);
+    const indoors = Boolean(this.interior);
+    for (let i = this.policeHelis.length - 1; i >= 0; i--) {
+      const h = this.policeHelis[i];
+      const s = h.state;
+      const groundBelowHeli = this.groundAt(s.x, s.z, 0);
+      const step = stepPoliceHeliAI(
+        s,
+        {
+          targetX: this.playerX,
+          targetY: this.player.y,
+          targetZ: this.playerZ,
+          targetGroundY,
+          groundBelowHeli,
+          wanted: this.wanted,
+          targetIndoors: indoors,
+          playerVehicleSpeed: this.playerSpeed,
+        },
+        dt,
+      );
+
+      if (step.emitSmoke && Math.random() < 0.55) {
+        this.fx.smoke(s.x, s.y + 0.6, s.z, 1.35, true);
+      }
+      if (step.emitFire && Math.random() < 0.6) {
+        this.fx.fire(s.x, s.y + 0.5, s.z, 1.3);
+      }
+
+      if (step.firedShot && !indoors && this.player.alive) {
+        const gunX = s.x + Math.sin(s.yaw) * 1.4;
+        const gunY = s.y + 0.25;
+        const gunZ = s.z + Math.cos(s.yaw) * 1.4;
+        const spread = this.player.vehicle ? 3.2 : 2.6;
+        const tx = this.playerX + (Math.random() - 0.5) * spread;
+        const ty = this.player.y + 1.0 + (Math.random() - 0.5) * 0.9;
+        const tz = this.playerZ + (Math.random() - 0.5) * spread;
+        this.fx.tracer(gunX, gunY, gunZ, tx, ty, tz, 0xffd27d);
+        this.fx.muzzle(gunX, gunY, gunZ);
+        const dToCam = Math.hypot(gunX - this.camX, gunY - this.camera.position.y, gunZ - this.camZ);
+        this.audio.shot('rifle', clamp(1 - dToCam / 150, 0.14, 0.65));
+        const hitDist = Math.hypot(tx - this.playerX, tz - this.playerZ);
+        const hitChance = this.player.vehicle ? 0.34 : 0.24;
+        if (hitDist < 1.8 && Math.random() < hitChance) {
+          if (this.player.vehicle) {
+            this.player.vehicle.damage(7, this);
+            this.fx.spark(tx, ty, tz, 0, 1, 0);
+          } else {
+            this.hurtPlayer(6, 'LSPD Chopper');
+          }
+        }
+      }
+
+      if (step.justExploded) {
+        this.explode(s.x, Math.max(groundBelowHeli + 0.6, s.y), s.z, 13, 95, null);
+        this.player.money += 250;
+        this.ev.onToast('Police Helicopter destroyed (+$250)', 'good');
+      }
+
+      if (step.despawn) {
+        h.dispose(this.scene);
+        this.policeHelis.splice(i, 1);
+        continue;
+      }
+
+      h.updateVisual(dt, this.time, this.playerX, targetGroundY, this.playerZ, indoors);
     }
   }
   searching = false;
@@ -3694,6 +3816,14 @@ export class Game {
     let sirenVol = 0;
     for (const v of this.vehicles) if (v.siren && v.mode === 'police') sirenVol = Math.max(sirenVol, 1 - Math.hypot(v.x - this.camX, v.z - this.camZ) / 160);
     this.audio.setSiren(sirenVol);
+    let heliVol = 0;
+    for (const h of this.policeHelis) {
+      if (h.state.phase === 'crashed') continue;
+      const hd = Math.hypot(h.state.x - this.camX, h.state.y - this.camera.position.y, h.state.z - this.camZ);
+      heliVol = Math.max(heliVol, clamp(1 - hd / 195, 0, 1));
+    }
+    if (this.interior) heliVol *= 0.3;
+    this.audio.setHeliRotor(heliVol);
 
     // Smooth environmental background noise crossfading (ocean surf, wind, urban hum, night, indoor room tone & crowd murmur)
     const distToOcean = this.interior ? 9999 : Math.max(0, 610 - this.player.z);

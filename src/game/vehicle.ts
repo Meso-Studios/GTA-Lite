@@ -669,17 +669,34 @@ export class Vehicle {
           g.fx.contrail(this.x - rx * halfW, this.y + 1.5 - tiltY, this.z - rz * halfW);
         }
       }
-      // Building / static obstacle collision while flying low
+      // Gentle airspace boundary turn-back so planes never explode on invisible map edges
+      const AIRSPACE_LIM = 4850;
+      if (Math.abs(this.x) > AIRSPACE_LIM || Math.abs(this.z) > AIRSPACE_LIM) {
+        const toCenterYaw = Math.atan2(-this.x, -this.z);
+        const diff = Math.atan2(Math.sin(toCenterYaw - f.yaw), Math.cos(toCenterYaw - f.yaw));
+        f.yaw += clamp(diff, -1.6 * dt, 1.6 * dt);
+        this.x = clamp(this.x, -4920, 4920);
+        this.z = clamp(this.z, -4920, 4920);
+        f.x = this.x; f.z = this.z;
+        this.yaw = f.yaw;
+        if (this.mode === 'player' && g.time - this.lastHit > 3.5) {
+          this.lastHit = g.time;
+          g.ev.onToast('Approaching San Nova airspace boundary — banking back', 'warn');
+        }
+      }
+      // Building / tall tower collision while flying low (skips ocean, shoreline, and low street props)
       if (this.y < 140) {
-        g.world.resolve(this.x, this.z, this.spec.radius, this.y + 1.2, _po);
+        const fuselageR = Math.min(this.spec.radius * 0.45, 2.6);
+        const isAirborne = !f.onGround || this.type === 'seaplane';
+        g.world.resolve(this.x, this.z, fuselageR, this.y + 1.4, _po, isAirborne);
         if (_po.hit) {
-          if (f.airspeed > 20) {
+          if (f.airspeed > 28 && !f.onGround && _po.depth > 0.35) {
             this.explode(g);
             return;
           }
           this.x = _po.x; this.z = _po.z;
           f.x = this.x; f.z = this.z;
-          f.vx *= -0.25; f.vz *= -0.25;
+          f.vx *= 0.35; f.vz *= 0.35;
         }
       }
       if (res.crashed) {

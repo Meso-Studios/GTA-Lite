@@ -37,6 +37,7 @@ export interface CityData {
   setNight(n: number): void;
   setRtx(enabled: boolean): void;
   setMicrotextures(enabled: boolean): void;
+  setGrassVisible(visible: boolean): void;
   ocean: THREE.Mesh;
 }
 
@@ -822,6 +823,9 @@ export function buildCity(): CityData {
     },
     setMicrotextures(enabled: boolean) {
       microtextures.setEnabled(enabled);
+    },
+    setGrassVisible(visible: boolean) {
+      grassField.setVisible(visible);
     },
     update(dt: number, time: number) {
       void dt;

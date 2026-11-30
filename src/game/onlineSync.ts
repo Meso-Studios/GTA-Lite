@@ -61,10 +61,32 @@ function makeOnlinePlayerLook(id: string, colorHex: string): Look {
   };
 }
 
+function safeNum(v: unknown, fallback = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function drawRoundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
 function lerpAngle(a: number, b: number, t: number): number {
-  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  const sa = Number.isFinite(a) ? a : 0;
+  const sb = Number.isFinite(b) ? b : 0;
+  let diff = ((sb - sa + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
-  return a + diff * t;
+  return sa + diff * t;
 }
 
 interface RemoteEntity {
@@ -166,15 +188,19 @@ export class OnlineWorldSync {
   removePlayer(id: string) {
     const e = this.entities.get(id);
     if (!e) return;
-    this.scene.remove(e.rig.root);
-    disposeHumanRig(e.rig);
-    if (e.veh) {
-      this.scene.remove(e.veh.group);
-      disposeVehicleModel(e.veh);
+    try {
+      this.scene.remove(e.rig.root);
+      disposeHumanRig(e.rig);
+      if (e.veh) {
+        this.scene.remove(e.veh.group);
+        disposeVehicleModel(e.veh);
+      }
+      this.scene.remove(e.labelSprite);
+      e.labelTex.dispose();
+      (e.labelSprite.material as THREE.SpriteMaterial).dispose();
+    } catch {
+      // Ignore cleanup errors on already-disposed resources
     }
-    this.scene.remove(e.labelSprite);
-    e.labelTex.dispose();
-    (e.labelSprite.material as THREE.SpriteMaterial).dispose();
     this.entities.delete(id);
   }
 
@@ -185,53 +211,61 @@ export class OnlineWorldSync {
   }
 
   private spawnEntity(p: OnlinePlayerState) {
-    const rig = createHuman(makeOnlinePlayerLook(p.id, p.color));
-    rig.root.position.set(p.x, p.y, p.z);
-    rig.root.rotation.y = p.yaw;
-    this.scene.add(rig.root);
+    try {
+      const px = safeNum(p.x, 0);
+      const py = safeNum(p.y, 0.16);
+      const pz = safeNum(p.z, 0);
+      const pyaw = safeNum(p.yaw, 0);
+      const rig = createHuman(makeOnlinePlayerLook(p.id, p.color || '#38bdf8'));
+      rig.root.position.set(px, py, pz);
+      rig.root.rotation.y = pyaw;
+      this.scene.add(rig.root);
 
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 144;
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.SpriteMaterial({
-      map: tex,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const sprite = new THREE.Sprite(mat);
-    sprite.renderOrder = 50;
-    sprite.scale.set(2.05, 0.58, 1);
-    sprite.position.set(p.x, p.y + 2.38, p.z);
-    this.scene.add(sprite);
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 144;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.renderOrder = 50;
+      sprite.scale.set(2.05, 0.58, 1);
+      sprite.position.set(px, py + 2.38, pz);
+      this.scene.add(sprite);
 
-    const entity: RemoteEntity = {
-      id: p.id,
-      state: p,
-      curX: p.x,
-      curY: p.y,
-      curZ: p.z,
-      curYaw: p.yaw,
-      curVehYaw: p.vehicleYaw,
-      rig,
-      veh: null,
-      vehType: null,
-      vehPaint: p.vehiclePaint,
-      wheelAngle: 0,
-      labelSprite: sprite,
-      labelCanvas: canvas,
-      labelTex: tex,
-      lastLabelKey: '',
-      emoteText: p.lastEmote?.text ?? null,
-      emoteUntil: p.lastEmote ? Date.now() + 4500 : 0,
-      recoil: 0,
-      flinch: 0,
-    };
+      const entity: RemoteEntity = {
+        id: p.id,
+        state: p,
+        curX: px,
+        curY: py,
+        curZ: pz,
+        curYaw: pyaw,
+        curVehYaw: safeNum(p.vehicleYaw, 0),
+        rig,
+        veh: null,
+        vehType: null,
+        vehPaint: safeNum(p.vehiclePaint, 0x2563eb),
+        wheelAngle: 0,
+        labelSprite: sprite,
+        labelCanvas: canvas,
+        labelTex: tex,
+        lastLabelKey: '',
+        emoteText: p.lastEmote?.text ?? null,
+        emoteUntil: p.lastEmote ? Date.now() + 4500 : 0,
+        recoil: 0,
+        flinch: 0,
+      };
 
-    this.redrawLabel(entity, true);
-    this.entities.set(p.id, entity);
+      this.redrawLabel(entity, true);
+      this.entities.set(p.id, entity);
+    } catch {
+      // Never crash game loop if a remote avatar fails to build
+    }
   }
 
   private redrawLabel(e: RemoteEntity, force = false) {
@@ -256,8 +290,7 @@ export class OnlineWorldSync {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
       ctx.strokeStyle = e.state.color;
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(bx, 6, tw, 42, 12);
+      drawRoundRect(ctx, bx, 6, tw, 42, 12);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#f8fafc';
@@ -274,8 +307,7 @@ export class OnlineWorldSync {
     ctx.fillStyle = 'rgba(9, 13, 22, 0.86)';
     ctx.strokeStyle = e.state.passive ? '#94a3b8' : e.state.color;
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, badgeW, badgeH, 12);
+    drawRoundRect(ctx, bx, by, badgeW, badgeH, 12);
     ctx.fill();
     ctx.stroke();
 
@@ -299,14 +331,12 @@ export class OnlineWorldSync {
     const barW = badgeW - 32;
     const barH = 8;
     ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, 4);
+    drawRoundRect(ctx, barX, barY, barW, barH, 4);
     ctx.fill();
 
     ctx.fillStyle = hpPct > 0.5 ? '#22c55e' : hpPct > 0.25 ? '#f59e0b' : '#ef4444';
     if (hpPct > 0) {
-      ctx.beginPath();
-      ctx.roundRect(barX, barY, Math.max(6, barW * hpPct), barH, 4);
+      drawRoundRect(ctx, barX, barY, Math.max(6, barW * hpPct), barH, 4);
       ctx.fill();
     }
 
@@ -314,85 +344,90 @@ export class OnlineWorldSync {
   }
 
   update(dt: number, localInteriorKind: string | null, cameraPos: THREE.Vector3) {
-    const smooth = 1 - Math.exp(-Math.min(0.2, dt) * 12);
+    const smooth = 1 - Math.exp(-Math.min(0.2, Math.max(0.001, dt)) * 12);
     const now = Date.now();
 
     for (const e of this.entities.values()) {
-      const s = e.state;
-      // Smooth interpolation with light dead-reckoning
-      e.curX += (s.x - e.curX) * smooth;
-      e.curY += (s.y - e.curY) * smooth;
-      e.curZ += (s.z - e.curZ) * smooth;
-      e.curYaw = lerpAngle(e.curYaw, s.yaw, smooth);
-      e.curVehYaw = lerpAngle(e.curVehYaw, s.vehicleYaw, smooth);
-      e.recoil = Math.max(0, e.recoil - dt * 6);
-      e.flinch = Math.max(0, e.flinch - dt * 5);
+      try {
+        const s = e.state;
+        const tx = safeNum(s.x, e.curX);
+        const ty = safeNum(s.y, e.curY);
+        const tz = safeNum(s.z, e.curZ);
+        e.curX += (tx - e.curX) * smooth;
+        e.curY += (ty - e.curY) * smooth;
+        e.curZ += (tz - e.curZ) * smooth;
+        e.curYaw = lerpAngle(e.curYaw, safeNum(s.yaw, e.curYaw), smooth);
+        e.curVehYaw = lerpAngle(e.curVehYaw, safeNum(s.vehicleYaw, e.curVehYaw), smooth);
+        e.recoil = Math.max(0, e.recoil - dt * 6);
+        e.flinch = Math.max(0, e.flinch - dt * 5);
 
-      const sameSpace = (s.interiorKind ?? null) === (localInteriorKind ?? null);
+        const sameSpace = (s.interiorKind ?? null) === (localInteriorKind ?? null);
 
-      if (!sameSpace) {
-        e.rig.root.visible = false;
-        if (e.veh) e.veh.group.visible = false;
-        e.labelSprite.visible = false;
-        continue;
-      }
+        if (!sameSpace) {
+          e.rig.root.visible = false;
+          if (e.veh) e.veh.group.visible = false;
+          e.labelSprite.visible = false;
+          continue;
+        }
 
-      if (s.inVehicle) {
-        const vType: VehicleType = VALID_VEH_TYPES.has(s.vehicleType as VehicleType)
-          ? (s.vehicleType as VehicleType)
-          : 'sedan';
-        if (!e.veh || e.vehType !== vType || e.vehPaint !== s.vehiclePaint) {
-          if (e.veh) {
-            this.scene.remove(e.veh.group);
-            disposeVehicleModel(e.veh);
+        if (s.inVehicle) {
+          const vType: VehicleType = VALID_VEH_TYPES.has(s.vehicleType as VehicleType)
+            ? (s.vehicleType as VehicleType)
+            : 'sedan';
+          if (!e.veh || e.vehType !== vType || e.vehPaint !== s.vehiclePaint) {
+            if (e.veh) {
+              this.scene.remove(e.veh.group);
+              disposeVehicleModel(e.veh);
+            }
+            e.veh = buildVehicle(vType, safeNum(s.vehiclePaint, 0x2563eb) || 0x2563eb, false);
+            e.vehType = vType;
+            e.vehPaint = safeNum(s.vehiclePaint, 0x2563eb);
+            this.scene.add(e.veh.group);
           }
-          e.veh = buildVehicle(vType, s.vehiclePaint || 0x2563eb, false);
-          e.vehType = vType;
-          e.vehPaint = s.vehiclePaint;
-          this.scene.add(e.veh.group);
+          e.rig.root.visible = false;
+          e.veh.group.visible = true;
+          e.veh.group.position.set(e.curX, e.curY, e.curZ);
+          e.veh.group.rotation.y = e.curVehYaw;
+          e.wheelAngle += safeNum(s.vehicleSpeed, 0) * dt * 2.4;
+          for (const w of e.veh.wheels) {
+            w.spin.rotation.x = e.wheelAngle;
+          }
+          e.labelSprite.position.set(e.curX, e.curY + 2.92, e.curZ);
+        } else {
+          if (e.veh) e.veh.group.visible = false;
+          e.rig.root.visible = true;
+          e.rig.root.position.set(e.curX, e.curY, e.curZ);
+          e.rig.root.rotation.y = e.curYaw;
+
+          const gunKind: GunKind | null = VALID_GUN_KINDS.has(s.weapon as GunKind)
+            ? (s.weapon as GunKind)
+            : null;
+          setWeapon(e.rig, s.dead ? null : gunKind);
+
+          const speed = Math.hypot(safeNum(s.vx, 0), safeNum(s.vz, 0));
+          animateHuman(e.rig, dt, {
+            mode: s.dead ? 'dead' : 'stand',
+            speed,
+            aim: s.aiming ? 1 : gunKind ? 0.35 : 0,
+            aimPitch: 0,
+            punch: 0,
+            crouch: Boolean(s.crouching),
+            recoil: e.recoil,
+            flinch: e.flinch,
+            waveGreet: Boolean(e.emoteText && now < e.emoteUntil && s.lastEmote?.id === 'wave'),
+          });
+          e.labelSprite.position.set(e.curX, e.curY + (s.crouching ? 1.85 : 2.38), e.curZ);
         }
-        e.rig.root.visible = false;
-        e.veh.group.visible = true;
-        e.veh.group.position.set(e.curX, e.curY, e.curZ);
-        e.veh.group.rotation.y = e.curVehYaw;
-        e.wheelAngle += s.vehicleSpeed * dt * 2.4;
-        for (const w of e.veh.wheels) {
-          w.spin.rotation.x = e.wheelAngle;
+
+        const dist = cameraPos.distanceTo(e.labelSprite.position);
+        e.labelSprite.visible = dist < 140;
+        if (e.labelSprite.visible) {
+          const sc = Math.max(0.8, Math.min(2.3, 0.8 + dist * 0.02));
+          e.labelSprite.scale.set(2.05 * sc, 0.58 * sc, 1);
+          this.redrawLabel(e, false);
         }
-        e.labelSprite.position.set(e.curX, e.curY + 2.92, e.curZ);
-      } else {
-        if (e.veh) e.veh.group.visible = false;
-        e.rig.root.visible = true;
-        e.rig.root.position.set(e.curX, e.curY, e.curZ);
-        e.rig.root.rotation.y = e.curYaw;
-
-        const gunKind: GunKind | null = VALID_GUN_KINDS.has(s.weapon as GunKind)
-          ? (s.weapon as GunKind)
-          : null;
-        setWeapon(e.rig, s.dead ? null : gunKind);
-
-        const speed = Math.hypot(s.vx, s.vz);
-        animateHuman(e.rig, dt, {
-          mode: s.dead ? 'dead' : 'stand',
-          speed,
-          aim: s.aiming ? 1 : gunKind ? 0.35 : 0,
-          aimPitch: 0,
-          punch: 0,
-          crouch: s.crouching,
-          recoil: e.recoil,
-          flinch: e.flinch,
-          waveGreet: Boolean(e.emoteText && now < e.emoteUntil && s.lastEmote?.id === 'wave'),
-        });
-        e.labelSprite.position.set(e.curX, e.curY + (s.crouching ? 1.85 : 2.38), e.curZ);
-      }
-
-      // Scale nameplate subtly with camera distance so it stays legible up to ~120m
-      const dist = cameraPos.distanceTo(e.labelSprite.position);
-      e.labelSprite.visible = dist < 140;
-      if (e.labelSprite.visible) {
-        const sc = Math.max(0.8, Math.min(2.3, 0.8 + dist * 0.02));
-        e.labelSprite.scale.set(2.05 * sc, 0.58 * sc, 1);
-        this.redrawLabel(e, false);
+      } catch {
+        // Isolate any single remote player render issue so local gameplay never crashes
       }
     }
   }

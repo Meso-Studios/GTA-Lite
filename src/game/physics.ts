@@ -213,8 +213,8 @@ export function stepFlightPhysics(
   const minY = inp.groundY + spec.gearHeight;
   if (s.y <= minY + 0.04) {
     const sinkRate = -s.vy;
-    const badAttitude = Math.abs(s.roll) > 0.62 || s.pitch < -0.42;
-    if (!wasOnGround && (sinkRate > 11.5 || (badAttitude && newSp > 18))) {
+    const badAttitude = Math.abs(s.roll) > 0.72 || s.pitch < -0.5;
+    if (!wasOnGround && (sinkRate > 15.5 || (badAttitude && newSp > 26 && sinkRate > 4.5))) {
       crashed = true;
       s.crashed = true;
       impactSpeed = Math.max(sinkRate, newSp * 0.65);

@@ -42,6 +42,12 @@ import {
   sanitizeRoomCode,
 } from './onlineProtocol';
 import {
+  createPoliceHeliState,
+  damagePoliceHeli,
+  policeHeliTargetCount,
+  stepPoliceHeliAI,
+} from './policeHelicopter';
+import {
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
   computeScaleBar,
@@ -1988,4 +1994,160 @@ test('SAN NOVA ONLINE OnlineRoomManager handles public auto-scaling, private inv
     assert.equal(overflow.room.code, 'PUBLIC-2', 'Full PUBLIC-1 should auto-scale into PUBLIC-2');
   }
 });
+
+test('elevated highway guardrails allow ground-level passage underneath and airborne planes clear ocean/edges without invisible barriers', () => {
+  const world = new World();
+  // Elevated highway guardrail (deck at DECK.H = 9.5, minY = DECK.H - 0.6 = 8.9)
+  world.addBox(-50, 50, 10, 12, DECK.H + 1.0, 'guardrail', DECK.H - 0.6);
+  // Street lamp & tree (low props)
+  world.addBox(15, 16, 15, 16, 7, 'lamp');
+  world.addBox(30, 32, 15, 17, 11, 'tree');
+  // Tall downtown skyscraper (must still block low-flying aircraft!)
+  world.addBox(-120, -90, -120, -90, 95, 'building');
+
+  const out = { x: 0, z: 0, nx: 0, nz: 0, hit: false, depth: 0, tag: '' };
+
+  // Ground vehicle driving UNDER the elevated highway at y = 0.2 must pass completely unobstructed
+  world.resolve(0, 11, 1.3, 0.2, out, false);
+  assert.equal(out.hit, false, 'Vehicles at ground level must drive freely beneath elevated highway guardrails');
+
+  // Ground vehicle driving ON the elevated highway deck at y = DECK.H must still be contained by the guardrail
+  world.resolve(0, 11, 1.3, DECK.H, out, false);
+  assert.equal(out.hit, true, 'Vehicles on the elevated deck must still collide with its guardrail');
+
+  // Airborne plane flying over the ocean (z = 950, y = 24m) must NOT hit invisible shoreline containment
+  world.resolve(0, 950, 2.4, 24, out, true);
+  assert.equal(out.hit, false, 'Airborne planes flying over ocean must never hit shoreline barriers');
+
+  // Airborne plane flying past outer street bounds (x = 5050, y = 45m) must NOT explode on an invisible wall
+  world.resolve(5050, 0, 2.4, 45, out, true);
+  assert.equal(out.hit, false, 'Airborne planes near map edge must not collide with ground boundary wall');
+
+  // Airborne plane flying past a low street lamp or tree at y = 14m must pass cleanly
+  world.resolve(15.5, 15.5, 2.2, 14, out, true);
+  assert.equal(out.hit, false, 'Airborne planes must ignore low street props');
+
+  // Airborne plane flying directly into a 95m tall skyscraper at y = 35m MUST still register a solid building collision
+  world.resolve(-105, -105, 2.4, 35, out, true);
+  assert.equal(out.hit, true, 'Airborne planes must still collide with tall solid skyscrapers');
+  assert.equal(out.tag, 'building');
+});
+
+test('Police Helicopter AI deploys at Wanted 3+, spots outdoors, engages at Wanted 4+, and crashes explosively when shot down', () => {
+  assert.equal(policeHeliTargetCount(0), 0);
+  assert.equal(policeHeliTargetCount(2), 0);
+  assert.equal(policeHeliTargetCount(3), 1);
+  assert.equal(policeHeliTargetCount(4), 1);
+  assert.equal(policeHeliTargetCount(5), 2);
+
+  const st = createPoliceHeliState(1, 0, 0, 0, 0, 1);
+  assert.equal(st.phase, 'pursuing');
+  assert.ok(st.y >= 40, 'Police helicopter should spawn at airborne cruise altitude');
+
+  // Advance AI until helicopter closes in, orbits, spots the player outdoors, and fires a burst at Wanted 4
+  let sawSpot = false;
+  let firedCount = 0;
+  for (let i = 0; i < 240; i++) {
+    const res = stepPoliceHeliAI(
+      st,
+      {
+        targetX: 0,
+        targetY: 0,
+        targetZ: 0,
+        targetGroundY: 0,
+        groundBelowHeli: 0,
+        wanted: 4,
+        targetIndoors: false,
+        playerVehicleSpeed: 0,
+      },
+      0.05,
+    );
+    if (res.spottingPlayer) sawSpot = true;
+    if (res.firedShot) firedCount++;
+  }
+  assert.equal(sawSpot, true, 'Police helicopter must acquire and spotlight an outdoor wanted player');
+  assert.ok(firedCount > 0, 'Police helicopter must fire door-gunner bursts at Wanted 4+');
+
+  // Player ducks indoors — spotlight loses lock
+  const indoorStep = stepPoliceHeliAI(
+    st,
+    {
+      targetX: 0,
+      targetY: 0,
+      targetZ: 0,
+      targetGroundY: 0,
+      groundBelowHeli: 0,
+      wanted: 4,
+      targetIndoors: true,
+      playerVehicleSpeed: 0,
+    },
+    0.05,
+  );
+  assert.equal(indoorStep.spottingPlayer, false, 'Police helicopter cannot spotlight player inside a building');
+
+  // Shoot down the helicopter -> spinning crash -> impacts ground -> explodes -> despawns
+  const dmg1 = damagePoliceHeli(st, 100);
+  assert.equal(dmg1.damaged, true);
+  assert.equal(dmg1.startedCrash, false);
+  const dmg2 = damagePoliceHeli(st, 220);
+  assert.equal(dmg2.startedCrash, true);
+  assert.equal(st.phase, 'crashing');
+
+  let exploded = false;
+  let despawned = false;
+  for (let i = 0; i < 500; i++) {
+    const res = stepPoliceHeliAI(
+      st,
+      {
+        targetX: 0,
+        targetY: 0,
+        targetZ: 0,
+        targetGroundY: 0,
+        groundBelowHeli: 0,
+        wanted: 4,
+        targetIndoors: false,
+        playerVehicleSpeed: 0,
+      },
+      0.1,
+    );
+    if (res.justExploded) exploded = true;
+    if (res.despawn) {
+      despawned = true;
+      break;
+    }
+  }
+  assert.equal(exploded, true, 'Shot-down police helicopter must explode on ground impact');
+  assert.equal(st.phase, 'crashed');
+  assert.equal(despawned, true, 'Crashed police helicopter wreckage must despawn after lingering');
+});
+
+test('OnlineRoomManager event ring-buffer and stale HTTP player pruning support hybrid WebSocket + HTTP multiplayer', () => {
+  const mgr = new OnlineRoomManager();
+  const jWs = mgr.joinPlayer('PUBLIC-1', 'public', 'ws_user', 'WsDriver', '#38bdf8', false, true, 1000);
+  const jHttp = mgr.joinPlayer('PUBLIC-1', 'public', 'http_user', 'HttpDriver', '#22c55e', false, true, 1000);
+  assert.equal(jWs.ok, true);
+  assert.equal(jHttp.ok, true);
+
+  // Room event ring buffer delivers events strictly after cursor
+  const ev1 = mgr.pushRoomEvent('PUBLIC-1', 'emote', { playerId: 'ws_user', name: 'WsDriver', emote: 'wave' });
+  const ev2 = mgr.pushRoomEvent('PUBLIC-1', 'chat', { message: { id: 'c1', playerId: 'ws_user', name: 'WsDriver', color: '#38bdf8', text: 'yo', ts: 1600 } });
+  assert.ok(ev1 && ev2 && ev2.seq > ev1.seq);
+
+  const delta = mgr.getRoomEventsSince('PUBLIC-1', ev1!.seq);
+  assert.equal(delta.length, 1);
+  assert.equal(delta[0].seq, ev2!.seq);
+
+  // Refresh http_user at t=10000 while ws_user stays protected by activeWsIds
+  mgr.updatePlayer('PUBLIC-1', 'http_user', { x: 42, z: 18 }, 10000);
+  const prunedEarly = mgr.pruneStalePlayers(new Set(['ws_user']), 14000, 20000);
+  assert.equal(prunedEarly.length, 0, 'Active HTTP player within idle window must not be pruned');
+
+  // After idle timeout passes, HTTP player is pruned while WS player remains
+  const prunedLate = mgr.pruneStalePlayers(new Set(['ws_user']), 14000, 30000);
+  assert.equal(prunedLate.length, 1);
+  assert.equal(prunedLate[0].removed.id, 'http_user');
+  assert.equal(mgr.rooms.get('PUBLIC-1')?.players.has('ws_user'), true);
+  assert.equal(mgr.rooms.get('PUBLIC-1')?.players.has('http_user'), false);
+});
+
 

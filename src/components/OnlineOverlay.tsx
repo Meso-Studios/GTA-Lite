@@ -151,7 +151,7 @@ export function OnlineOverlay({
                 online.connected
                   ? 'bg-emerald-400'
                   : online.connecting
-                  ? 'bg-amber-400 animate-pulse'
+                  ? 'bg-amber-400'
                   : 'bg-zinc-500'
               }`}
             />

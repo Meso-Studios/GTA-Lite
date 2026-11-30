@@ -28,7 +28,7 @@ function gantrySign(c: BCtx, axis: 'x' | 'z', x: number, y: number, z: number, s
     const px = axis === 'x' ? x : x + s * (spanW / 2 + 1.2);
     const pz = axis === 'x' ? z + s * (spanW / 2 + 1.2) : z;
     c.b.add('propMetal', cyl(0.32, 0.4, h, px, y, pz, STEEL, 8), ch);
-    c.world.addCircle(px, pz, 0.45, y + h, 'gantry');
+    c.world.addCircle(px, pz, 0.45, y + h, 'gantry', y);
   }
   if (axis === 'x') {
     c.b.add('propMetal', box(0.42, 0.65, spanW + 2.8, x, y + h - 0.5, z, STEEL), ch);
@@ -77,12 +77,12 @@ function straight(c: BCtx, axis: 'x' | 'z', fixed: number, a0: number, a1: numbe
         c.b.add('prop', box(sl, 1.15, 0.45, sm, H, fixed + off, CONC), ch);
         c.b.add('propMetal', box(sl, 0.12, 0.16, sm, H + 1.15, fixed + off, STEEL), ch);
         c.b.add('propMetal', box(sl, 0.06, 0.12, sm, H + 0.62, fixed + off, STEEL), ch);
-        c.world.addBox(s0, s1, fixed + off - 0.65, fixed + off + 0.65, H + 1.6);
+        c.world.addBox(s0, s1, fixed + off - 0.65, fixed + off + 0.65, H + 1.6, 'guardrail', H - 0.6);
       } else {
         c.b.add('prop', box(0.45, 1.15, sl, fixed + off, H, sm, CONC), ch);
         c.b.add('propMetal', box(0.16, 0.12, sl, fixed + off, H + 1.15, sm, STEEL), ch);
         c.b.add('propMetal', box(0.12, 0.06, sl, fixed + off, H + 0.62, sm, STEEL), ch);
-        c.world.addBox(fixed + off - 0.65, fixed + off + 0.65, s0, s1, H + 1.6);
+        c.world.addBox(fixed + off - 0.65, fixed + off + 0.65, s0, s1, H + 1.6, 'guardrail', H - 0.6);
       }
     }
   }

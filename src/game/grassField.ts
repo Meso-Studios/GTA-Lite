@@ -83,9 +83,9 @@ export function createGrassTuftGeometry(): THREE.BufferGeometry {
     const rad = b === 0 ? 0.0 : 0.08 + (b % 3) * 0.055;
     const bx = Math.cos(angle) * rad;
     const bz = Math.sin(angle) * rad;
-    const bladeH = 0.27 + (b % 3) * 0.075;
-    const baseHalfW = 0.032 + (b % 2) * 0.008;
-    const arch = 0.085 + (b % 3) * 0.038;
+    const bladeH = 0.29 + (b % 3) * 0.08;
+    const baseHalfW = 0.042 + (b % 2) * 0.01;
+    const arch = 0.09 + (b % 3) * 0.04;
 
     const dirX = Math.cos(angle);
     const dirZ = Math.sin(angle);
@@ -151,6 +151,7 @@ export interface GrassFieldHandle {
   tuftCount: number;
   bladeCount: number;
   update(time: number): void;
+  setVisible(visible: boolean): void;
 }
 
 /**
@@ -216,7 +217,7 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
       if (t !== 'P' && t !== 'R') continue;
       const bx = blockCenter(bi);
       const bz = blockCenter(bj);
-      const count = t === 'P' ? 5600 : 340;
+      const count = t === 'P' ? 1850 : 120;
       for (let i = 0; i < count; i++) {
         pushTuft(
           bx + rng.range(-INNER_HALF + 1.1, INNER_HALF - 1.1),
@@ -229,7 +230,7 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
 
   // 2. Suburban lawns (Palm Crest, Oakridge, Sunset Estates, Pinewood Hills)
   for (const sub of SUBURBAN_ZONES) {
-    for (let i = 0; i < 620; i++) {
+    for (let i = 0; i < 200; i++) {
       pushTuft(
         rng.range(sub.x0 + 5, sub.x1 - 5),
         rng.range(sub.z0 + 5, sub.z1 - 5),
@@ -239,7 +240,7 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
   }
 
   // 3. Lush green perimeter hills & roadside meadows around downtown
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 760; i++) {
     const ang = rng.range(-Math.PI * 0.95, Math.PI * 0.25);
     const rad = rng.range(545, 1480);
     pushTuft(Math.cos(ang) * rad, Math.sin(ang) * rad, true);
@@ -247,7 +248,7 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
 
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, pts.length));
   mesh.castShadow = false;
-  mesh.receiveShadow = true;
+  mesh.receiveShadow = false;
   mesh.frustumCulled = false;
 
   const dummy = new THREE.Object3D();
@@ -275,6 +276,9 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
     bladeCount: pts.length * 9,
     update(time: number) {
       windUniform.value = time;
+    },
+    setVisible(visible: boolean) {
+      mesh.visible = visible;
     },
   };
 }
