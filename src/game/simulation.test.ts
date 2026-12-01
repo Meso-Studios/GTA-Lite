@@ -112,12 +112,17 @@ import {
   DLSS_PRESETS,
   HITZONE_MULTIPLIERS,
   clampCameraSettings,
+  CAM_PITCH_MIN,
+  CAM_PITCH_MAX,
+  clampCamPitch,
   clampDlssSharpness,
   computeDlssRenderSize,
+  computeVerticalLookParams,
   cycleCameraViewMode,
   cycleShoulderSide,
   evaluateBallisticHit,
 } from './dlssSim';
+import { SPECIES_SCALE_RANGES, generateCrestTreePlacements } from './crestForestMath';
 import { makeFaceTraits } from './humans';
 import { Rng } from './config';
 import { ROOM_SPECS, buildInteriors } from './interiors';
@@ -2622,6 +2627,67 @@ test('CrowdFlow engine streams pedestrians and traffic in and out of beaches, pa
   const nearPlaza = nearbyFlowSpots(0, -88, 220);
   assert.ok(nearPlaza.some((s) => s.id === 'cathedral_plaza'));
 });
+
+test('True vertical look-up camera reaches ~85° upward without gimbal lock and smoothly avoids ground clipping', () => {
+  assert.ok(CAM_PITCH_MIN <= -1.45 && CAM_PITCH_MIN > -Math.PI / 2, `CAM_PITCH_MIN (${CAM_PITCH_MIN}) must allow near-vertical upward look without gimbal lock`);
+  assert.ok(Math.cos(CAM_PITCH_MIN) > 0.08, 'cos(CAM_PITCH_MIN) must stay safely above zero to prevent lookAt gimbal lock');
+  assert.equal(clampCamPitch(-2.5), CAM_PITCH_MIN);
+  assert.equal(clampCamPitch(2.5), CAM_PITCH_MAX);
+  assert.equal(clampCamPitch(-1.42), -1.42);
+
+  // Horizontal look leaves third-person follow distance unchanged
+  const level = computeVerticalLookParams(0.15, 4.6, 1, false, false);
+  assert.equal(level.upFactor, 0);
+  assert.equal(level.followDist, 4.6);
+  assert.equal(level.extraShoulder, 0);
+
+  // Steep vertical upward look pulls camera cleanly beside shoulder & lifts pivot for unobstructed sky view
+  const straightUp = computeVerticalLookParams(CAM_PITCH_MIN, 4.6, 1, false, false);
+  assert.ok(straightUp.upFactor > 0.99);
+  assert.ok(straightUp.followDist < 2.0, `Expected tightened 3rd-person distance when looking straight up, got ${straightUp.followDist}`);
+  assert.ok(straightUp.extraShoulder > 0.35, `Expected shoulder clearance offset, got ${straightUp.extraShoulder}`);
+  assert.ok(straightUp.extraPivotY > 0.2, `Expected pivot lift, got ${straightUp.extraPivotY}`);
+
+  // First-person mode keeps distance untouched
+  const fpUp = computeVerticalLookParams(CAM_PITCH_MIN, 0.14, 1, true, false);
+  assert.equal(fpUp.followDist, 0.14);
+  assert.equal(fpUp.extraShoulder, 0);
+});
+
+test('Crest forests densely pack all hill crests, Redwood Crest, and Mount Nova timberline with to-scale species variations', () => {
+  const trees = generateCrestTreePlacements();
+  assert.ok(trees.length >= 4200, `Expected >=4200 densely packed crest trees, got ${trees.length}`);
+
+  // High-elevation crest coverage (fixing legacy gy > 54 cutoff!)
+  const above55m = trees.filter((t) => t.y >= 55);
+  const above90m = trees.filter((t) => t.y >= 90);
+  assert.ok(above55m.length >= 900, `Expected >=900 trees on crests >=55m, got ${above55m.length}`);
+  assert.ok(above90m.length >= 200, `Expected >=200 alpine trees on high ridges >=90m, got ${above90m.length}`);
+
+  // All 5 species archetypes must be well represented with true-to-scale heights
+  const bySpecies = new Map<string, typeof trees>();
+  const foliageHues = new Set<number>();
+  for (const t of trees) {
+    assert.equal(isOceanAt(t.x, t.z), false, `Tree placed in ocean at (${t.x}, ${t.z})`);
+    assert.equal(isOnOuterHighway(t.x, t.z, 26), false, `Tree placed on outer highway at (${t.x}, ${t.z})`);
+    foliageHues.add(t.foliageHex);
+    const arr = bySpecies.get(t.species) ?? [];
+    arr.push(t);
+    bySpecies.set(t.species, arr);
+  }
+
+  for (const sp of Object.keys(SPECIES_SCALE_RANGES)) {
+    const list = bySpecies.get(sp) ?? [];
+    assert.ok(list.length >= 300, `Expected >=300 trees of species ${sp}, got ${list.length}`);
+  }
+
+  // Towering to-scale Coast Redwoods (30m–62m)
+  const matureRedwoods = (bySpecies.get('redwood') ?? []).filter((t) => !t.understory);
+  const maxRedwoodH = Math.max(...matureRedwoods.map((t) => t.heightM));
+  assert.ok(maxRedwoodH >= 54, `Expected giant redwoods reaching >=54m (~180ft), got max ${maxRedwoodH}m`);
+  assert.ok(foliageHues.size >= 16, `Expected rich foliage color variation (>=16 hues), got ${foliageHues.size}`);
+});
+
 
 
 

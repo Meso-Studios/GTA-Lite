@@ -24,6 +24,7 @@ import { buildRealisticGrassField } from './grassField';
 import { buildRuralFarmsAndForestDetail } from './ruralFarms';
 import { buildWorldOverhaul } from './worldOverhaul';
 import { DepartingFlightManager } from './flightTraffic';
+import { buildCrestForests } from './crestForests';
 
 export interface ParkingSpot { x: number; z: number; yaw: number; used: boolean; id: number; police?: boolean }
 export interface CityData {
@@ -786,10 +787,12 @@ export function buildCity(): CityData {
     ctx.doors.push({ x: br.x, z: br.z, yaw: br.doorYaw, name: br.name, kind: 'bank' });
   }
 
-  // ---------------------------------------------------------------- build batches & real 3D grass blades
+  // ---------------------------------------------------------------- build batches, real 3D grass blades & dense to-scale crest forests
   batch.build(group, mats);
   const grassField = buildRealisticGrassField(world, rng);
   group.add(grassField.mesh);
+  const crestForests = buildCrestForests(world, isClearNaturalSpot);
+  group.add(crestForests.group);
 
   // instanced traffic lenses
   const lens = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), lensPos.length);
@@ -1033,27 +1036,28 @@ function buildOuterLandmarks(c: BCtx, rng: Rng) {
   buildNaturalForestsAndBeaches(c.b, c, rng);
 }
 
-function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
+function isClearNaturalSpot(x: number, z: number): boolean {
   const ap = DECK.AIRPORT;
-  const isClearNaturalSpot = (x: number, z: number): boolean => {
-    if (Math.abs(x) < 740 && z > -740 && z < 660) return false;
-    if (isOceanAt(x, z)) return false;
-    if (isInSuburbanZone(x, z, 24)) return false;
-    if (isInMilitaryBase(x, z, 55)) return false;
-    if (isInCampsite(x, z, 40)) return false;
-    if (villageAt(x, z, 45)) return false;
-    if (farmAt(x, z, 20)) return false;
-    if (nearestRuralGasStation(x, z).dist < 78) return false;
-    if (x >= ap.x0 - 45 && x <= ap.x1 + 45 && z >= ap.z0 - 45 && z <= ap.z1 + 55) return false;
-    if (isOnOuterHighway(x, z, 32)) return false;
-    if (Math.hypot(x - 0, z - -3400) < 42) return false; // Observatory
-    if (Math.hypot(x - -2200, z - 1200) < 85) return false; // Oasis
-    if (Math.hypot(x - MOUNT_NOVA.overlookX, z - MOUNT_NOVA.overlookZ) < 65) return false;
-    for (const np of NATIONAL_PARKS) {
-      if (Math.hypot(x - np.visitorX, z - np.visitorZ) < 85) return false;
-    }
-    return true;
-  };
+  if (Math.abs(x) < 740 && z > -740 && z < 660) return false;
+  if (isOceanAt(x, z)) return false;
+  if (isInSuburbanZone(x, z, 24)) return false;
+  if (isInMilitaryBase(x, z, 55)) return false;
+  if (isInCampsite(x, z, 40)) return false;
+  if (villageAt(x, z, 45)) return false;
+  if (farmAt(x, z, 20)) return false;
+  if (nearestRuralGasStation(x, z).dist < 78) return false;
+  if (x >= ap.x0 - 45 && x <= ap.x1 + 45 && z >= ap.z0 - 45 && z <= ap.z1 + 55) return false;
+  if (isOnOuterHighway(x, z, 32)) return false;
+  if (Math.hypot(x - 0, z - -3400) < 42) return false; // Observatory
+  if (Math.hypot(x - -2200, z - 1200) < 85) return false; // Oasis
+  if (Math.hypot(x - MOUNT_NOVA.overlookX, z - MOUNT_NOVA.overlookZ) < 65) return false;
+  for (const np of NATIONAL_PARKS) {
+    if (Math.hypot(x - np.visitorX, z - np.visitorZ) < 85) return false;
+  }
+  return true;
+}
+
+function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
   void CAMPSITE_ZONE; void MILITARY_BASE; void VILLAGE_ZONES;
 
   // Place iconic beach props, coastal palms, shade umbrellas & boulders across the new natural beaches
@@ -1112,7 +1116,7 @@ function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
       const tz = fz.cz + Math.sin(ang) * fz.rz * rad;
       if (!isClearNaturalSpot(tx, tz)) continue;
       const gy = terrainHeightAt(tx, tz);
-      if (gy < 0.25 || gy > 54) continue;
+      if (gy < 0.25 || gy > 185) continue;
       // Mix primary biome species with occasional oak/pine understory variation for genuine woodland realism
       const primary = fz.biome === 'palm' ? 2 : fz.biome === 'oak' ? 0 : 1;
       const kind = i % 5 === 0 && fz.biome !== 'palm' ? (primary === 1 ? 0 : 1) : primary;

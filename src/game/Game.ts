@@ -92,8 +92,10 @@ import {
   type QualityTier,
   DEFAULT_CAMERA_SETTINGS,
   DLSS_PRESETS,
+  clampCamPitch,
   clampCameraSettings,
   clampDlssSharpness,
+  computeVerticalLookParams,
   cycleCameraViewMode,
   cycleShoulderSide,
 } from './dlssSim';
@@ -624,7 +626,7 @@ export class Game {
     });
     this.glbUnsub = onGlbAssetReady(() => this.syncGlbAssets());
     for (let i = 0; i < 12; i++) {
-      const l = new THREE.PointLight(0xfffaf2, 0, 44, 1.12);
+      const l = new THREE.PointLight(0xfff4e4, 0, 22, 1.65);
       this.scene.add(l);
       this.intLights.push(l);
     }
@@ -2379,7 +2381,7 @@ export class Game {
     this.shakeAmt = Math.max(this.shakeAmt, scaled);
   }
   kick(a: number) {
-    this.camPitch = clamp(this.camPitch + a, -0.5, 1.3);
+    this.camPitch = clampCamPitch(this.camPitch + a);
     this.recoilT = Math.min(1, this.recoilT + 0.72);
   }
   addPed(p: Ped) {
@@ -3148,24 +3150,25 @@ export class Game {
     U.time.value = this.time;
     (this.scene.fog as THREE.Fog).color.copy(hor).lerp(top, 0.08).multiplyScalar(0.95);
     if (this.interior) {
-      // Bright, airy, sunlit architectural interior lighting tracking player elevation across all 24 skyscraper floors
+      // Balanced, warm architectural interior lighting with natural contrast (never washed out)
       const fy = this.player.y;
-      this.hemi.color.setHex(0xffffff);
-      this.hemi.groundColor.setHex(0xd8cfc2);
-      this.hemi.intensity = 1.58;
-      this.sun.position.set(this.interior.room.cx + 36, fy + 40, this.interior.room.cz + 30);
+      const openBalcony = this.interior.room.kind === 'cathedral' || this.interior.room.kind === 'apartment';
+      this.hemi.color.setHex(openBalcony ? 0xf2f6fc : 0xfbf5ec);
+      this.hemi.groundColor.setHex(0x6e665c);
+      this.hemi.intensity = openBalcony ? 0.64 : 0.54;
+      this.sun.position.set(this.interior.room.cx + 42, fy + 48, this.interior.room.cz + 38);
       this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
-      this.sun.color.setHex(0xfff9f0);
-      this.sun.intensity = 1.65;
-      this.bounceLight.position.set(this.interior.room.cx - 34, fy + 18, this.interior.room.cz - 24);
+      this.sun.color.setHex(0xfff3df);
+      this.sun.intensity = openBalcony ? 0.78 : 0.56;
+      this.bounceLight.position.set(this.interior.room.cx - 34, fy + 16, this.interior.room.cz - 24);
       this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
-      this.bounceLight.color.setHex(0xf0f6ff);
-      this.bounceLight.intensity = 0.78;
-      this.rimLight.intensity = 0.44;
+      this.bounceLight.color.setHex(0xdce8f8);
+      this.bounceLight.intensity = 0.22;
+      this.rimLight.intensity = 0.14;
       this.neonLight.intensity = 0;
       this.neonLight2.intensity = 0;
-      this.renderer.toneMappingExposure = 1.24;
-      (this.scene as any).environmentIntensity = 0.58;
+      this.renderer.toneMappingExposure = 1.00;
+      (this.scene as any).environmentIntensity = 0.28;
     } else {
       this.hemi.color.set(0x4a66a2).lerp(new THREE.Color(0xe6f4ff), day).lerp(new THREE.Color(0xffc9a0), dusk * 0.30);
       this.hemi.groundColor.set(0x283040).lerp(new THREE.Color(0xb2a088), day);
@@ -3412,7 +3415,7 @@ export class Game {
       mode: 'stand',
       speed: horizSp,
       aim: aiming ? 1 : 0,
-      aimPitch: clamp(-this.camPitch * 0.9 + 0.2, -0.5, 0.7),
+      aimPitch: clamp(-this.camPitch * 0.92 + 0.15, -0.55, 1.42),
       punch: p.punchT,
       punchMove: p.punchMove,
       boxingGuard: fistGuard,
@@ -3435,28 +3438,29 @@ export class Game {
     const sens = 0.0044 * zoomScale;
     if (this.touch.lookDx || this.touch.lookDy) {
       this.camYaw -= this.touch.lookDx * sens * 1.15;
-      this.camPitch = clamp(this.camPitch + this.touch.lookDy * sens * 1.0, -0.55, 1.3);
+      this.camPitch = clampCamPitch(this.camPitch + this.touch.lookDy * sens * 1.0);
+      this.lastMouse = this.time;
       this.touch.lookDx = 0;
       this.touch.lookDy = 0;
     }
     if (k.locked && !this.mobileMode) {
       this.camYaw -= k.dx * sens;
-      this.camPitch = clamp(this.camPitch + k.dy * sens, -0.55, 1.3);
+      this.camPitch = clampCamPitch(this.camPitch + k.dy * sens);
       if (k.dx || k.dy) this.lastMouse = this.time;
     } else if (this.state === 'playing' && this.lockFailed && !this.mobileMode) {
       // fallback: edge steering when pointer lock is unavailable
       const W = window.innerWidth, H = window.innerHeight;
       const ox = (k.mx - W / 2) / (W / 2), oy = (k.my - H / 2) / (H / 2);
       if (Math.abs(ox) > 0.35) { this.camYaw -= Math.sign(ox) * (Math.abs(ox) - 0.35) * 3 * dt; this.lastMouse = this.time; }
-      if (Math.abs(oy) > 0.4) this.camPitch = clamp(this.camPitch + Math.sign(oy) * (Math.abs(oy) - 0.4) * 1.6 * dt, -0.55, 1.3);
+      if (Math.abs(oy) > 0.4) { this.camPitch = clampCamPitch(this.camPitch + Math.sign(oy) * (Math.abs(oy) - 0.4) * 1.9 * dt); this.lastMouse = this.time; }
     }
     k.dx = 0; k.dy = 0;
     const ar = 1.9 * dt;
     if (k.keys.has('ArrowLeft')) { this.camYaw += ar; this.lastMouse = this.time; }
     if (k.keys.has('ArrowRight')) { this.camYaw -= ar; this.lastMouse = this.time; }
     if (!this.player.vehicle?.spec.isAircraft) {
-      if (k.keys.has('ArrowUp')) this.camPitch = clamp(this.camPitch - ar * 0.6, -0.55, 1.3);
-      if (k.keys.has('ArrowDown')) this.camPitch = clamp(this.camPitch + ar * 0.6, -0.55, 1.3);
+      if (k.keys.has('ArrowUp')) { this.camPitch = clampCamPitch(this.camPitch - ar * 0.85); this.lastMouse = this.time; }
+      if (k.keys.has('ArrowDown')) { this.camPitch = clampCamPitch(this.camPitch + ar * 0.85); this.lastMouse = this.time; }
     }
   }
 
@@ -3547,6 +3551,16 @@ export class Game {
         this.emitHud(true);
         return;
       }
+      // Always check Exit Doors FIRST so pressing E or F near any entrance/exit cleanly leaves the building!
+      if (this.insideT > 0.55) {
+        const exitRad = room.kind === 'cathedral' ? 4.2 : 3.2;
+        for (const ex of room.exits) {
+          if (Math.hypot(p.x - ex.x, p.z - ex.z) < exitRad && Math.abs(p.y - ex.y) < 1.8) {
+            this.exitInterior();
+            return;
+          }
+        }
+      }
       // Multi-story Elevator Push-Button Panel with E when standing at elevator bank
       if (preferBankOrEvent && room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
         this.openElevatorPanel();
@@ -3569,14 +3583,6 @@ export class Game {
       if (room.kind === 'gun' && Math.hypot(p.x - (room.cx - 4.8), p.z - (room.cz + 1.0)) < 5.5 && p.y < 1.6) {
         this.openServiceShop('gun', this.interior.name);
         return;
-      }
-      if (this.insideT > 0.8) {
-        for (const ex of room.exits) {
-          if (Math.hypot(p.x - ex.x, p.z - ex.z) < 2.4 && Math.abs(p.y - ex.y) < 1.6) {
-            this.exitInterior();
-            return;
-          }
-        }
       }
       for (const pp of this.peds) {
         if (pp.indoor && pp.kind === 'civ' && Math.hypot(pp.x - p.x, pp.z - p.z) < 2.2 && Math.abs(pp.y - p.y) < 1.2) {
@@ -3803,7 +3809,7 @@ export class Game {
     const sp = v.speed;
     const rig = p.rig;
     animateHuman(rig, dt, { mode: 'drive', speed: 0, aim: 0, aimPitch: 0, punch: 0, steer: v.steerIn });
-    if (this.time - this.lastMouse > 1.4 && sp > 2 && this.cameraSettings.autoCenterSpeed > 0.02) {
+    if (this.time - this.lastMouse > 2.8 && sp > 2 && this.cameraSettings.autoCenterSpeed > 0.02) {
       const heading = sp > 4 && v.fwd > 0 ? Math.atan2(v.vx, v.vz) : v.yaw + (v.fwd < -1 ? Math.PI : 0);
       this.camYaw = dampAngle(this.camYaw, heading, 2.2 * this.cameraSettings.autoCenterSpeed, dt);
       this.camPitch += (0.2 - this.camPitch) * (1 - Math.exp(-1.5 * this.cameraSettings.autoCenterSpeed * dt));
@@ -4394,8 +4400,9 @@ export class Game {
     this.camDist += (tgtDist - this.camDist) * (snap ? 1 : 1 - Math.exp(-6.5 * dt));
     if (!snap && dt > 0.0001) {
       const recDown = stepRecoilRecovery(this.recoilState, dt);
-      if (recDown > 0) this.camPitch = clamp(this.camPitch + recDown, -1.0, 1.15);
+      if (recDown > 0) this.camPitch = clampCamPitch(this.camPitch + recDown);
     }
+    const vLook = computeVerticalLookParams(this.camPitch, this.camDist, cs.shoulderSide, isHoodFp || this.scope, Boolean(pv));
     const cosP = Math.cos(this.camPitch), sinP = Math.sin(this.camPitch);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
     let tx: number, ty: number, tz: number;
@@ -4406,16 +4413,16 @@ export class Game {
         tz = pv.z + pv.fz * (pv.spec.L * 0.24);
       } else {
         tx = pv.x;
-        ty = (pv.type === 'jumbo_jet' ? 6.2 : pv.spec.isAircraft ? 2.8 : 1.5 + cs.heightOffset * 0.55) + pv.y;
+        ty = (pv.type === 'jumbo_jet' ? 6.2 : pv.spec.isAircraft ? 2.8 : 1.5 + cs.heightOffset * 0.55) + pv.y + vLook.extraPivotY;
         tz = pv.z;
       }
     } else {
       tx = p.x;
-      ty = p.y + p.eyeH + (isHoodFp ? 0.1 : cs.heightOffset);
+      ty = p.y + p.eyeH + (isHoodFp ? 0.1 : cs.heightOffset) + vLook.extraPivotY;
       tz = p.z;
     }
     const shoulderSide = cs.shoulderSide;
-    const shoulder = this.scope
+    const baseShoulder = this.scope
       ? 0.42 * (shoulderSide || 1)
       : isHoodFp
         ? 0
@@ -4424,18 +4431,20 @@ export class Game {
           : !pv && shoulderSide !== 0
             ? 0.38 * shoulderSide
             : 0;
+    const shoulder = baseShoulder + vLook.extraShoulder;
     const rx = -fz, rz = fx;
     tx += rx * shoulder; tz += rz * shoulder;
-    let d = this.camDist;
+    let d = vLook.followDist;
     if (!pv?.spec.isAircraft && !isHoodFp) {
       const stepT = this.interior ? 0.2 : 0.35;
       for (let t = 0.55; t <= d; t += stepT) {
         const x = tx - fx * cosP * t, y = ty + sinP * t, z = tz - fz * cosP * t;
-        if (y < 0.35 || this.world.solidAt(x, y, z)) { d = Math.max(0.95, t - 0.35); break; }
+        const floorClearY = this.groundAt(x, z, p.y) + 0.35;
+        if (y < floorClearY || this.world.solidAt(x, y, z)) { d = Math.max(0.85, t - 0.35); break; }
       }
     }
     let cx = tx - fx * cosP * d, cy = ty + sinP * d, cz = tz - fz * cosP * d;
-    cy = Math.max(cy, 0.4 + this.groundAt(cx, cz, p.y));
+    cy = Math.max(cy, 0.42 + this.groundAt(cx, cz, p.y));
     if (this.interior) {
       const ceilClamp = p.y < -1.0 ? -0.45 : this.interior.room.h - 0.34;
       cy = Math.min(cy, ceilClamp);
@@ -4446,9 +4455,10 @@ export class Game {
       cz += (Math.random() - 0.5) * this.shakeAmt * 0.6;
       this.shakeAmt *= Math.exp(-6 * dt);
     }
-    // Hide player body in true First-Person mode so head never clips the lens
+    // Hide player body in true First-Person mode or if camera is compressed inside player while looking straight up
     if (!pv && p.alive) {
-      p.rig.root.visible = !this.scope && !isHoodFp;
+      const nearBodyUp = vLook.upFactor > 0.9 && Math.hypot(cx - p.x, cz - p.z) < 0.48;
+      p.rig.root.visible = !this.scope && !isHoodFp && !nearBodyUp;
     }
     // Realistic optical scope figure-8 breathing sway (steadied when holding Shift) + live raycast rangefinder
     let effYaw = this.camYaw;
@@ -4461,6 +4471,7 @@ export class Game {
     const eCosP = Math.cos(effPitch), eSinP = Math.sin(effPitch);
     const eFx = Math.sin(effYaw), eFz = Math.cos(effYaw);
     this.camera.position.set(cx, cy, cz);
+    this.sky.position.set(cx, 0, cz);
     this.camDir.set(eFx * eCosP, -eSinP, eFz * eCosP);
     this.camera.lookAt(cx + this.camDir.x * 10, cy + this.camDir.y * 10, cz + this.camDir.z * 10);
 
@@ -4493,7 +4504,7 @@ export class Game {
       if (aimPrev.locked && (this.input.aim || this.touch.aim) && !snap && dt > 0.0001) {
         const pull = Math.min(0.28, dt * 3.4);
         this.camYaw += aimPrev.pullYaw * pull;
-        this.camPitch = clamp(this.camPitch + aimPrev.pullPitch * pull, -1.0, 1.15);
+        this.camPitch = clampCamPitch(this.camPitch + aimPrev.pullPitch * pull);
       }
     } else {
       this.aimLock.locked = false;
@@ -4771,6 +4782,20 @@ export class Game {
       }
     }
 
+    // Walk-through Auto-Exit at the Cathedral of Commerce Grand Sliding Lobby Doors
+    if (this.interior && this.interior.room.kind === 'cathedral' && this.insideT > 1.2) {
+      const rm = this.interior.room;
+      const lobbyThresholdZ = rm.cz + rm.d / 2 - 0.92;
+      if (
+        this.player.z > lobbyThresholdZ &&
+        Math.abs(this.player.x - rm.cx) < 2.45 &&
+        Math.abs(this.player.y - rm.elevation.baseY) < 1.3
+      ) {
+        this.exitInterior();
+        return;
+      }
+    }
+
     // Animate Moving Escalator Treads smoothly along their flight path
     for (const esc of this.activeEscalators) {
       const s = esc.spec;
@@ -4810,19 +4835,19 @@ export class Game {
     this.world.boundsOff = true;
     this.scope = false;
     this.player.rig.root.visible = true;
-    const tint = room.warmTint ?? 0xfff8ee;
+    const tint = room.warmTint ?? 0xfff4e4;
     this.intLights.forEach((l, i) => {
       const pos = room.pendantLights[i];
       if (pos) {
         l.position.set(pos[0], pos[1], pos[2]);
         l.color.setHex(tint);
-        l.intensity = i < 6 ? 18 : 14;
+        l.intensity = i < 6 ? 3.4 : 2.2;
       } else {
         l.intensity = 0;
       }
     });
     this.syncIndoorLightsElevation();
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 1.00;
     const saved = this.interiorStore.get(doorKey);
     this.buildIndoorDynamicElements(room, saved?.doorAngles);
     this.clearGroup(this.indoorDecalsGroup);
@@ -4998,11 +5023,14 @@ export class Game {
     this.interiorStore.saveBuilding(this.interior.doorKey, savedPeds, doorAngles, this.time);
 
     this.interior = null;
+    this.elevatorOpen = false;
+    this.serviceShop = null;
     this.world.boundsOff = false;
     this.intLights.forEach((l) => (l.intensity = 0));
     this.clearGroup(this.indoorDynamicGroup);
     this.clearGroup(this.indoorDecalsGroup);
     this.activeSwingDoors = [];
+    this.activeSlidingDoors = [];
     this.activeEscalators = [];
     for (let i = this.peds.length - 1; i >= 0; i--) if (this.peds[i].indoor) this.removePed(this.peds[i]);
   }
@@ -5014,7 +5042,7 @@ export class Game {
     this.policeBreachHud = null;
     this.saveAndCleanupInterior();
     const nx = Math.sin(b.yaw), nz = Math.cos(b.yaw);
-    this.player.x = b.x + nx * 1.6; this.player.z = b.z + nz * 1.6;
+    this.player.x = b.x + nx * 2.4; this.player.z = b.z + nz * 2.4;
     this.player.y = groundHeight(this.player.x, this.player.z);
     this.player.move.y = this.player.y;
     this.player.vx = 0; this.player.vz = 0;
@@ -5022,7 +5050,8 @@ export class Game {
     this.camYaw = this.player.yaw;
     triggerActionSubAnim(this.player.rig.motionState, 'open_door', -1, 1.0);
     this.audio.door();
-    this.ev.onToast('Back outside', 'info');
+    this.ev.onToast('Exited to San Nova street', 'info');
+    this.emitHud(true);
   }
 
   // =============================================================== allies & weapons
@@ -5158,6 +5187,14 @@ export class Game {
     if (!p.alive) return null;
     if (this.interior) {
       const room = this.interior.room;
+      if (this.insideT > 0.55) {
+        const exitRad = room.kind === 'cathedral' ? 4.2 : 3.2;
+        for (const ex of room.exits) {
+          if (Math.hypot(p.x - ex.x, p.z - ex.z) < exitRad && Math.abs(p.y - ex.y) < 1.8) {
+            return `Press E or F — ${ex.label} (Exit to Street)`;
+          }
+        }
+      }
       if (room.kind === 'bank') {
         const nearTeller = room.tellerPos ? Math.hypot(p.x - room.tellerPos.x, p.z - room.tellerPos.z) < 5.5 : false;
         const nearAtm = Math.hypot(p.x - (room.cx - 8.2), p.z - (room.cz + 4.4)) < 3.6;
@@ -5165,19 +5202,17 @@ export class Game {
         if (nearAtm) return 'Press E — NovaBank Lobby ATM';
       }
       if (room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
-        return 'Press E — Push Elevator Buttons (24 Floors)  |  [ / ] Quick Floor';
+        return `Press E — Push Elevator Buttons (${room.totalFloors} Floors)  |  [ / ] Quick Floor`;
       }
       if (room.kind === 'casino') return 'Press E — Play High-Stakes Roulette / Blackjack ($250)';
-      if (room.kind === 'cathedral') return 'Press E — Mall Clothing & Shops  |  Press G — Push Elevator Buttons';
+      if (room.kind === 'cathedral') {
+        const curFl = Math.max(1, Math.min(room.totalFloors, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight)) + 1));
+        return curFl === 1
+          ? 'Press E — Mall Clothing & Shops  |  Press G — Elevator  |  Walk to Sliding Doors to Exit'
+          : `Floor ${curFl}F  |  Press E — Mall Shops  |  Press G — Elevator (Take 1F to Exit)`;
+      }
       const svcCat = getServiceCatalog(room.kind);
       if (svcCat) return `Press E — ${svcCat.title} (Buy Items & Services)`;
-      if (this.insideT > 0.8) {
-        for (const ex of room.exits) {
-          if (Math.hypot(p.x - ex.x, p.z - ex.z) < 2.5 && Math.abs(p.y - ex.y) < 1.6) {
-            return `Press F — ${ex.label} to the street`;
-          }
-        }
-      }
       return null;
     }
     if (this.randomEvents.active) {

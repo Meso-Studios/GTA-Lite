@@ -168,6 +168,63 @@ export function cycleShoulderSide(current: -1 | 0 | 1): -1 | 0 | 1 {
   return 1;
 }
 
+/** True vertical look bounds: -1.48 rad (~84.8° nearly straight up) to +1.32 rad (~75.6° down). */
+export const CAM_PITCH_MIN = -1.48;
+export const CAM_PITCH_MAX = 1.32;
+
+export function clampCamPitch(pitch: number): number {
+  if (!Number.isFinite(pitch)) return 0.2;
+  return Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, pitch));
+}
+
+export interface VerticalLookResult {
+  /** Smooth 0..1 upward-look factor (0 when horizontal/down, 1 at near-vertical upward look). */
+  upFactor: number;
+  /** Adjusted follow distance so 3rd-person camera glides smoothly beside the player instead of slamming into terrain. */
+  followDist: number;
+  /** Extra lateral shoulder offset so the player's torso never blocks the overhead sky view. */
+  extraShoulder: number;
+  /** Slight pivot height lift for clear skyward sightlines. */
+  extraPivotY: number;
+}
+
+/**
+ * Computes smooth 3rd-person camera pull-in and shoulder clearance when pitching steeply upward
+ * (e.g., looking straight up at the 750ft Cathedral of Commerce or 200ft Giant Redwoods).
+ */
+export function computeVerticalLookParams(
+  pitch: number,
+  baseDist: number,
+  shoulderSide: -1 | 0 | 1,
+  isFirstPerson: boolean,
+  inVehicle: boolean,
+): VerticalLookResult {
+  const clamped = clampCamPitch(pitch);
+  const rawUp = Math.max(0, Math.min(1, (-clamped - 0.18) / (Math.abs(CAM_PITCH_MIN) - 0.18)));
+  const u = rawUp * rawUp * (3 - 2 * rawUp);
+
+  if (isFirstPerson) {
+    return { upFactor: u, followDist: baseDist, extraShoulder: 0, extraPivotY: 0 };
+  }
+
+  if (inVehicle) {
+    return {
+      upFactor: u,
+      followDist: baseDist * (1 - 0.32 * u),
+      extraShoulder: 0,
+      extraPivotY: 0.72 * u,
+    };
+  }
+
+  const targetUpDist = Math.min(baseDist, 1.75);
+  const followDist = baseDist + (targetUpDist - baseDist) * u;
+  const side = shoulderSide === 0 ? 1 : shoulderSide;
+  const extraShoulder = side * 0.44 * u;
+  const extraPivotY = 0.26 * u;
+
+  return { upFactor: u, followDist, extraShoulder, extraPivotY };
+}
+
 // ---------------------------------------------------------------------------
 // Realistic Combat Ballistics & Anatomical Hitzones
 // ---------------------------------------------------------------------------
