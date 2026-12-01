@@ -56,19 +56,33 @@ function buildVillages(c: BCtx, rng: Rng) {
     const y0 = Math.max(0.02, terrainHeightAt(v.cx, v.cz));
     c.places[v.id] = { x: v.cx, z: v.cz };
 
-    // Paved village main street crossroad + central town square plaza
+    // Paved village main street crossroad (4 clean non-overlapping segments meeting a crisp central intersection!)
     const roadLenX = v.rx * 1.75;
     const roadLenZ = v.rz * 1.75;
-    c.b.add('road', flat(v.cx - roadLenX / 2, v.cz - 8, v.cx + roadLenX / 2, v.cz + 8, y0 + 0.04, (px, pz) => [(pz - v.cz + 8) / 16, px / 12]), ch);
-    c.b.add('road', flat(v.cx - 8, v.cz - roadLenZ / 2, v.cx + 8, v.cz + roadLenZ / 2, y0 + 0.05, (px, pz) => [(px - v.cx + 8) / 16, pz / 12]), ch);
-    c.b.add('g_sidewalk', flat(v.cx - 32, v.cz - 32, v.cx + 32, v.cz + 32, y0 + 0.07, (px, pz) => [px / 4, pz / 4]), ch);
+    const rHalf = 8;
+    c.b.add('road', flat(v.cx - roadLenX / 2, v.cz - rHalf, v.cx - rHalf, v.cz + rHalf, y0 + 0.045, (px, pz) => [(pz - v.cz + rHalf) / 16, px / 12]), ch);
+    c.b.add('road', flat(v.cx + rHalf, v.cz - rHalf, v.cx + roadLenX / 2, v.cz + rHalf, y0 + 0.045, (px, pz) => [(pz - v.cz + rHalf) / 16, px / 12]), ch);
+    c.b.add('road', flat(v.cx - rHalf, v.cz - roadLenZ / 2, v.cx + rHalf, v.cz - rHalf, y0 + 0.045, (px, pz) => [(px - v.cx + rHalf) / 16, pz / 12]), ch);
+    c.b.add('road', flat(v.cx - rHalf, v.cz + rHalf, v.cx + rHalf, v.cz + roadLenZ / 2, y0 + 0.045, (px, pz) => [(px - v.cx + rHalf) / 16, pz / 12]), ch);
+    c.b.add('inter', flat(v.cx - rHalf, v.cz - rHalf, v.cx + rHalf, v.cz + rHalf, y0 + 0.055, (px, pz) => [(px - (v.cx - rHalf)) / 16, (pz - (v.cz - rHalf)) / 16]), ch);
+    // 4 Corner plaza sidewalk pads framing the crossroad cleanly without overlapping asphalt
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const px0 = sx < 0 ? v.cx - 32 : v.cx + rHalf;
+        const px1 = sx < 0 ? v.cx - rHalf : v.cx + 32;
+        const pz0 = sz < 0 ? v.cz - 32 : v.cz + rHalf;
+        const pz1 = sz < 0 ? v.cz - rHalf : v.cz + 32;
+        c.b.add('g_sidewalk', flat(px0, pz0, px1, pz1, y0 + 0.065, (px, pz) => [px / 4, pz / 4]), ch);
+      }
+    }
     c.mapRects.push({ x0: v.cx - v.rx * 0.72, z0: v.cz - v.rz * 0.72, x1: v.cx + v.rx * 0.72, z1: v.cz + v.rz * 0.72, c: '#8b8472' });
 
-    // Town Square Fountain / Monument
-    c.b.add('prop', cyl(4.6, 5.2, 0.75, v.cx, y0 + 0.04, v.cz, 0xb8b2a6, 12), ch);
-    c.b.add('pool', cyl(3.9, 3.9, 0.35, v.cx, y0 + 0.45, v.cz, 0x35c4e6, 12), ch);
-    c.b.add('prop', cyl(0.9, 1.3, 2.8, v.cx, y0 + 0.4, v.cz, 0xc8c2b6, 10), ch);
-    c.world.addCircle(v.cx, v.cz, 5.0, y0 + 3.2, 'fountain');
+    // Town Square Monument beside northwest plaza corner (keeps road intersection clear for cars!)
+    const fntX = v.cx - 20, fntZ = v.cz - 20;
+    c.b.add('prop', cyl(4.2, 4.8, 0.75, fntX, y0 + 0.06, fntZ, 0xb8b2a6, 12), ch);
+    c.b.add('pool', cyl(3.5, 3.5, 0.35, fntX, y0 + 0.45, fntZ, 0x35c4e6, 12), ch);
+    c.b.add('prop', cyl(0.85, 1.2, 2.8, fntX, y0 + 0.4, fntZ, 0xc8c2b6, 10), ch);
+    c.world.addCircle(fntX, fntZ, 4.6, y0 + 3.2, 'fountain');
 
     // Village General Store (enterable Grocery) & Village Cafe/Tavern (enterable Diner)
     const buildCivicShop = (ox: number, oz: number, w: number, d: number, h: number, wallCol: number, awningCol: number, label: string, kind: 'grocery' | 'diner', doorYaw: number) => {

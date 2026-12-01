@@ -4,6 +4,7 @@ import { MobileControls } from './components/MobileControls';
 import { PhoneOverlay } from './components/PhoneOverlay';
 import { BankModal } from './components/BankModal';
 import { ServiceShopModal } from './components/ServiceShopModal';
+import { ElevatorModal } from './components/ElevatorModal';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
 import { OnlineOverlay } from './components/OnlineOverlay';
@@ -772,34 +773,51 @@ export default function App() {
           </div>
         )}
 
-        {/* Clickable Multi-Story Elevator Floor Selector (Cathedral of Commerce, Apartments, Hospital) */}
-        {playing && hud?.indoor && hud.indoorFloor && !hud.paused && !hud.serviceShop && !hud.bankOpen && !hud.phoneOpen && !hud.mapOpen && g && (
+        {/* Compact Multi-Story Elevator HUD Control (opens full pushable 24-floor Elevator Keypad) */}
+        {playing && hud?.indoor && hud.indoorFloor && !hud.paused && !hud.serviceShop && !hud.elevatorOpen && !hud.bankOpen && !hud.phoneOpen && !hud.mapOpen && g && (
           <div
             data-testid="indoor-floor-panel"
-            className="pointer-events-auto absolute right-6 top-1/2 -translate-y-1/2 flex flex-col gap-1.5 rounded-xl border border-teal-400/40 bg-[#0b111b]/95 p-2.5 shadow-2xl"
+            className="pointer-events-auto absolute right-6 top-1/2 -translate-y-1/2 flex w-[212px] flex-col gap-2 rounded-xl border border-amber-400/50 bg-[#0d121c]/95 p-3 shadow-2xl"
           >
-            <div className="px-1 text-[9px] font-black uppercase tracking-[0.22em] text-teal-300">
-              ELEVATOR ({hud.indoorFloor.current}/{hud.indoorFloor.total}F)
+            <div className="flex items-center justify-between">
+              <span className="text-[9px] font-black uppercase tracking-[0.22em] text-amber-300">
+                ELEVATOR PANEL
+              </span>
+              <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-black text-black">
+                {hud.indoorFloor.current === 1 ? 'L' : `${hud.indoorFloor.current}F`} / {hud.indoorFloor.total}F
+              </span>
             </div>
-            {[...hud.indoorFloor.floors].reverse().map((fl) => {
-              const active = fl.floor === hud.indoorFloor?.current;
-              return (
-                <button
-                  key={fl.floor}
-                  type="button"
-                  data-testid={`elevator-floor-${fl.floor}`}
-                  onClick={() => g.useIndoorElevator(fl.floor)}
-                  className={`flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold transition ${
-                    active
-                      ? 'bg-teal-400 text-black'
-                      : 'bg-white/10 text-white hover:bg-white/20'
-                  }`}
-                >
-                  <span className="font-mono font-black">{fl.floor}F</span>
-                  <span className="max-w-[140px] truncate text-[10px]">{fl.label}</span>
-                </button>
-              );
-            })}
+            <div className="truncate text-[11px] font-bold text-white">
+              {hud.indoorFloor.label}
+            </div>
+            <button
+              type="button"
+              data-testid="open-elevator-btn"
+              onClick={() => g.openElevatorPanel()}
+              className="cursor-pointer rounded-lg bg-amber-400 px-3 py-2 text-center text-[11px] font-black uppercase tracking-wider text-black transition hover:bg-amber-300 active:scale-95"
+            >
+              PUSH BUTTONS (E / G)
+            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="hud-floor-up"
+                disabled={hud.indoorFloor.current >= hud.indoorFloor.total}
+                onClick={() => g.useIndoorElevator(Math.min(hud.indoorFloor!.total, hud.indoorFloor!.current + 1))}
+                className="cursor-pointer rounded-md bg-white/10 py-1 text-[10px] font-bold text-white transition hover:bg-white/20 disabled:opacity-40"
+              >
+                ▲ UP (])
+              </button>
+              <button
+                type="button"
+                data-testid="hud-floor-down"
+                disabled={hud.indoorFloor.current <= 1}
+                onClick={() => g.useIndoorElevator(Math.max(1, hud.indoorFloor!.current - 1))}
+                className="cursor-pointer rounded-md bg-white/10 py-1 text-[10px] font-bold text-white transition hover:bg-white/20 disabled:opacity-40"
+              >
+                ▼ DN ([)
+              </button>
+            </div>
           </div>
         )}
 
@@ -977,6 +995,7 @@ export default function App() {
 
       {/* ------------------------------------------------------------ City Services, Grocery & Bike/Moto Showroom Modal */}
       {playing && hud.serviceShop && !hud.paused && g && <ServiceShopModal game={g} hud={hud} />}
+      {playing && hud.elevatorOpen && !hud.paused && g && <ElevatorModal game={g} hud={hud} />}
 
       {/* ------------------------------------------------------------ mobile touch controls */}
       {playing && hud.mobileMode && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.serviceShop && !banner && g && (

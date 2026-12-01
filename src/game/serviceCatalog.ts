@@ -7,6 +7,7 @@ export type ServiceShopKind =
   | 'diner'
   | 'hospital'
   | 'shop'
+  | 'clothing'
   | 'garage'
   | 'apartment'
   | 'bikeshop'
@@ -44,6 +45,8 @@ export interface ServiceItem {
   vehicleType?: 'ebike' | 'motorcycle' | 'cruiser_moto' | 'sports' | 'suv' | 'sedan';
   paintHex?: number;
   weaponKey?: string;
+  outfitTopHex?: number;
+  outfitBottomHex?: number;
 }
 
 export interface ServiceCatalog {
@@ -166,6 +169,20 @@ export const SERVICE_CATALOGS: Record<ServiceShopKind, ServiceCatalog> = {
       { id: 'gun_shotgun', name: 'Pump Combat Shotgun', subtitle: 'Devastating close-quarters 12-gauge scattergun', price: 1200, category: 'Firearm', effect: 'buy_weapon', weaponKey: 'shotgun' },
       { id: 'gun_rifle', name: 'Tactical Carbine Rifle', subtitle: 'High-accuracy mid-to-long range assault rifle', price: 2100, category: 'Firearm', effect: 'buy_weapon', weaponKey: 'rifle' },
       { id: 'gun_sniper', name: 'Long-Range Marksman Sniper', subtitle: 'Variable-zoom bolt-action precision rifle', price: 3200, category: 'Firearm', effect: 'buy_weapon', weaponKey: 'sniper' },
+    ],
+  },
+  clothing: {
+    kind: 'clothing',
+    title: 'Nova Couture & Fashion Apparel',
+    subtitle: 'Designer clothing, streetwear, tailored suits & armored outerwear — changes your outfit live',
+    accentHex: '#db2777',
+    items: [
+      { id: 'clo_resort', name: 'San Nova Coastal Linen Suit', subtitle: 'Breezy ivory & teal resort look — breaks police description (-1 star)', price: 165, category: 'Resort', effect: 'outfit_change', clearWantedStars: 1, outfitTopHex: 0x0ea5a4, outfitBottomHex: 0xe2dcd0 },
+      { id: 'clo_street', name: 'Midnight Urban Streetwear Hoodie', subtitle: 'Charcoal heavyweight hoodie & tapered joggers (-1 star)', price: 115, category: 'Streetwear', effect: 'outfit_change', clearWantedStars: 1, outfitTopHex: 0x1f2937, outfitBottomHex: 0x111827 },
+      { id: 'clo_exec', name: 'Cathedral Executive Tailored Suit', subtitle: 'Sharp midnight-navy blazer & slacks for boardrooms (-1 star)', price: 320, category: 'Luxury', effect: 'outfit_change', clearWantedStars: 1, outfitTopHex: 0x1e3a5f, outfitBottomHex: 0x172554 },
+      { id: 'clo_sunset', name: 'Vice Sunset Silk Shirt & Chinos', subtitle: 'Coral-rose designer silk button-up & crisp cream chinos (-1 star)', price: 145, category: 'Casual', effect: 'outfit_change', clearWantedStars: 1, outfitTopHex: 0xe11d48, outfitBottomHex: 0xf1ece1 },
+      { id: 'clo_bomber', name: 'Apex Gold & Black Bomber Jacket', subtitle: 'Satin varsity bomber with dark denim — +20 impact padding', price: 240, category: 'Outerwear', effect: 'outfit_change', armorAmt: 20, clearWantedStars: 1, outfitTopHex: 0xd97706, outfitBottomHex: 0x18181b },
+      { id: 'clo_tactical', name: 'Kevlar-Lined Designer Trench Coat', subtitle: 'High-fashion graphite overcoat with +75 concealed body armor', price: 480, category: 'Armored', effect: 'outfit_change', armorAmt: 75, clearWantedStars: 2, outfitTopHex: 0x334155, outfitBottomHex: 0x0f172a },
     ],
   },
 };

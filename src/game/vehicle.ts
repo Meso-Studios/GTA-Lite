@@ -13,6 +13,7 @@ import {
   SteeringState, createSteeringState, stepRealisticSteering,
 } from './steeringPhysics';
 import { driverBust } from './humans';
+import { trafficHotspotWeight } from './crowdFlow';
 import type { Game } from './Game';
 import type { HumanRig } from './humans';
 import type { PushOut } from './world';
@@ -181,14 +182,25 @@ export class Vehicle {
         if (c) pick = c;
         a.finishAfter = false;
       } else a.finishAfter = true;
-    } else {
-      const r = Math.random();
-      const st = cands.find((q) => q[0] === a.dx && q[1] === a.dz);
-      const rt = cands.find((q) => q[0] === -a.dz && q[1] === a.dx);
-      const lf = cands.find((q) => q[0] === a.dz && q[1] === -a.dx);
-      if (st && r < 0.58) pick = st;
-      else if (rt && (r < 0.8 || !lf)) pick = rt;
-      else pick = lf ?? st ?? pick;
+    } else if (cands.length > 0) {
+      // Destination-driven traffic flow: half of drivers bias toward nearby beaches, parks & Cathedral Plaza, half cruise outward
+      const cx0 = roadLine(a.nk), cz0 = roadLine(a.nl);
+      const leaving = this.id % 2 === 1;
+      let totalW = 0;
+      const weights = cands.map((c) => {
+        const isStraight = c[0] === a.dx && c[1] === a.dz;
+        const isRight = c[0] === -a.dz && c[1] === a.dx;
+        const baseW = isStraight ? 2.4 : isRight ? 1.15 : 0.9;
+        const w = baseW * trafficHotspotWeight(cx0, cz0, c[0], c[1], leaving);
+        totalW += w;
+        return w;
+      });
+      let r = Math.random() * totalW;
+      pick = cands[0];
+      for (let i = 0; i < cands.length; i++) {
+        r -= weights[i];
+        if (r <= 0) { pick = cands[i]; break; }
+      }
     }
     const dx2 = pick[0], dz2 = pick[1];
     const rx = -a.dz, rz = a.dx;

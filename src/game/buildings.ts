@@ -19,7 +19,7 @@ import { World } from './world';
 export interface MapRect { x0: number; z0: number; x1: number; z1: number; c: string }
 export interface Place { x: number; z: number; yaw?: number; r?: number }
 export interface PropSpawn { kind: 'cone' | 'barrel' | 'xbarrel' | 'bin' | 'crate'; x: number; z: number }
-export interface Door { x: number; z: number; yaw: number; name: string; kind: 'shop' | 'diner' | 'office' | 'apartment' | 'bank' | 'police' | 'hospital' | 'gun' | 'garage' | 'parking' | 'casino' | 'dealership' | 'cathedral' | 'house' | 'grocery' | 'bikeshop' }
+export interface Door { x: number; z: number; yaw: number; name: string; kind: 'shop' | 'clothing' | 'diner' | 'office' | 'apartment' | 'bank' | 'police' | 'hospital' | 'gun' | 'garage' | 'parking' | 'casino' | 'dealership' | 'cathedral' | 'house' | 'grocery' | 'bikeshop' }
 export interface BCtx {
   b: Batcher;
   world: World;
@@ -73,6 +73,7 @@ export function doorKind(name: string): Door['kind'] {
   if (/(PIZZA|DINER|CAFE|COFFEE|BURGER|SUSHI|TACO|NOODLE|RAMEN|CLUB|BAR|LOUNGE|BAKERY|GRILL|DELI|STEAK|SEAFOOD|BBQ|WAFFLE|DONUT|JUICE|TEA|GELATO|CANTINA|PUB|BISTRO|DISCO|TAPROOM|CHICKEN|WINGS|CLUCKIN|EMPANADA|AREPA|CEVICHE|BRUNCH|CREAM)/i.test(name)) return 'diner';
   if (/(FAMILY HOME|FARMHOUSE|HOUSE|VILLA|COTTAGE)/i.test(name)) return 'house';
   if (/(APARTMENT|RESIDENCES|CONDOS|LOFTS|HOTEL|MOTEL|INN|RESORT|SUITES|LODGE|PALACE)/i.test(name)) return 'apartment';
+  if (/(COUTURE|CLOTHING|APPAREL|BOUTIQUE|THREADS|FASHION|TAILOR|SNEAKERS|PONSONBYS|SUBURBAN|BINCO|WEAR|ATELIER)/i.test(name)) return 'clothing';
   if (/(OFFICE|REALTY|LAW|NEWS|MEDIA|STUDIOS|TICKETS|TERMINAL|CHARTER|LOGISTICS|INSURANCE|TRAVEL|FLIGHT|AVIATION)/i.test(name)) return 'office';
   return 'shop';
 }
@@ -1940,15 +1941,39 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
     c.b.add('propMetal', box(0.95, podiumH, 1.1, bx + ox, 0.2, bz + podiumD / 2 + 0.3, 0x2a3340), ch);
     c.b.add('propMetal', box(0.95, podiumH, 1.1, bx + ox, 0.2, bz - podiumD / 2 - 0.3, 0x2a3340), ch);
   }
-  // Monumental cantilevered glass-and-steel south entrance canopy & CATHEDRAL OF COMMERCE marquee
+  // Monumental cantilevered glass-and-steel south entrance canopy, AUTOMATIC SLIDING GLASS LOBBY DOORS & ground-level Mall Plaza!
   const frontZ = bz + podiumD / 2;
-  c.b.add('propMetal', box(18, 0.65, 8.2, bx, 6.2, frontZ + 4.1, 0x1e2630), ch);
-  c.b.add('glass', box(17.2, 0.14, 7.6, bx, 6.0, frontZ + 4.0, 0x8cc8e6), ch);
-  for (const sx of [-8.2, 8.2]) {
-    c.b.add('propMetal', box(0.7, 6.2, 0.7, bx + sx, 0.2, frontZ + 7.6, 0x262f3b), ch);
-    c.world.addCircle(bx + sx, frontZ + 7.6, 0.55, 6.4, 'column');
+  c.b.add('propMetal', box(20, 0.65, 8.6, bx, 6.2, frontZ + 4.3, 0x1e2630), ch);
+  c.b.add('glass', box(19.2, 0.14, 8.0, bx, 6.0, frontZ + 4.2, 0x9ad4f2), ch);
+  for (const sx of [-9.0, 9.0]) {
+    c.b.add('propMetal', box(0.75, 6.2, 0.75, bx + sx, 0.2, frontZ + 7.8, 0x262f3b), ch);
+    c.world.addCircle(bx + sx, frontZ + 7.8, 0.55, 6.4, 'column');
   }
-  c.b.add('sign', sign(15.5, 2.35, bx, 7.6, frontZ + 8.35, 0, signUV('CATHEDRAL OF COMMERCE')), ch);
+  // Grand Recessed Sliding Glass Lobby Doors & brushed-aluminum sensor header
+  c.b.add('propMetal', box(6.6, 0.36, 0.52, bx, 3.38, frontZ + 0.32, 0x334155), ch);
+  c.b.add('emit', box(5.8, 0.08, 0.10, bx, 3.28, frontZ + 0.56, 0xf8fbff), ch);
+  for (const side of [-1, 1]) {
+    c.b.add('propMetal', box(0.24, 3.35, 0.45, bx + side * 3.2, 0.2, frontZ + 0.32, 0x334155), ch);
+    // Sliding glass leaves slightly parted inviting pedestrians inside
+    c.b.add('glass', box(1.48, 3.12, 0.08, bx + side * 1.42, 0.24, frontZ + 0.32, 0x8cd2f0), ch);
+    c.b.add('propMetal', box(1.52, 0.07, 0.11, bx + side * 1.42, 1.65, frontZ + 0.32, 0x94a3b8), ch);
+    c.b.add('propMetal', box(0.08, 0.75, 0.14, bx + side * 0.76, 1.25, frontZ + 0.36, 0xe2e8f0), ch);
+  }
+  // Ground-level Mall Plaza Flagship Storefronts (Nova Couture Clothing, Urban Threads, Atrium Cafe, iFruit) + Outdoor Cafe Tables
+  for (const [ox, accentCol] of [[-16.5, 0xec4899], [16.5, 0x38bdf8]] as [number, number][]) {
+    c.b.add('glass', box(11.4, 4.4, 0.18, bx + ox, 0.35, frontZ + 0.28, 0xa8dcf5), ch);
+    c.b.add('propMetal', box(11.8, 0.28, 2.2, bx + ox, 4.75, frontZ + 1.1, 0x1e293b), ch);
+    c.b.add('emit', box(11.2, 0.22, 0.12, bx + ox, 4.92, frontZ + 2.15, accentCol), ch);
+    // Outdoor plaza cafe tables & umbrella seating
+    for (const tx of [-3.2, 3.2]) {
+      const px = bx + ox + tx, pz = frontZ + 6.5;
+      c.b.add('propMetal', cyl(0.06, 0.32, 0.78, px, 0.32, pz, 0x334155, 8), ch);
+      c.b.add('prop', cyl(0.75, 0.75, 0.06, px, 1.08, pz, 0xf8fafc, 12), ch);
+      c.b.add('propMetal', cyl(0.04, 0.04, 2.45, px, 0.34, pz, 0x64748b, 6), ch);
+      c.b.add('prop', cone(1.35, 0.42, px, 2.68, pz, ox < 0 ? 0xdb2777 : 0x0284c7, 8), ch);
+    }
+  }
+  c.b.add('sign', sign(15.5, 2.35, bx, 7.6, frontZ + 8.55, 0, signUV('CATHEDRAL OF COMMERCE')), ch);
   c.b.add('sign', sign(18.0, 2.8, bx, podiumH - 2.2, frontZ + 0.55, 0, signUV('CATHEDRAL OF COMMERCE')), ch);
 
   // 12 Progressively Twisted Steel-and-Glass Skyscraper Tiers rising to 228.6m (750.0 feet!)

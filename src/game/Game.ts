@@ -25,7 +25,7 @@ import {
   isInMilitaryBase, isMeleeWeapon, lerp, nearestNode, sandFactorAt, smooth, stepMovementState, surfaceAt,
 } from './config';
 import { buildCity, CityData } from './city';
-import { Room, roomForDoor } from './interiors';
+import { InteriorSlidingDoorSpec, Room, roomForDoor } from './interiors';
 import { InteriorEscalatorSpec, InteriorSwingDoorSpec, interiorFloorHeight, sampleEscalatorConveyance } from './interiorMath';
 import {
   InteriorPersistenceStore,
@@ -41,7 +41,7 @@ import { FX } from './fx';
 import { GameAudio } from './audio';
 import { World, PushOut } from './world';
 import {
-  PLAYER_LOOK, TARGET_LOOK, GunKind, animateHuman, attendantLook, bankTellerLook, baristaLook, chefLook,
+  PLAYER_LOOK, TARGET_LOOK, GunKind, animateHuman, applyOutfitToHuman, attendantLook, bankTellerLook, baristaLook, chefLook,
   civilianLook, createHuman, doctorLook, gangLook, guardLook, HumanRig, nurseLook, patientLook, serverLook, setWeapon,
   touristLook, upgradeHumanToGlb,
 } from './humans';
@@ -165,10 +165,10 @@ import {
 
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
 export const QUALITY: Record<QualityTier, Quality> = {
-  low: { traffic: 12, parked: 18, peds: 26, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
-  medium: { traffic: 22, parked: 34, peds: 42, shadows: true, bloom: true, pr: 1, msaa: 0, shadowSize: 1024 },
-  high: { traffic: 30, parked: 48, peds: 56, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 4, shadowSize: 2048 },
-  ultra: { traffic: 40, parked: 62, peds: 74, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 2.0), msaa: 4, shadowSize: 2048 },
+  low: { traffic: 24, parked: 28, peds: 48, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
+  medium: { traffic: 38, parked: 52, peds: 78, shadows: true, bloom: true, pr: 1, msaa: 0, shadowSize: 1024 },
+  high: { traffic: 52, parked: 70, peds: 105, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 4, shadowSize: 2048 },
+  ultra: { traffic: 68, parked: 86, peds: 135, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 2.0), msaa: 4, shadowSize: 2048 },
 };
 
 export interface Goal { x: number; z: number; kind: 'goal' | 'enemy' | 'vehicle' | 'item'; r: number; label?: string; beam?: boolean }
@@ -250,6 +250,7 @@ export interface HudState {
   policeBreach: PoliceBreachStepResult['hudBanner'];
   policeInvestigation: PoliceStepResult['hudStatus'];
   serviceShop: { kind: ServiceShopKind; name: string } | null;
+  elevatorOpen: boolean;
   indoorFloor: {
     current: number;
     total: number;
@@ -623,7 +624,7 @@ export class Game {
     });
     this.glbUnsub = onGlbAssetReady(() => this.syncGlbAssets());
     for (let i = 0; i < 12; i++) {
-      const l = new THREE.PointLight(0xfff7ec, 0, 18, 1.85);
+      const l = new THREE.PointLight(0xfffaf2, 0, 44, 1.12);
       this.scene.add(l);
       this.intLights.push(l);
     }
@@ -1059,6 +1060,7 @@ export class Game {
         if (this.phone.open) this.togglePhone(false);
         if (this.bankOpen) this.closeBankModal();
         if (this.serviceShop) this.closeServiceShop();
+        if (this.elevatorOpen) this.closeElevatorPanel();
         if (this.onlineChatOpen) this.setOnlineChatOpen(false);
         if (this.onlineLobbyOpen) this.setOnlineLobbyOpen(false);
       }
@@ -1066,23 +1068,38 @@ export class Game {
     }
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen) {
+    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.serviceShop && !this.elevatorOpen && !this.onlineLobbyOpen && !this.onlineChatOpen) {
       if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
       this.togglePhone();
       return;
     }
-    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineChatOpen) {
+    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineChatOpen) {
       this.setOnlineLobbyOpen(!this.onlineLobbyOpen);
       return;
     }
-    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
+    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
       e.preventDefault();
       this.setOnlineChatOpen(!this.onlineChatOpen);
       return;
     }
+    // Quick Elevator Panel (G) and Floor Step ([ / ]) when inside a multi-floor building
+    if (this.state === 'playing' && this.interior?.room.elevatorPos && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
+      if (e.code === 'KeyG') {
+        if (this.elevatorOpen) this.closeElevatorPanel();
+        else this.openElevatorPanel();
+        return;
+      }
+      if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
+        const rm = this.interior.room;
+        const curFl = Math.max(1, Math.min(rm.totalFloors, Math.round((this.player.y - rm.elevation.baseY) / Math.max(1, rm.floorHeight)) + 1));
+        const nextFl = e.code === 'BracketRight' ? Math.min(rm.totalFloors, curFl + 1) : Math.max(1, curFl - 1);
+        if (nextFl !== curFl) this.useIndoorElevator(nextFl);
+        return;
+      }
+    }
     this.input.keys.add(e.code);
     this.input.pressed.add(e.code);
-    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
+    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
       if (e.code === 'KeyB') {
         this.cycleCameraShoulder();
         return;
@@ -1096,13 +1113,14 @@ export class Game {
         return;
       }
     }
-    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
+    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
     if (e.code === 'Escape' && this.onlineChatOpen) { this.setOnlineChatOpen(false); return; }
     if (e.code === 'Escape' && this.onlineLobbyOpen) { this.setOnlineLobbyOpen(false); return; }
     if (e.code === 'Escape' && this.geminiTalkPedId !== null) { this.closeGeminiTalk(); return; }
     if (e.code === 'Escape' && this.phone.open) { this.togglePhone(false); return; }
     if (e.code === 'Escape' && this.bankOpen) { this.closeBankModal(); return; }
     if (e.code === 'Escape' && this.serviceShop) { this.closeServiceShop(); return; }
+    if (e.code === 'Escape' && this.elevatorOpen) { this.closeElevatorPanel(); return; }
     if (e.code === 'Escape' && this.mapOpen) { this.setMapOpen(false); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') this.togglePause();
   };
@@ -1112,7 +1130,7 @@ export class Game {
     if (this.input.locked) { this.input.dx += e.movementX; this.input.dy += e.movementY; }
   };
   onMouseDown = (e: MouseEvent) => {
-    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.serviceShop || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.serviceShop || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (e.button === 0) this.input.fire = true;
     if (e.button === 2) this.input.aim = true;
   };
@@ -1121,7 +1139,7 @@ export class Game {
     if (e.button === 2) this.input.aim = false;
   };
   onWheel = (e: WheelEvent) => {
-    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.serviceShop || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.serviceShop || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.scope) {
       this.scopeZoom = e.deltaY < 0 ? 8 : 4;
       this.audio.beep(this.scopeZoom === 8 ? 1020 : 760, 0.05);
@@ -1135,12 +1153,12 @@ export class Game {
     const locked = document.pointerLockElement === this.renderer.domElement;
     this.input.locked = locked;
     this.ev.onLock(locked);
-    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
+    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
   };
   onLockError = () => { this.lockFailed = true; };
   onCanvasClick = () => {
     this.audio.init();
-    if (this.mobileMode || this.phone.open || this.bankOpen || this.serviceShop || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.mobileMode || this.phone.open || this.bankOpen || this.serviceShop || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.state === 'playing' && !this.input.locked) this.requestLock();
   };
   onResize = () => {
@@ -1756,6 +1774,7 @@ export class Game {
     const cat = getServiceCatalog(kind);
     if (!cat) return;
     this.serviceShop = { kind, name: name || cat.title };
+    this.elevatorOpen = false;
     this.phone.open = false;
     this.bankOpen = false;
     this.input.fire = false;
@@ -1766,7 +1785,27 @@ export class Game {
   closeServiceShop() {
     if (!this.serviceShop) return;
     this.serviceShop = null;
-    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen) {
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.elevatorOpen) {
+      this.requestLock();
+    }
+    this.emitHud(true);
+  }
+  openElevatorPanel() {
+    if (!this.interior?.room.elevatorPos) return;
+    this.elevatorOpen = true;
+    this.serviceShop = null;
+    this.phone.open = false;
+    this.bankOpen = false;
+    this.input.fire = false;
+    this.input.aim = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.audio.beep(740, 0.06);
+    this.emitHud(true);
+  }
+  closeElevatorPanel() {
+    if (!this.elevatorOpen) return;
+    this.elevatorOpen = false;
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop) {
       this.requestLock();
     }
     this.emitHud(true);
@@ -1808,8 +1847,11 @@ export class Game {
       this.hour = (this.hour + 4) % 24;
       detail = `Rested in suite — Health/Stamina full & +4h elapsed (-$${item.price})`;
     } else if (item.effect === 'outfit_change' || item.effect === 'grooming') {
+      if (item.outfitTopHex !== undefined || item.outfitBottomHex !== undefined) {
+        applyOutfitToHuman(this.player.rig, item.outfitTopHex, item.outfitBottomHex);
+      }
       this.policeInv.vehicleDisguised = true;
-      detail = `${item.name} applied — fresh look breaks street recognition!`;
+      detail = `${item.name} equipped — fresh outfit applied & street recognition cleared!`;
     } else if (item.effect === 'vehicle_repair' || item.effect === 'vehicle_repaint' || item.effect === 'vehicle_turbo' || item.effect === 'clear_apb') {
       const targetPos = this.interior ? this.interior.back : { x: p.x, z: p.z };
       let bestVeh: Vehicle | null = p.vehicle;
@@ -1882,7 +1924,7 @@ export class Game {
     this.player.move.y = dest.y;
     this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
     this.syncIndoorLightsElevation();
-    this.audio.beep(680 + targetFloor * 45, 0.08);
+    this.audio.beep(620 + Math.min(24, targetFloor) * 28, 0.09);
     this.ev.onToast(`Elevator arrived at ${dest.label}`, 'info');
     this.emitHud(true);
   }
@@ -2823,7 +2865,7 @@ export class Game {
     if (this.speedBoostT > 0) this.speedBoostT = Math.max(0, this.speedBoostT - dt);
     if (this.milWarningCd > 0) this.milWarningCd = Math.max(0, this.milWarningCd - dt);
     // toggles (suppressed while typing in smartphone, bank modal, service shop, Gemini NPC talk, or online lobby/chat)
-    const uiBlockingKeys = this.phone.open || this.bankOpen || this.serviceShop !== null || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
+    const uiBlockingKeys = this.phone.open || this.bankOpen || this.serviceShop !== null || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
     if (!uiBlockingKeys && this.geminiNpcsEnabled && k.pressed.has('KeyV') && !p.vehicle) {
       this.openGeminiTalk();
     }
@@ -3106,23 +3148,24 @@ export class Game {
     U.time.value = this.time;
     (this.scene.fog as THREE.Fog).color.copy(hor).lerp(top, 0.08).multiplyScalar(0.95);
     if (this.interior) {
-      // Natural, comfortable architectural interior lighting (crisp depth & readable walls, zero blinding whiteout)
-      this.hemi.color.setHex(0xf4f7fb);
-      this.hemi.groundColor.setHex(0xb8ab98);
-      this.hemi.intensity = 0.72;
-      this.sun.position.set(this.interior.room.cx + 42, 34, this.interior.room.cz + 32);
-      this.sun.target.position.set(this.interior.room.cx, 0, this.interior.room.cz);
-      this.sun.color.setHex(0xfff6e8);
-      this.sun.intensity = 0.68;
-      this.bounceLight.position.set(this.interior.room.cx - 38, 22, this.interior.room.cz - 28);
-      this.bounceLight.target.position.set(this.interior.room.cx, 0, this.interior.room.cz);
-      this.bounceLight.color.setHex(0xe8eef6);
-      this.bounceLight.intensity = 0.28;
-      this.rimLight.intensity = 0.14;
+      // Bright, airy, sunlit architectural interior lighting tracking player elevation across all 24 skyscraper floors
+      const fy = this.player.y;
+      this.hemi.color.setHex(0xffffff);
+      this.hemi.groundColor.setHex(0xd8cfc2);
+      this.hemi.intensity = 1.58;
+      this.sun.position.set(this.interior.room.cx + 36, fy + 40, this.interior.room.cz + 30);
+      this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+      this.sun.color.setHex(0xfff9f0);
+      this.sun.intensity = 1.65;
+      this.bounceLight.position.set(this.interior.room.cx - 34, fy + 18, this.interior.room.cz - 24);
+      this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+      this.bounceLight.color.setHex(0xf0f6ff);
+      this.bounceLight.intensity = 0.78;
+      this.rimLight.intensity = 0.44;
       this.neonLight.intensity = 0;
       this.neonLight2.intensity = 0;
-      this.renderer.toneMappingExposure = 0.96;
-      (this.scene as any).environmentIntensity = 0.22;
+      this.renderer.toneMappingExposure = 1.24;
+      (this.scene as any).environmentIntensity = 0.58;
     } else {
       this.hemi.color.set(0x4a66a2).lerp(new THREE.Color(0xe6f4ff), day).lerp(new THREE.Color(0xffc9a0), dusk * 0.30);
       this.hemi.groundColor.set(0x283040).lerp(new THREE.Color(0xb2a088), day);
@@ -3504,19 +3547,17 @@ export class Game {
         this.emitHud(true);
         return;
       }
-      // Multi-story Elevator quick cycle with E when standing at elevator bank
-      if (preferBankOrEvent && room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 4.5) {
-        const curFl = Math.max(0, Math.min(room.elevatorPos.floors.length - 1, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight))));
-        const nextIdx = (curFl + 1) % room.elevatorPos.floors.length;
-        this.useIndoorElevator(room.elevatorPos.floors[nextIdx].floor);
+      // Multi-story Elevator Push-Button Panel with E when standing at elevator bank
+      if (preferBankOrEvent && room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
+        this.openElevatorPanel();
         return;
       }
-      // City Services, Groceries, Bike/Moto Showrooms, Clinics, Boutiques & Cathedral Mall Shops
+      // City Services, Clothing Boutiques, Groceries, Bike/Moto Showrooms, Clinics & Cathedral Mall Shops
       if (preferBankOrEvent) {
         if (room.kind === 'cathedral') {
-          const flIdx = Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight));
-          const mallKind: ServiceShopKind = flIdx === 0 ? 'grocery' : flIdx <= 2 ? 'shop' : 'apartment';
-          this.openServiceShop(mallKind, `${this.interior.name} · ${room.floorLabels?.[flIdx] ?? `Floor ${flIdx + 1}`}`);
+          const flNum = Math.max(1, Math.min(room.totalFloors, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight)) + 1));
+          const mallKind: ServiceShopKind = flNum <= 6 ? 'clothing' : flNum === 7 ? 'diner' : flNum === 8 ? 'shop' : 'apartment';
+          this.openServiceShop(mallKind, `${this.interior.name} · ${room.floorLabels?.[flNum - 1] ?? `Floor ${flNum}`}`);
           return;
         }
         const svcCat = getServiceCatalog(room.kind);
@@ -4103,7 +4144,9 @@ export class Game {
   indoorDynamicGroup = new THREE.Group();
   indoorDecalsGroup = new THREE.Group();
   private activeSwingDoors: { spec: InteriorSwingDoorSpec; pivot: THREE.Group; angle: number }[] = [];
+  private activeSlidingDoors: { spec: InteriorSlidingDoorSpec; leftPanel: THREE.Group; rightPanel: THREE.Group; openAmt: number }[] = [];
   private activeEscalators: { spec: InteriorEscalatorSpec; steps: THREE.Mesh[]; phase: number }[] = [];
+  elevatorOpen = false;
   insideT = 0;
   intLights: THREE.PointLight[] = [];
   allies: Ped[] = [];
@@ -4570,6 +4613,7 @@ export class Game {
   private buildIndoorDynamicElements(room: Room, savedDoorAngles?: Record<string, number>) {
     this.clearGroup(this.indoorDynamicGroup);
     this.activeSwingDoors = [];
+    this.activeSlidingDoors = [];
     this.activeEscalators = [];
 
     // 1. Real Articulated Hinged Opening Interior Doors
@@ -4587,12 +4631,10 @@ export class Game {
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.height, 0.075), leafMat);
       leaf.position.set(d.width / 2, d.height / 2, 0);
       pivot.add(leaf);
-      // Brushed brass/steel lever handle on both sides of the door leaf
       const handleMat = new THREE.MeshStandardMaterial({ color: 0xd8b44c, roughness: 0.3, metalness: 0.78 });
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.18), handleMat);
       handle.position.set(d.width - 0.16, 1.02, 0);
       pivot.add(handle);
-      // Porthole window on steel kitchen/security doors
       if (d.style === 'steel') {
         const portMat = new THREE.MeshStandardMaterial({ color: 0x264454, roughness: 0.15, transparent: true, opacity: 0.65 });
         const port = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.09), portMat);
@@ -4603,6 +4645,51 @@ export class Game {
       pivot.rotation.y = d.closedYaw + startAngle;
       this.indoorDynamicGroup.add(pivot);
       this.activeSwingDoors.push({ spec: d, pivot, angle: startAngle });
+    }
+
+    // 1b. Automatic Dual-Panel Glass Sliding Doors (Grand Lobby Entrance + Walk-out Sky Balcony Patio Doors)
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xc8d2de, roughness: 0.25, metalness: 0.85 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x8fd4f2,
+      roughness: 0.08,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.38,
+    });
+    const brassHandleMat = new THREE.MeshStandardMaterial({ color: 0xe6c368, roughness: 0.22, metalness: 0.88 });
+    for (const sd of room.slidingDoors ?? []) {
+      const panelW = sd.width * 0.5;
+      const makePanel = (side: -1 | 1) => {
+        const grp = new THREE.Group();
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(panelW - 0.04, sd.height - 0.06, 0.055), glassMat);
+        pane.position.set(0, sd.height * 0.5, 0);
+        grp.add(pane);
+        // Brushed aluminum perimeter frame stiles
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(panelW, 0.08, 0.08), frameMat);
+        topBar.position.set(0, sd.height - 0.04, 0);
+        const botBar = new THREE.Mesh(new THREE.BoxGeometry(panelW, 0.09, 0.08), frameMat);
+        botBar.position.set(0, 0.045, 0);
+        const stileL = new THREE.Mesh(new THREE.BoxGeometry(0.07, sd.height, 0.08), frameMat);
+        stileL.position.set(-panelW * 0.5 + 0.035, sd.height * 0.5, 0);
+        const stileR = new THREE.Mesh(new THREE.BoxGeometry(0.07, sd.height, 0.08), frameMat);
+        stileR.position.set(panelW * 0.5 - 0.035, sd.height * 0.5, 0);
+        // Vertical architectural pull handle near the meeting center edge
+        const pull = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.62, 0.14), brassHandleMat);
+        pull.position.set(-side * (panelW * 0.5 - 0.16), 1.15, 0);
+        grp.add(topBar, botBar, stileL, stileR, pull);
+        if (sd.axis === 'z') grp.rotation.y = Math.PI / 2;
+        const offset = side * (panelW * 0.5);
+        grp.position.set(
+          sd.x + (sd.axis === 'x' ? offset : 0),
+          sd.y,
+          sd.z + (sd.axis === 'z' ? offset : 0),
+        );
+        this.indoorDynamicGroup.add(grp);
+        return grp;
+      };
+      const leftPanel = makePanel(-1);
+      const rightPanel = makePanel(1);
+      this.activeSlidingDoors.push({ spec: sd, leftPanel, rightPanel, openAmt: 0 });
     }
 
     // 2. Live Animated Moving Escalator Steps
@@ -4655,6 +4742,35 @@ export class Game {
       door.pivot.rotation.y = d.closedYaw + door.angle;
     }
 
+    // Animate Automatic Dual-Panel Glass Sliding Doors (Grand Lobby Entrance & Sky Balconies)
+    for (const sd of this.activeSlidingDoors) {
+      const s = sd.spec;
+      const playerNear = Math.abs(this.player.y - s.y) < 2.2 && Math.hypot(this.player.x - s.x, this.player.z - s.z) < 4.4;
+      let nearActor = playerNear;
+      if (playerNear && sd.openAmt < 0.12 && this.doorAnimCooldownT <= 0) {
+        this.doorAnimCooldownT = 0.7;
+        this.audio.beep(520, 0.04);
+      }
+      if (!nearActor) {
+        for (const p of this.peds) {
+          if (p.indoor && !p.dead && Math.abs(p.y - s.y) < 2.2 && Math.hypot(p.x - s.x, p.z - s.z) < 3.6) {
+            nearActor = true;
+            break;
+          }
+        }
+      }
+      const target = nearActor ? 1.0 : 0.0;
+      sd.openAmt += (target - sd.openAmt) * Math.min(1, dt * 6.5);
+      const halfOffset = s.width * 0.25 + sd.openAmt * s.slideDist;
+      if (s.axis === 'x') {
+        sd.leftPanel.position.x = s.x - halfOffset;
+        sd.rightPanel.position.x = s.x + halfOffset;
+      } else {
+        sd.leftPanel.position.z = s.z - halfOffset;
+        sd.rightPanel.position.z = s.z + halfOffset;
+      }
+    }
+
     // Animate Moving Escalator Treads smoothly along their flight path
     for (const esc of this.activeEscalators) {
       const s = esc.spec;
@@ -4680,6 +4796,7 @@ export class Game {
     const doorKey = makeBuildingKey(door);
     const back = { x: door.x, z: door.z, yaw: door.yaw };
     this.interior = { room, back, name: door.name, doorKey };
+    this.elevatorOpen = false;
     this.insideT = 0;
     resetPoliceBreach(this.policeBreach);
     this.policeBreachHud = null;
@@ -4693,18 +4810,19 @@ export class Game {
     this.world.boundsOff = true;
     this.scope = false;
     this.player.rig.root.visible = true;
-    const tint = room.warmTint ?? 0xfff4e2;
+    const tint = room.warmTint ?? 0xfff8ee;
     this.intLights.forEach((l, i) => {
       const pos = room.pendantLights[i];
       if (pos) {
         l.position.set(pos[0], pos[1], pos[2]);
         l.color.setHex(tint);
-        l.intensity = i < 6 ? 4.4 : 3.2;
+        l.intensity = i < 6 ? 18 : 14;
       } else {
         l.intensity = 0;
       }
     });
-    this.renderer.toneMappingExposure = 0.96;
+    this.syncIndoorLightsElevation();
+    this.renderer.toneMappingExposure = 1.24;
     const saved = this.interiorStore.get(doorKey);
     this.buildIndoorDynamicElements(room, saved?.doorAngles);
     this.clearGroup(this.indoorDecalsGroup);
@@ -5046,11 +5164,11 @@ export class Game {
         if (nearTeller) return 'Press E — NovaBank Teller (Deposit / Withdraw / Rob Bank)';
         if (nearAtm) return 'Press E — NovaBank Lobby ATM';
       }
-      if (room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 4.5) {
-        return 'Press E — Ride Elevator (or click Floor Buttons on right)';
+      if (room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
+        return 'Press E — Push Elevator Buttons (24 Floors)  |  [ / ] Quick Floor';
       }
       if (room.kind === 'casino') return 'Press E — Play High-Stakes Roulette / Blackjack ($250)';
-      if (room.kind === 'cathedral') return 'Press E — Open Cathedral Mall Shops & Services';
+      if (room.kind === 'cathedral') return 'Press E — Mall Clothing & Shops  |  Press G — Push Elevator Buttons';
       const svcCat = getServiceCatalog(room.kind);
       if (svcCat) return `Press E — ${svcCat.title} (Buy Items & Services)`;
       if (this.insideT > 0.8) {
@@ -5168,7 +5286,7 @@ export class Game {
       packages: [this.packagesFound, this.packagesTotal],
       finder,
       aiming: !pv && (this.input.aim || this.touch.aim || this.scope),
-      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen,
+      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && !this.onlineLobbyOpen && !this.onlineChatOpen,
       scope: this.scope,
       scopeZoom: this.scopeZoom,
       scopeRangeM: this.scopeRangeM,
@@ -5266,6 +5384,7 @@ export class Game {
       policeBreach: this.policeBreachHud,
       policeInvestigation: this.policeInvHud,
       serviceShop: this.serviceShop,
+      elevatorOpen: this.elevatorOpen,
       indoorFloor: (() => {
         if (!this.interior || this.interior.room.totalFloors <= 1) return null;
         const rm = this.interior.room;

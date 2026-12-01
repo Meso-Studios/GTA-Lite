@@ -54,6 +54,13 @@ import {
   stepPoliceInvestigation,
 } from './policeInvestigation';
 import { getServiceCatalog, processServicePayment } from './serviceCatalog';
+import {
+  IDEAL_FLOW_SPOTS,
+  nearbyFlowSpots,
+  pedHotspotWeight,
+  pickFlowWaypoint,
+  trafficHotspotWeight,
+} from './crowdFlow';
 import { DEFAULT_GLB_BUDGET, runBudgetedBatch, selectNearestBatch } from './glbBudget';
 import {
   MAX_PLAYERS_PER_ROOM,
@@ -1092,8 +1099,9 @@ test('bare-hand fighting system evaluates 6 distinct smooth moves, boxing guard 
 
 test('all 16 interior kinds (including cathedral, grocery, house, bikeshop, casino & dealership) define handcrafted ROOM_SPECS', () => {
   const kinds = Object.keys(ROOM_SPECS) as (keyof typeof ROOM_SPECS)[];
-  assert.ok(kinds.length >= 16, `Expected >= 16 interior kinds, got ${kinds.length}`);
+  assert.ok(kinds.length >= 17, `Expected >= 17 interior kinds, got ${kinds.length}`);
   assert.ok(kinds.includes('cathedral'), 'ROOM_SPECS must include Cathedral of Commerce skyscraper interior');
+  assert.ok(kinds.includes('clothing'), 'ROOM_SPECS must include standalone clothing store interior');
   assert.ok(kinds.includes('grocery'), 'ROOM_SPECS must include FreshMart grocery store interior');
   assert.ok(kinds.includes('house'), 'ROOM_SPECS must include separate family house interior');
   assert.ok(kinds.includes('bikeshop'), 'ROOM_SPECS must include e-bike & motorcycle showroom interior');
@@ -1105,7 +1113,7 @@ test('all 16 interior kinds (including cathedral, grocery, house, bikeshop, casi
   let basementCount = 0;
   for (const k of kinds) {
     const s = ROOM_SPECS[k];
-    assert.ok(s.w >= 16 && s.d >= 15 && s.h >= 3.2 && s.h <= 26, `Invalid dimensions for ${k}: ${s.w}x${s.d}x${s.h}`);
+    assert.ok(s.w >= 16 && s.d >= 15 && s.h >= 3.2 && s.h <= 110, `Invalid dimensions for ${k}: ${s.w}x${s.d}x${s.h}`);
     assert.ok(s.mezzY >= 2.4 && s.mezzY < s.h, `Invalid mezzanine/floor height for ${k}`);
     if (s.hasEscalator) escalatorCount++;
     if (s.hasBasement) basementCount++;
@@ -2566,6 +2574,53 @@ test('ServiceCatalog supports cash, debit card, and split payments across grocer
   assert.equal(VALID_ONLINE_VEHICLES.includes('ebike'), true);
   assert.equal(VALID_ONLINE_VEHICLES.includes('motorcycle'), true);
   assert.equal(VALID_ONLINE_VEHICLES.includes('cruiser_moto'), true);
+});
+
+test('Clothing store catalog provides live outfit swaps with hex colors and integrates with payments', () => {
+  const cat = getServiceCatalog('clothing');
+  assert.ok(cat, 'clothing service catalog must exist');
+  assert.ok(cat.items.length >= 6, `Expected >=6 clothing outfits, got ${cat.items.length}`);
+  for (const item of cat.items) {
+    assert.equal(item.effect, 'outfit_change');
+    assert.equal(typeof item.outfitTopHex, 'number');
+    assert.equal(typeof item.outfitBottomHex, 'number');
+  }
+  const paid = processServicePayment(500, 1000, cat.items[0].price);
+  assert.equal(paid.ok, true);
+});
+
+test('CrowdFlow engine streams pedestrians and traffic in and out of beaches, parks, and Cathedral Plaza', () => {
+  assert.ok(IDEAL_FLOW_SPOTS.some((s) => s.kind === 'beach'), 'Must include beachfront flow spots');
+  assert.ok(IDEAL_FLOW_SPOTS.some((s) => s.kind === 'park'), 'Must include park flow spots');
+  assert.ok(IDEAL_FLOW_SPOTS.some((s) => s.id === 'cathedral_plaza'), 'Must include Cathedral of Commerce Plaza');
+
+  const beach = IDEAL_FLOW_SPOTS.find((s) => s.id === 'ocean_beach_central')!;
+  const wpEnter = pickFlowWaypoint(beach, 'entering', () => 0.4);
+  assert.equal(wpEnter.nextPhase, 'lingering');
+  assert.ok(Math.hypot(wpEnter.x - beach.cx, wpEnter.z - beach.cz) <= beach.radius + 1);
+
+  const wpExit = pickFlowWaypoint(beach, 'lingering', () => 0.8);
+  assert.equal(wpExit.nextPhase, 'exiting');
+  const wpLoop = pickFlowWaypoint(beach, 'exiting', () => 0.5);
+  assert.equal(wpLoop.nextPhase, 'entering');
+
+  // Inbound traffic heading south toward Central Beach from z=300 must outscore heading north away
+  const towardBeach = trafficHotspotWeight(-55, 300, 0, 1, false);
+  const awayFromBeach = trafficHotspotWeight(-55, 300, 0, -1, false);
+  assert.ok(towardBeach > awayFromBeach, `Expected inbound beach weight (${towardBeach}) > outbound (${awayFromBeach})`);
+
+  // Outbound drivers leaving Central Beach bias away from the beach back into avenues
+  const leaveNorth = trafficHotspotWeight(-55, 300, 0, -1, true);
+  const leaveSouth = trafficHotspotWeight(-55, 300, 0, 1, true);
+  assert.ok(leaveNorth > leaveSouth, `Expected outbound leave weight (${leaveNorth}) > inbound (${leaveSouth})`);
+
+  // Pedestrian hotspot weight boosts toward Cathedral Plaza
+  const towardPlaza = pedHotspotWeight(0, 60, 0, 0, false);
+  const awayPlaza = pedHotspotWeight(0, 60, 0, 120, false);
+  assert.ok(towardPlaza > awayPlaza);
+
+  const nearPlaza = nearbyFlowSpots(0, -88, 220);
+  assert.ok(nearPlaza.some((s) => s.id === 'cathedral_plaza'));
 });
 
 

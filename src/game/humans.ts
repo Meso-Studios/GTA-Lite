@@ -1306,6 +1306,50 @@ export function createHuman(L: Look): HumanRig {
   return rig;
 }
 
+/** Dynamically updates a character's clothing colors in-place when purchasing new outfits at clothing stores. */
+export function applyOutfitToHuman(rig: HumanRig, topHex?: number, bottomHex?: number) {
+  if (topHex !== undefined) rig.look.top = topHex;
+  if (bottomHex !== undefined) rig.look.bottom = bottomHex;
+  const key = JSON.stringify(rig.look);
+  let p = cache.get(key);
+  if (!p) {
+    p = buildParts(rig.look);
+    cache.set(key, p);
+  }
+  // Procedural meshes order from createHuman: [0]=torso, [1]=head, [2]=upperArmL, [3]=upperArmR, [4]=foreArmL, [5]=foreArmR, [6]=thighL, [7]=thighR, [8]=shinL, [9]=shinR
+  if (rig.meshes[0]) rig.meshes[0].geometry = p.torso;
+  if (rig.meshes[2]) rig.meshes[2].geometry = p.upperArm;
+  if (rig.meshes[3]) rig.meshes[3].geometry = p.upperArm;
+  if (rig.meshes[6]) rig.meshes[6].geometry = p.thigh;
+  if (rig.meshes[7]) rig.meshes[7].geometry = p.thigh;
+  if (rig.meshes[8]) rig.meshes[8].geometry = p.shin;
+  if (rig.meshes[9]) rig.meshes[9].geometry = p.shin;
+
+  // Also tint any attached GLB torso/leg overrides if present
+  const tintGroup = (grp: THREE.Object3D, hex: number) => {
+    grp.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      if (rig.meshes.includes(mesh)) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if ((m as THREE.MeshStandardMaterial).color) {
+          (m as THREE.MeshStandardMaterial).color.setHex(hex);
+        }
+      }
+    });
+  };
+  if (topHex !== undefined) {
+    tintGroup(rig.spine, topHex);
+    tintGroup(rig.armL, topHex);
+    tintGroup(rig.armR, topHex);
+  }
+  if (bottomHex !== undefined) {
+    tintGroup(rig.legL, bottomHex);
+    tintGroup(rig.legR, bottomHex);
+  }
+}
+
 export function disposeHumanRig(r: HumanRig) {
   if (r.siteChar) {
     r.root.remove(r.siteChar.root);

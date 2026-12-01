@@ -24,6 +24,7 @@ import {
 import type { CitizenProfile } from './npcLifeSim';
 import { computeGeminiSteering, type GeminiNpcDecision } from './geminiNpc';
 import type { HitZone } from './dlssSim';
+import { type FlowPhase, type IdealFlowSpot, pedHotspotWeight, pickFlowWaypoint } from './crowdFlow';
 import type { Game } from './Game';
 import type { PushOut } from './world';
 
@@ -88,6 +89,8 @@ export class Ped {
   shootT = 0;
   target: Ped | null = null;
   crowdHome: { x: number; z: number; r: number } | null = null;
+  flowSpot: IdealFlowSpot | null = null;
+  flowPhase: FlowPhase = 'entering';
   photoT = 0;
   sandPuffT = 0;
   flinchT = 0;
@@ -164,12 +167,31 @@ export class Ped {
   /** spawn as a tourist or beachgoer strolling around a scenic crowd zone */
   startCrowd(x: number, z: number, homeX: number, homeZ: number, r: number) {
     this.crowdHome = { x: homeX, z: homeZ, r };
+    this.flowSpot = null;
     this.place(x, z);
     this.speed = 1.05 + Math.random() * 0.45;
     this.pickCrowdTarget();
   }
 
+  /** spawn as a destination-driven visitor flowing IN and OUT of beaches, parks, and Cathedral Plaza */
+  startFlowSpot(spot: IdealFlowSpot, x: number, z: number, initialPhase: FlowPhase = 'entering') {
+    this.flowSpot = spot;
+    this.flowPhase = initialPhase;
+    this.crowdHome = { x: spot.cx, z: spot.cz, r: spot.radius };
+    this.place(x, z);
+    this.speed = 1.2 + Math.random() * 0.55;
+    this.pickCrowdTarget();
+  }
+
   pickCrowdTarget() {
+    if (this.flowSpot) {
+      const wp = pickFlowWaypoint(this.flowSpot, this.flowPhase);
+      this.tx = wp.x;
+      this.tz = wp.z;
+      this.flowPhase = wp.nextPhase;
+      this.state = 'crowd_stroll';
+      return;
+    }
     if (!this.crowdHome) return;
     const a = Math.random() * Math.PI * 2;
     const d = Math.random() * this.crowdHome.r * 0.9;
@@ -193,8 +215,14 @@ export class Ped {
     opts.push({ to: [k, l, sx, -sz], w: 1.5, cross: 1 }, { to: [k, l, -sx, sz], w: 1.5, cross: 2 });
     const p = this.prev;
     const list = opts.filter((o) => !(p && o.to[0] === p[0] && o.to[1] === p[1] && o.to[2] === p[2] && o.to[3] === p[3]));
+    const [cx, cz] = cornerPos(this.cur);
+    const outbound = this.id % 2 === 1;
     let tot = 0;
-    for (const o of list) tot += o.w;
+    for (const o of list) {
+      const [nx, nz] = cornerPos(o.to);
+      o.w *= pedHotspotWeight(cx, cz, nx, nz, outbound);
+      tot += o.w;
+    }
     let r = Math.random() * tot;
     let pick = list[0] ?? opts[0];
     for (const o of list) { r -= o.w; if (r <= 0) { pick = o; break; } }

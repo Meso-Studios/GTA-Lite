@@ -7,6 +7,7 @@ import { Ped } from './ped';
 import { Vehicle, VMode } from './vehicle';
 import { PAINTS, VehicleType } from './vehicles';
 import { resetPoliceBreach, stepPoliceBreach } from './policeBreach';
+import { IDEAL_FLOW_SPOTS, nearbyFlowSpots } from './crowdFlow';
 import type { Game } from './Game';
 
 const rng = new Rng(777);
@@ -69,7 +70,7 @@ export function trySpawnTraffic(g: Game, mode: VMode, type: VehicleType, minD: n
     const x = roadLine(k) - dx * before - dz * lane, z = roadLine(l) - dz * before + dx * lane;
     const d = Math.hypot(x - g.playerX, z - g.playerZ);
     if (d < minD || d > maxD) continue;
-    if (g.inView(x, z, 6) && d < 140) continue;
+    if (g.inView(x, z, 6) && d < 65) continue;
     let clear = true;
     for (const o of g.vehicles) if (Math.hypot(o.x - x, o.z - z) < 11) { clear = false; break; }
     if (!clear) continue;
@@ -87,16 +88,20 @@ let trafficT = 0, parkedT = 0, pedT = 0, crowdT = 0;
 export function streamTraffic(g: Game, dt: number) {
   trafficT -= dt;
   if (trafficT > 0) return;
-  trafficT = 0.35;
+  trafficT = 0.24;
   let count = 0;
   for (const v of g.vehicles) {
     if (v.mode === 'ai') {
       count++;
       const d = Math.hypot(v.x - g.playerX, v.z - g.playerZ);
-      if ((d > 330 || (d > 190 && !g.inView(v.x, v.z, 8))) && !v.mission && !v.spec.isAircraft) { removeVehicle(g, v); count--; }
+      if ((d > 340 || (d > 210 && !g.inView(v.x, v.z, 8))) && !v.mission && !v.spec.isAircraft) { removeVehicle(g, v); count--; }
     }
   }
-  if (count < g.quality.traffic) trySpawnTraffic(g, 'ai', pickType(), 70, 260);
+  const deficit = g.quality.traffic - count;
+  const batch = Math.min(3, deficit);
+  for (let i = 0; i < batch; i++) {
+    if (trySpawnTraffic(g, 'ai', pickType(), 58, 260)) count++;
+  }
 }
 
 export function streamParked(g: Game, dt: number) {
@@ -151,7 +156,7 @@ export function spawnCivilian(g: Game, minD = 32, maxD = 150): Ped | null {
     const x = roadLine(k) + sx * 12.5, z = roadLine(l) + sz * 12.5;
     const d = Math.hypot(x - g.playerX, z - g.playerZ);
     if (d < minD || d > maxD) continue;
-    if (g.inView(x, z, 3) && d < 85) continue;
+    if (g.inView(x, z, 3) && d < 32) continue;
     const roll = Math.random();
     let p: Ped;
     if (roll < 0.22) {
@@ -200,7 +205,7 @@ export function spawnFreeCitySpawnPlaza(g: Game): void {
 export function streamPeds(g: Game, dt: number) {
   pedT -= dt;
   if (pedT > 0) return;
-  pedT = 0.22;
+  pedT = 0.16;
   let count = 0;
   for (const p of g.peds) {
     if (p.dead) {
@@ -210,10 +215,14 @@ export function streamPeds(g: Game, dt: number) {
     if ((p.kind === 'civ' || p.kind === 'tourist') && !p.mission && !p.crowdHome) {
       count++;
       const d = Math.hypot(p.x - g.playerX, p.z - g.playerZ);
-      if (d > 220 || (d > 120 && !g.inView(p.x, p.z, 2))) { g.removePed(p); count--; }
+      if (d > 235 || (d > 135 && !g.inView(p.x, p.z, 2))) { g.removePed(p); count--; }
     } else if (p.kind === 'cop' && p.despawnT > 8) g.removePed(p);
   }
-  if (count < g.quality.peds) spawnCivilian(g);
+  const deficit = g.quality.peds - count;
+  const batch = Math.min(4, deficit);
+  for (let i = 0; i < batch; i++) {
+    if (spawnCivilian(g, 24, 155)) count++;
+  }
 }
 
 // ------------------------------------------------------------------ tourist hotspots & crowds
@@ -226,84 +235,131 @@ interface CrowdZone {
 }
 
 const CROWD_ZONES: CrowdZone[] = [
-  // Beachfront promenade & pier boardwalk
-  { x: -150, z: 572, r: 42, beach: true, cap: 9 },
-  { x: -30, z: 568, r: 44, beach: true, cap: 8 },
-  { x: 120, z: 568, r: 46, beach: true, cap: 8 },
-  { x: -290, z: 566, r: 40, beach: true, cap: 7 },
-  // Downtown sightseeing plazas & central park
-  { x: -285, z: 24, r: 26, beach: false, cap: 6 },
-  { x: 0, z: 0, r: 34, beach: false, cap: 7 },
-  { x: 114, z: -114, r: 30, beach: false, cap: 6 },
-  { x: -114, z: 114, r: 30, beach: false, cap: 6 },
+  // Beachfront promenade & pier boardwalk (bustling coastal inflow/outflow)
+  { x: -150, z: 572, r: 48, beach: true, cap: 16 },
+  { x: -30, z: 568, r: 52, beach: true, cap: 18 },
+  { x: 120, z: 568, r: 50, beach: true, cap: 16 },
+  { x: -290, z: 566, r: 44, beach: true, cap: 14 },
+  // Cathedral of Commerce Grand Mall Plaza & Downtown Parks
+  { x: 0, z: -88, r: 42, beach: false, cap: 18 },
+  { x: -171, z: -171, r: 44, beach: false, cap: 16 },
+  { x: 171, z: 171, r: 44, beach: false, cap: 15 },
+  { x: -285, z: 24, r: 30, beach: false, cap: 12 },
+  { x: 0, z: 0, r: 36, beach: false, cap: 12 },
+  { x: 114, z: -114, r: 32, beach: false, cap: 10 },
+  { x: -114, z: 114, r: 32, beach: false, cap: 10 },
   // Nova Keys Resort Island
-  { x: DECK.ISLAND.cx, z: DECK.ISLAND.cz - 40, r: 75, beach: true, cap: 10 },
+  { x: DECK.ISLAND.cx, z: DECK.ISLAND.cz - 40, r: 78, beach: true, cap: 16 },
   // Golden Dunes Oasis Motel
-  { x: -2200, z: 1200, r: 45, beach: false, cap: 6 },
+  { x: -2200, z: 1200, r: 45, beach: false, cap: 8 },
   // Expanded Suburban Neighborhoods (North Palms, Palmetto Heights, Bayview Heights)
-  { x: -220, z: -980, r: 58, beach: false, cap: 7 },
-  { x: 220, z: -980, r: 58, beach: false, cap: 7 },
-  { x: -980, z: -220, r: 58, beach: false, cap: 7 },
-  { x: -980, z: 220, r: 58, beach: false, cap: 7 },
-  { x: 960, z: 260, r: 55, beach: false, cap: 7 },
+  { x: -220, z: -980, r: 58, beach: false, cap: 10 },
+  { x: 220, z: -980, r: 58, beach: false, cap: 10 },
+  { x: -980, z: -220, r: 58, beach: false, cap: 10 },
+  { x: -980, z: 220, r: 58, beach: false, cap: 10 },
+  { x: 960, z: 260, r: 55, beach: false, cap: 10 },
   // Rural Highway Gas Stations / Truck Stops
-  { x: 76, z: -1850, r: 30, beach: false, cap: 5 },
-  { x: -2450, z: -76, r: 30, beach: false, cap: 5 },
-  { x: 3850, z: 76, r: 30, beach: false, cap: 5 },
-  { x: -3250, z: -5124, r: 30, beach: false, cap: 5 },
-  { x: -5124, z: -2250, r: 30, beach: false, cap: 5 },
-  { x: 5124, z: -2450, r: 30, beach: false, cap: 5 },
+  { x: 76, z: -1850, r: 30, beach: false, cap: 6 },
+  { x: -2450, z: -76, r: 30, beach: false, cap: 6 },
+  { x: 3850, z: 76, r: 30, beach: false, cap: 6 },
+  { x: -3250, z: -5124, r: 30, beach: false, cap: 6 },
+  { x: -5124, z: -2250, r: 30, beach: false, cap: 6 },
+  { x: 5124, z: -2450, r: 30, beach: false, cap: 6 },
   // 4 Small Villages, 2 National Park Visitor Plazas & Whispering Pines Campsite
-  ...VILLAGE_ZONES.map((v) => ({ x: v.cx, z: v.cz, r: 85, beach: v.biome === 'coastal', cap: 8 })),
-  ...NATIONAL_PARKS.map((np) => ({ x: np.visitorX, z: np.visitorZ, r: 58, beach: false, cap: 6 })),
-  { x: CAMPSITE_ZONE.cx, z: CAMPSITE_ZONE.cz, r: 58, beach: false, cap: 7 },
+  ...VILLAGE_ZONES.map((v) => ({ x: v.cx, z: v.cz, r: 88, beach: v.biome === 'coastal', cap: 14 })),
+  ...NATIONAL_PARKS.map((np) => ({ x: np.visitorX, z: np.visitorZ, r: 62, beach: false, cap: 12 })),
+  { x: CAMPSITE_ZONE.cx, z: CAMPSITE_ZONE.cz, r: 62, beach: false, cap: 12 },
 ];
 
 export function streamCrowds(g: Game, dt: number) {
   crowdT -= dt;
   if (crowdT > 0) return;
-  crowdT = 0.45;
+  crowdT = 0.28;
 
   let totalTourists = 0;
   for (const p of g.peds) {
     if (p.dead || !p.crowdHome) continue;
     const d = Math.hypot(p.x - g.playerX, p.z - g.playerZ);
-    if (d > 260) {
+    if (d > 290) {
       g.removePed(p);
       continue;
     }
     totalTourists++;
   }
 
-  const maxCrowds = Math.round(g.quality.peds * 0.72);
+  const maxCrowds = Math.round(g.quality.peds * 0.95);
   if (totalTourists >= maxCrowds) return;
 
+  // 1. Spawn destination-flowing crowds streaming IN and OUT of nearby beaches, parks, and Cathedral Plaza
+  const activeSpots = nearbyFlowSpots(g.playerX, g.playerZ, 260);
+  for (const spot of activeSpots) {
+    let inSpot = 0;
+    for (const p of g.peds) {
+      if (!p.dead && p.flowSpot?.id === spot.id) inSpot++;
+    }
+    const targetCap = Math.round(14 * spot.weight);
+    if (inSpot >= targetCap) continue;
+    const batch = Math.min(4, targetCap - inSpot, maxCrowds - totalTourists);
+    for (let i = 0; i < batch; i++) {
+      const spawnAtGate = Math.random() < 0.62 && spot.entries.length > 0;
+      const gate = spot.entries[Math.floor(Math.random() * spot.entries.length)];
+      let sx: number, sz: number;
+      if (spawnAtGate && gate) {
+        sx = gate.x + (Math.random() - 0.5) * 14;
+        sz = gate.z + (Math.random() - 0.5) * 14;
+      } else {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 4 + Math.random() * (spot.radius * 0.8);
+        sx = spot.cx + Math.cos(ang) * dist;
+        sz = spot.cz + Math.sin(ang) * dist;
+      }
+      if (g.world.solidAt(sx, 0.8, sz)) continue;
+      const isBeach = spot.kind === 'beach' || spot.kind === 'boardwalk';
+      const look = isBeach && Math.random() < 0.62
+        ? beachgoerLook(rng)
+        : Math.random() < 0.5
+          ? touristLook(rng)
+          : civilianLook(rng);
+      const p = new Ped(isBeach ? 'tourist' : 'civ', look);
+      p.startFlowSpot(spot, sx, sz, spawnAtGate ? 'entering' : 'lingering');
+      p.y = groundHeight(sx, sz);
+      p.rig.root.position.set(sx, p.y, sz);
+      upgradeHumanToGlb(p.rig, isGlbWorldMode(), p.rig.kindHint);
+      g.addPed(p);
+      totalTourists++;
+      if (totalTourists >= maxCrowds) return;
+    }
+  }
+
+  // 2. General scenic plaza, village & suburb crowd zones
   for (const z of CROWD_ZONES) {
     const d = Math.hypot(z.x - g.playerX, z.z - g.playerZ);
-    if (d > 210) continue;
+    if (d > 240) continue;
     let inZone = 0;
     for (const p of g.peds) {
       if (!p.dead && p.crowdHome && Math.hypot(p.crowdHome.x - z.x, p.crowdHome.z - z.z) < 5) inZone++;
     }
     if (inZone >= z.cap) continue;
-    const batch = Math.min(3, z.cap - inZone, maxCrowds - totalTourists);
+    const batch = Math.min(4, z.cap - inZone, maxCrowds - totalTourists);
     for (let i = 0; i < batch; i++) {
       const ang = Math.random() * Math.PI * 2;
       const dist = 3 + Math.random() * (z.r * 0.85);
       const sx = z.x + Math.cos(ang) * dist;
       const sz = z.z + Math.sin(ang) * dist;
       if (g.world.solidAt(sx, 0.8, sz)) continue;
-      const look = z.beach && Math.random() < 0.55 ? beachgoerLook(rng) : touristLook(rng);
+      const look = z.beach && Math.random() < 0.58 ? beachgoerLook(rng) : Math.random() < 0.55 ? touristLook(rng) : civilianLook(rng);
       const p = new Ped('tourist', look);
       p.startCrowd(sx, sz, z.x, z.z, z.r);
       p.y = groundHeight(sx, sz);
       p.rig.root.position.set(sx, p.y, sz);
+      upgradeHumanToGlb(p.rig, isGlbWorldMode(), p.rig.kindHint);
       g.addPed(p);
       totalTourists++;
       if (totalTourists >= maxCrowds) return;
     }
   }
 }
+void IDEAL_FLOW_SPOTS;
 
 let soldierT = 0;
 const FORT_NOVA_POSTS: [number, number, number][] = [

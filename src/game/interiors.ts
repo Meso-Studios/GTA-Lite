@@ -148,12 +148,19 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intMarble', floorTint: 0xf7f8fa, wallCol: 0xf6f8fa, ceilCol: 0xfcfdfe,
     beamMat: 'propMetal', beamCol: 0x3b4450, warmTint: 0xf8fbff, shadeCol: 0x243448,
   },
-  // 750-Foot Cathedral of Commerce (6 Navigable Floors: 1F-2F Mall Concourse, 3F-4F Corporate Meeting Suites, 5F Sky Apartments & Balconies, 6F Penthouse Observatory, Elevator + Long 6-Floor Stairwell)
+  // 750-Foot Cathedral of Commerce (24 Real Navigable Floors: 1F Grand Sliding-Door Lobby & Plaza, 2F-8F Shopping Mall & Clothing Stores, 9F-14F Corporate Meeting Towers, 15F-22F Sky Apartments & Real Walk-Out Balconies, 23F Sky Garden, 24F 750ft Penthouse & Observatory)
   cathedral: {
-    w: 32, d: 26, h: 22.8, mezzY: 3.81, mezzDepth: 0, stairSide: 'right',
+    w: 38, d: 30, h: 87.8, mezzY: 3.86, mezzDepth: 0, stairSide: 'right',
     hasEscalator: false, hasBasement: false,
-    floorMat: 'intMarble', floorTint: 0xf5f3ee, wallCol: 0xf2f5f9, ceilCol: 0xf8fbff,
-    beamMat: 'propMetal', beamCol: 0x334155, warmTint: 0xf8fbff, shadeCol: 0x38bdf8,
+    floorMat: 'intMarble', floorTint: 0xf7f5f0, wallCol: 0xf6f8fc, ceilCol: 0xffffff,
+    beamMat: 'propMetal', beamCol: 0x334155, warmTint: 0xfffdf8, shadeCol: 0x38bdf8,
+  },
+  // Standalone Luxury Clothing & Streetwear Boutique (Clothing Racks, Display Mannequins, Fitting Rooms & Checkout)
+  clothing: {
+    w: 24, d: 20, h: 4.6, mezzY: 2.9, mezzDepth: 0, stairSide: 'left',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intMarble', floorTint: 0xf6f2ec, wallCol: 0xfaf7f2, ceilCol: 0xffffff,
+    beamMat: 'propMetal', beamCol: 0x334155, warmTint: 0xfff9f0, shadeCol: 0xdb2777,
   },
   // 3-Story Furnished Suburban Family Home (1F Living + Dining + Kitchen, 2F Master & Kids Bedrooms, 3F Attic Study Loft + Family Members)
   house: {
@@ -184,6 +191,22 @@ export interface RoomElevatorSpec {
   floors: { floor: number; label: string; y: number }[];
 }
 
+export interface InteriorSlidingDoorSpec {
+  id: string;
+  /** Center position of the double-panel automatic sliding door in world coords */
+  x: number;
+  y: number;
+  z: number;
+  /** Total opening width covered by the two sliding glass panels when closed */
+  width: number;
+  height: number;
+  /** Axis along which the two door leaves slide apart */
+  axis: 'x' | 'z';
+  /** Distance each panel slides outward when open */
+  slideDist: number;
+  glassTint?: number;
+}
+
 export interface Room {
   id: number;
   kind: Door['kind'];
@@ -202,6 +225,7 @@ export interface Room {
   exits: InteriorExitSpec[];
   elevation: InteriorElevationLayout;
   swingDoors: InteriorSwingDoorSpec[];
+  slidingDoors: InteriorSlidingDoorSpec[];
   npcSpots: IndoorNpcSpot[];
   pendantLights: [number, number, number][];
   light: THREE.Vector3;
@@ -217,7 +241,7 @@ const DOOR_H = 2.18;
 export function buildInteriors(c: BCtx): Room[] {
   const rooms: Room[] = [];
   const kinds: Door['kind'][] = [
-    'shop', 'diner', 'office', 'apartment', 'bank',
+    'shop', 'clothing', 'diner', 'office', 'apartment', 'bank',
     'police', 'hospital', 'gun', 'garage', 'parking',
     'casino', 'dealership', 'cathedral', 'house', 'grocery', 'bikeshop',
   ];
@@ -263,6 +287,7 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
   const basementsList: InteriorBasementSpec[] = [];
   const cutoutsList: InteriorCutoutSpec[] = [];
   const swingDoors: InteriorSwingDoorSpec[] = [];
+  const slidingDoors: InteriorSlidingDoorSpec[] = [];
   const npcSpots: IndoorNpcSpot[] = [];
   const lights: [number, number, number][] = [];
 
@@ -775,17 +800,40 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
   P(0.36, RH, RD, -RW / 2, 0, 0);
   P(0.36, RH, RD, RW / 2, 0, 0);
 
-  // Human-scaled Front Entrance Wall (2.25m double doors — NO giant 5.6m warehouse cutouts!)
-  const frontDoorHalfW = kind === 'garage' || kind === 'parking' ? 3.2 : 1.15;
-  const frontDoorH = kind === 'garage' || kind === 'parking' ? 3.25 : 2.32;
+  // Human-scaled Front Entrance Wall (Cathedral uses wide 4.6m automatic sliding glass lobby doors + open-air upper balconies!)
+  const frontDoorHalfW = kind === 'garage' || kind === 'parking' ? 3.2 : kind === 'cathedral' ? 2.35 : 1.15;
+  const frontDoorH = kind === 'garage' || kind === 'parking' ? 3.25 : kind === 'cathedral' ? 2.85 : 2.32;
+  const southWallH = kind === 'cathedral' ? 3.86 : RH;
   for (const s of [-1, 1]) {
     const seg = RW / 2 - frontDoorHalfW;
     const fx = s * (frontDoorHalfW + seg / 2);
-    B('intWall', seg, RH, 0.36, fx, 0, RD / 2, spec.wallCol);
+    B('intWall', seg, southWallH, 0.36, fx, 0, RD / 2, spec.wallCol);
     P(seg, RH, 0.36, fx, 0, RD / 2);
   }
-  B('intWall', frontDoorHalfW * 2, Math.max(0.2, RH - frontDoorH), 0.36, 0, frontDoorH, RD / 2, spec.wallCol);
-  if (kind === 'garage') {
+  B('intWall', frontDoorHalfW * 2, Math.max(0.2, southWallH - frontDoorH), 0.36, 0, frontDoorH, RD / 2, spec.wallCol);
+  if (kind === 'cathedral') {
+    // Safety invisible barrier along open-air balcony outer railing edge on upper floors (keeps players safely on real balconies!)
+    P(frontDoorHalfW * 2 + 0.4, RH - southWallH, 0.36, 0, southWallH, RD / 2);
+    // Sunlit panoramic coastal sky backdrop just beyond the open-air Cathedral balconies
+    B('emit', RW + 10, RH - southWallH + 4, 0.08, 0, southWallH - 0.5, RD / 2 + 4.2, 0x8fd0f8);
+    // Automatic Sliding Glass Lobby Entrance Doors with brushed aluminum overhead sensor track & dark welcome mat
+    B('propMetal', frontDoorHalfW * 2 + 0.4, 0.24, 0.34, 0, frontDoorH + 0.02, RD / 2 - 0.14, 0x334155);
+    B('emit', frontDoorHalfW * 1.8, 0.06, 0.08, 0, frontDoorH - 0.02, RD / 2 - 0.28, 0xf8fbff);
+    B('carpet', frontDoorHalfW * 1.85, 0.02, 2.2, 0, FLOOR_Y + 0.015, RD / 2 - 1.35, 0x263240);
+    slidingDoors.push({
+      id: 'cathedral_lobby_sliding',
+      x: cx,
+      y: FLOOR_Y,
+      z: cz + RD / 2 - 0.14,
+      width: frontDoorHalfW * 2 - 0.1,
+      height: frontDoorH - FLOOR_Y,
+      axis: 'x',
+      slideDist: 1.55,
+      glassTint: 0x93d5f2,
+    });
+    // Sunlit outside plaza vestibule behind sliding glass doors
+    B('emit', frontDoorHalfW * 2 + 0.16, frontDoorH - FLOOR_Y, 0.04, 0, FLOOR_Y, RD / 2 + 0.26, 0xe8f5fd);
+  } else if (kind === 'garage') {
     B('propMetal', frontDoorHalfW * 2 - 0.16, frontDoorH - FLOOR_Y, 0.14, 0, FLOOR_Y, RD / 2 - 0.16, 0x76808a);
     for (let k = 0; k < 6; k++) {
       B('propMetal', frontDoorHalfW * 2 - 0.24, 0.05, 0.18, 0, FLOOR_Y + 0.42 + k * 0.46, RD / 2 - 0.18, 0x4b525a);
@@ -1043,7 +1091,7 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
       // Main floor plate (x: -RW/2+0.22 .. stairX0)
       const mainW = stairX0 - (-RW / 2 + 0.22);
       const mainCx = (-RW / 2 + 0.22 + stairX0) / 2;
-      B('intWood', mainW, 0.22, RD - 0.44, mainCx, fy - 0.22, 0, 0x4b5563);
+      B('intWall', mainW, 0.22, RD - 0.44, mainCx, fy - 0.22, 0, 0xf3f5f8);
       c.b.add(
         mat,
         flat(cx - RW / 2 + 0.22, cz - RD / 2 + 0.22, cx + stairX0, cz + RD / 2 - 0.22, fy, (x, z) => [(x - cx) / 2.4, (z - cz) / 2.4], tint),
@@ -1056,13 +1104,13 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
       const landCx = (stairX0 + stairRightX) / 2;
       const northD = fz0 - (-RD / 2 + 0.24);
       const northCz = (-RD / 2 + 0.24 + fz0) / 2;
-      B('prop', landW, 0.22, northD, landCx, fy - 0.22, northCz, 0x64748b);
+      B('intWall', landW, 0.22, northD, landCx, fy - 0.22, northCz, 0xedf1f6);
       c.b.add('intTile', flat(cx + stairX0, cz - RD / 2 + 0.24, cx + stairRightX, cz + fz0, fy, (x, z) => [(x - cx) / 2, (z - cz) / 2], 0xe2e8f0), ch);
       mezzList.push({ x0: cx + stairX0 - 0.1, x1: cx + stairRightX, z0: cz - RD / 2 + 0.24, z1: cz + fz0 + 0.15, y: fy });
 
       const southD = RD / 2 - 0.24 - fz1;
       const southCz = (fz1 + RD / 2 - 0.24) / 2;
-      B('prop', landW, 0.22, southD, landCx, fy - 0.22, southCz, 0x64748b);
+      B('intWall', landW, 0.22, southD, landCx, fy - 0.22, southCz, 0xedf1f6);
       c.b.add('intTile', flat(cx + stairX0, cz + fz1, cx + stairRightX, cz + RD / 2 - 0.24, fy, (x, z) => [(x - cx) / 2, (z - cz) / 2], 0xe2e8f0), ch);
       mezzList.push({ x0: cx + stairX0 - 0.1, x1: cx + stairRightX, z0: cz + fz1 - 0.15, z1: cz + RD / 2 - 0.24, y: fy });
 
@@ -1490,182 +1538,445 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     npcSpots.push({ x: cx + 1.8, z: cz + 4.8, y: roofY, yaw: -1.1, role: 'customer' });
   } else if (kind === 'cathedral') {
     // -----------------------------------------------------------------------
-    // THE CATHEDRAL OF COMMERCE (750 FT) — 6 NAVIGABLE STACKED FLOORS!
-    // 1F: Grand Mall Concourse & Boutiques
-    // 2F: Upper Mall Stores & Food Court Atrium
-    // 3F: Corporate Company Meeting Rooms & Conference Suites
-    // 4F: Executive Boardrooms & War Rooms
-    // 5F: Sky Apartment Suites & Walk-Out Balconies
-    // 6F: 750-Foot Penthouse Suites, Balconies & Panoramic Observatory
-    // Connected by BOTH a working 6-Floor Glass Elevator AND a Very Long 6-Floor Walkable Stairwell!
+    // THE CATHEDRAL OF COMMERCE (750 FT) — 24 REAL NAVIGABLE STACKED FLOORS!
+    // 1F (L): Grand Sliding-Door Lobby, Marble Fountain Plaza, Concierge & Flagship Boutiques
+    // 2F–8F:  7-Story Grand Shopping Mall, Plazas, Clothing Stores, Food Court & Sky Terrace Balconies
+    // 9F–14F: 6 Floors of Corporate Company Offices & Glass Conference Meeting Rooms + Executive Balconies
+    // 15F–22F: 8 Floors of Luxury Sky Apartments with Animated Sliding Patio Doors & ACTUAL Walk-Out Balconies
+    // 23F:    Sky Garden Plaza & Sunset Lounge
+    // 24F:    750-Foot Penthouse, Champagne Lounge & Panoramic Open-Air Observation Balconies
     // -----------------------------------------------------------------------
-    const FL_H = 3.55;
+    const FL_H = 3.6;
+    const NUM_FLOORS = 24;
+    const floorNames: string[] = [
+      'L · Grand Lobby & Fountain Plaza',
+      '2F · Nova Couture & Fashion Plaza',
+      '3F · Urban Threads & Streetwear Mall',
+      '4F · Solaris Luxe & Jewelry Gallery',
+      '5F · Apex Sneakers & Tech Pavilion',
+      '6F · Bespoke Tailor & Coastal Wear',
+      '7F · FreshMart & Atrium Food Court',
+      '8F · Sky Plaza Mall & Garden Terrace',
+      '9F · Corporate Suites & Boardrooms A',
+      '10F · Corporate Meeting Center B',
+      '11F · Finance & Legal Conference Suites',
+      '12F · Global Media & Executive Offices',
+      '13F · Nova Capital War Rooms',
+      '14F · Executive Leadership & Terrace',
+      '15F · Sky Residences & Balconies 15',
+      '16F · Sky Residences & Balconies 16',
+      '17F · Sky Residences & Balconies 17',
+      '18F · Sky Residences & Balconies 18',
+      '19F · Sky Residences & Balconies 19',
+      '20F · Sky Residences & Balconies 20',
+      '21F · Sky Residences & Balconies 21',
+      '22F · Sky Residences & Balconies 22',
+      '23F · Sky Garden Plaza & Sunset Bar',
+      '24F · 750ft Penthouse & Observatory',
+    ];
     buildMultiStoryCore(
-      6,
+      NUM_FLOORS,
       FL_H,
-      9.8,
+      12.4,
       true,
-      [
-        '1F · Grand Mall Concourse',
-        '2F · Upper Mall & Food Court',
-        '3F · Corporate Meeting Rooms',
-        '4F · Executive Boardrooms',
-        '5F · Sky Apartments & Balconies',
-        '6F · 750ft Penthouse & Observatory',
-      ],
+      floorNames,
       'intMarble',
-      0xf4f1ea,
+      0xf6f4ef,
     );
 
-    // === 1F & 2F: MULTI-STORE INDOOR SHOPPING MALL ===
-    for (let fl = 1; fl <= 2; fl++) {
-      const fy = FLOOR_Y + (fl - 1) * FL_H;
-      const ceilY = fy + FL_H - 0.24;
-      addCurtainWallX(-15.2, -1.6, RD / 2 - 0.22, fy + 0.2, ceilY - 0.1, -1);
-      addCurtainWallX(1.6, 9.4, RD / 2 - 0.22, fy + 0.2, ceilY - 0.1, -1);
-      addLedTroffer(-10.2, 2.0, ceilY, 2.0, 0.6, 0xf8fbff);
-      addLedTroffer(-2.0, 2.0, ceilY, 2.0, 0.6, 0xf8fbff);
-      addLedTroffer(5.2, 2.0, ceilY, 2.0, 0.6, 0xf8fbff);
-      addLedTroffer(-6.0, -6.2, ceilY, 2.0, 0.6, 0xf8fbff);
+    // Register bright well-distributed floor lights across the spacious 38m x 30m Cathedral floorplate
+    addLight(-12, 3.2, 6);
+    addLight(0, 3.2, 6);
+    addLight(8, 3.2, 6);
+    addLight(-12, 3.2, -5);
+    addLight(0, 3.2, -5);
+    addLight(8, 3.2, -5);
+    addLight(-6, 3.2, 11.5);
+    addLight(4, 3.2, 11.5);
 
-      // 4 Distinct Glass-Fronted Mall Stores lining West & North concourses
-      const storeFronts: [number, number, string, number][] = fl === 1
-        ? [
-            [-11.8, 5.2, 'PONSONBYS LUXURY', 0xd4af37],
-            [-11.8, -3.2, 'IFRUIT TECH HUB', 0x38bdf8],
-            [4.4, -7.8, 'VANGELICO JEWELERS', 0xfacc15],
-            [4.4, 5.2, 'BEAN MACHINE CAFE', 0x22c55e],
-          ]
-        : [
-            [-11.8, 5.2, 'NOVA ATHLETICS', 0xf97316],
-            [-11.8, -3.2, 'FRESHMART EXPRESS', 0x22c55e],
-            [4.4, -7.8, 'SKYLINE BOOKSTORE', 0x60a5fa],
-            [4.4, 5.2, 'MALL FOOD COURT', 0xf43f5e],
-          ];
-
-      for (const [sx, sz, _title, accent] of storeFronts) {
-        // Storefront display counter, glowing fascia sign bar & stocked display tables
-        B('intWood', 4.6, 1.02, 0.88, sx, fy, sz, 0x334155);
-        B('intMarble', 4.7, 0.06, 0.94, sx, fy + 1.02, sz, 0xf8fafc);
-        B('emit', 4.4, 0.14, 0.08, sx, fy + 2.55, sz, accent);
-        B('glass', 4.4, 0.56, 0.78, sx, fy + 1.08, sz, 0xbae6fd);
-        P(4.7, 1.4, 0.96, sx, fy, sz);
-        npcSpots.push({ x: cx + sx, z: cz + sz - 0.95, y: fy, yaw: 0, role: 'clerk' });
+    // Helper: Physical Chrome Clothing Rack with Colorful Hanging Shirts/Jackets
+    const addClothingRack = (rx: number, rz: number, fy: number, colors: number[], rotY = 0) => {
+      B('propMetal', 2.1, 0.05, 0.55, rx, fy + 0.04, rz, 0xcbd5e1, rotY);
+      const dx = Math.cos(rotY), dz = -Math.sin(rotY);
+      B('propMetal', 0.05, 1.48, 0.05, rx - dx * 0.96, fy + 0.05, rz - dz * 0.96, 0x94a3b8);
+      B('propMetal', 0.05, 1.48, 0.05, rx + dx * 0.96, fy + 0.05, rz + dz * 0.96, 0x94a3b8);
+      B('propMetal', 2.02, 0.05, 0.05, rx, fy + 1.50, rz, 0xe2e8f0, rotY);
+      for (let i = 0; i < 6; i++) {
+        const off = -0.76 + i * 0.30;
+        B('prop', 0.18, 0.72, 0.42, rx + dx * off, fy + 0.74, rz + dz * off, colors[i % colors.length], rotY);
       }
-      // Central Mall Fountain / Atrium Directory Kiosk & Seating
-      G('intMarble', cyl(2.2, 2.4, 0.65, -2.2, fy, 1.2, 0xe8e4dc, 18));
-      G('water', cyl(1.85, 1.85, 0.06, -2.2, fy + 0.64, 1.2, 0x38bdf8, 16));
-      P(4.6, 0.8, 4.6, -2.2, fy, 1.2);
-      addPlant(-7.2, 8.8, fy);
-      addPlant(3.2, 8.8, fy);
-      npcSpots.push({ x: cx - 5.8, z: cz + 1.6, y: fy, yaw: 0.7, role: 'customer' });
-      npcSpots.push({ x: cx + 2.2, z: cz + 0.8, y: fy, yaw: -1.1, role: 'customer' });
-      npcSpots.push({ x: cx - 2.4, z: cz + 6.4, y: fy, yaw: Math.PI, role: 'guard' });
-    }
+      P(rotY === 0 ? 2.15 : 0.65, 1.55, rotY === 0 ? 0.65 : 2.15, rx, fy, rz);
+    };
 
-    // === 3F & 4F: CORPORATE COMPANY MEETING ROOMS & EXECUTIVE BOARDROOMS ===
-    for (let fl = 3; fl <= 4; fl++) {
-      const fy = FLOOR_Y + (fl - 1) * FL_H;
-      const ceilY = fy + FL_H - 0.24;
-      addFloorFinish('carpet', -15.6, -12.4, 9.6, 12.4, fl === 3 ? 0x475569 : 0x3b4d63, 1.8, fy + 0.015);
-      addCurtainWallZ(-RW / 2 + 0.22, -10.5, 10.5, fy + 0.3, ceilY - 0.1, 1);
-      addCurtainWallX(-14.5, 8.8, RD / 2 - 0.22, fy + 0.3, ceilY - 0.1, -1);
+    // Helper: Fashion Display Mannequin on Travertine Pedestal
+    const addMannequin = (mx: number, mz: number, fy: number, topCol: number, botCol: number) => {
+      B('intMarble', 0.82, 0.36, 0.82, mx, fy, mz, 0xf8fafc);
+      G('prop', cyl(0.11, 0.14, 0.72, mx, fy + 0.36, mz, botCol, 8));
+      G('prop', cyl(0.18, 0.14, 0.58, mx, fy + 1.08, mz, topCol, 8));
+      G('prop', sph(0.13, mx, fy + 1.80, mz, 0xf1ece4, 1, 1.1, 1, 8));
+    };
 
-      // 2 Glass-Walled Corporate Meeting Rooms along the West Panoramic Curtain Wall
-      for (const [rz0, rz1, doorZ, idSuf] of [[-11.2, -1.0, -5.8, 'A'], [1.0, 11.2, 6.2, 'B']] as [number, number, number, string][]) {
-        const midZ = (rz0 + rz1) / 2;
-        addWallZ(-3.2, rz0, rz1, ceilY, 0xe2e8f0, {
-          doorZ, doorW: 1.18, doorId: `cathedral_f${fl}_meet_${idSuf}`, doorStyle: 'glass', openDir: 1, glassUpper: true, baseY: fy,
-        });
-        addWallX(-15.6, -3.2, rz0, ceilY, 0xe2e8f0, { glassUpper: true, baseY: fy });
-        addWallX(-15.6, -3.2, rz1, ceilY, 0xe2e8f0, { glassUpper: true, baseY: fy });
-
-        // Long Executive Conference Table + 8 Chairs + Wall Presentation Display
-        B('intWood', 2.4, 0.76, 6.2, -9.4, fy, midZ, fl === 3 ? 0x6e4e34 : 0x3b2c20);
-        B('propMetal', 2.48, 0.05, 6.28, -9.4, fy + 0.76, midZ, 0x94a3b8);
-        P(2.5, 0.85, 6.3, -9.4, fy, midZ);
-        for (let ci = 0; ci < 3; ci++) {
-          const czChair = midZ - 2.0 + ci * 2.0;
-          addModernChair(-11.2, czChair, Math.PI / 2, 0x1e293b, 0x475569, fy);
-          addModernChair(-7.6, czChair, -Math.PI / 2, 0x1e293b, 0x475569, fy);
-        }
-        // Giant glowing company presentation screen on north meeting wall
-        B('propMetal', 3.6, 1.85, 0.10, -9.4, fy + 1.05, rz0 + 0.24, 0x181c22);
-        B('emit', 3.38, 1.64, 0.06, -9.4, fy + 1.16, rz0 + 0.30, fl === 3 ? 0x7dd3fc : 0x86efac);
-        addLedTroffer(-9.4, midZ, ceilY, 2.2, 0.6, 0xf8fbff);
-        npcSpots.push({ x: cx - 11.2, z: cz + midZ, y: fy, yaw: Math.PI / 2, role: 'seated' });
-        npcSpots.push({ x: cx - 7.6, z: cz + midZ - 1.8, y: fy, yaw: -Math.PI / 2, role: 'seated' });
-      }
-      // East Reception & Company Breakout Lounge
-      B('intMarble', 4.4, 1.02, 0.88, 3.8, fy, -4.4, 0xf4f1ea);
-      P(4.5, 1.08, 0.95, 3.8, fy, -4.4);
-      addSofa(4.2, 5.6, Math.PI, 0x334155, 2.6, fy);
-      addLedTroffer(3.6, 1.2, ceilY, 1.8, 0.55, 0xf8fbff);
-      npcSpots.push({ x: cx + 3.8, z: cz - 5.4, y: fy, yaw: 0, role: 'clerk' });
-    }
-
-    // === 5F & 6F: SKY APARTMENTS, PENTHOUSE & 750-FOOT OBSERVATORY BALCONIES ===
-    for (let fl = 5; fl <= 6; fl++) {
-      const fy = FLOOR_Y + (fl - 1) * FL_H;
-      const ceilY = fl === 6 ? RH - 0.2 : fy + FL_H - 0.24;
-      addFloorFinish('intFloorWood', -15.6, -12.4, 9.6, 8.6, 0xd8b88c, 2.2, fy + 0.015);
-      // Walk-out Panoramic Sky Balcony along full South & West perimeter (750ft skyline views!)
-      addFloorFinish('intTile', -15.6, 8.65, 9.6, 12.6, 0xcbd5e1, 1.6, fy + 0.016);
-      addWallX(-15.6, 9.6, 8.6, ceilY, 0xf1f5f9, {
-        doorX: -4.2, doorW: 2.0, doorId: `cathedral_f${fl}_balcony`, doorStyle: 'glass', openDir: 1, glassUpper: true, baseY: fy,
+    // Helper: Open-Air Walk-Out Sky Balcony Deck along South Facade (z: 10.6 .. 14.7) with Animated Sliding Glass Patio Doors!
+    const addWalkOutBalcony = (fl: number, fy: number, ceilY: number, accentCol: number, isMallTerrace: boolean) => {
+      // Crisp outdoor stone/teak deck tile flooring on the balcony
+      addFloorFinish(isMallTerrace ? 'intTile' : 'intFloorWood', -18.4, 10.65, 12.2, 14.65, isMallTerrace ? 0xdbe4ee : 0xc69c6d, 1.5, fy + 0.018);
+      // Full-width glass curtain partition separating indoor floor from actual open-air balcony, with wide 3.2m opening for sliding patio doors
+      addWallX(-18.4, -5.2, 10.6, ceilY, 0xf1f5f9, { glassUpper: true, baseY: fy });
+      addWallX(-2.0, 12.2, 10.6, ceilY, 0xf1f5f9, { glassUpper: true, baseY: fy });
+      B('propMetal', 3.4, 0.18, 0.24, -3.6, fy + 2.48, 10.6, 0x334155);
+      // Animated Sliding Glass Patio Doors gliding open when player steps toward the balcony!
+      slidingDoors.push({
+        id: `cathedral_f${fl}_balcony_slide`,
+        x: cx - 3.6,
+        y: fy,
+        z: cz + 10.6,
+        width: 3.1,
+        height: 2.45,
+        axis: 'x',
+        slideDist: 1.15,
+        glassTint: 0x9cd8f5,
       });
-      addCurtainWallX(-15.4, 9.4, RD / 2 - 0.22, fy + 1.05, ceilY - 0.1, -1);
-      addCurtainWallZ(-RW / 2 + 0.22, -11.5, 11.5, fy + 0.25, ceilY - 0.1, 1);
-      B('glass', 24.8, 1.02, 0.08, -3.0, fy + 0.04, RD / 2 - 0.34, 0xaedcf2);
-      B('propMetal', 24.8, 0.08, 0.12, -3.0, fy + 1.06, RD / 2 - 0.34, 0x1e293b);
-      // Sky balcony seating
-      for (const bx of [-11.5, -5.5, 2.5]) {
-        addModernChair(bx, 10.6, Math.PI, 0xd4a373, 0x334155, fy);
-        addPlant(bx + 2.2, 11.4, fy);
+      // Sleek Exterior Tempered-Glass Balcony Balustrade & Steel Handrail (open sky right above!)
+      B('glass', 30.4, 1.06, 0.08, -3.1, fy + 0.05, RD / 2 - 0.34, 0xa8dff8);
+      B('propMetal', 30.5, 0.08, 0.14, -3.1, fy + 1.11, RD / 2 - 0.34, 0x1e293b);
+      for (let px = -17.5; px <= 11.5; px += 4.8) {
+        B('propMetal', 0.09, 1.12, 0.10, px, fy + 0.04, RD / 2 - 0.34, 0x334155);
+      }
+      // Balcony lounge chairs, bistro tables & potted coastal palms
+      for (const bx of [-14.2, -8.2, 1.8, 7.6]) {
+        addModernChair(bx, 12.6, Math.PI, accentCol, 0x334155, fy);
+        B('intMarble', 0.68, 0.52, 0.68, bx + 1.25, fy, 12.7, 0xf8fafc);
+      }
+      addPlant(-17.0, 13.5, fy);
+      addPlant(10.6, 13.5, fy);
+    };
+
+    // === 1F (LOBBY): GRAND SLIDING-DOOR LOBBY, MARBLE FOUNTAIN PLAZA & FLAGSHIP BOUTIQUES ===
+    {
+      const fy = FLOOR_Y;
+      const ceilY = fy + FL_H - 0.22;
+      addCurtainWallX(-18.2, -2.8, RD / 2 - 0.22, fy + 0.2, ceilY - 0.1, -1);
+      addCurtainWallX(2.8, 12.0, RD / 2 - 0.22, fy + 0.2, ceilY - 0.1, -1);
+      addCurtainWallZ(-RW / 2 + 0.22, -12.0, 12.0, fy + 0.2, ceilY - 0.1, 1);
+
+      // Bright Architectural Ceiling Light Grid
+      for (const lx of [-13.5, -5.5, 2.5, 9.0]) {
+        addLedTroffer(lx, 5.2, ceilY, 2.6, 0.72, 0xffffff);
+        addLedTroffer(lx, -5.2, ceilY, 2.6, 0.72, 0xffffff);
       }
 
-      if (fl === 5) {
-        // 5F: 2 Luxury Sky Apartment Rooms
-        addWallZ(-3.2, -12.2, 8.6, ceilY, 0xf5f2ec, {
-          doorZ: 1.5, doorW: 1.08, doorId: 'cathedral_f5_apt', doorStyle: 'wood', openDir: -1, baseY: fy,
-        });
-        // West Sky Apt: King bed + lounge + marble island
-        B('carpet2', 2.1, 0.38, 2.1, -11.8, fy + 0.08, -6.2, 0x5c6b7c);
-        B('prop', 2.04, 0.20, 2.04, -11.8, fy + 0.42, -6.2, 0xfafaf8);
-        P(2.15, 0.7, 2.15, -11.8, fy, -6.2);
-        addSofa(-9.6, 3.2, 0, 0x3b5870, 2.4, fy);
-        B('intMarble', 1.4, 0.44, 0.76, -9.6, fy, 4.8, 0xf4f0e8);
-        // East Sky Apt: Dining + Bedroom
-        B('carpet2', 2.0, 0.36, 2.0, 4.2, fy + 0.08, -6.2, 0x7c5c48);
-        B('prop', 1.94, 0.18, 1.94, 4.2, fy + 0.40, -6.2, 0xfafaf8);
-        P(2.05, 0.65, 2.05, 4.2, fy, -6.2);
-        addSofa(3.6, 3.2, Math.PI, 0x6b5b4c, 2.4, fy);
-        addLedTroffer(-9.6, 0.2, ceilY, 1.8, 0.55, 0xfff6e6);
-        addLedTroffer(3.6, 0.2, ceilY, 1.8, 0.55, 0xfff6e6);
-        npcSpots.push({ x: cx - 9.6, z: cz + 3.6, y: fy, yaw: 0, role: 'seated' });
-        npcSpots.push({ x: cx + 3.6, z: cz + 2.8, y: fy, yaw: Math.PI, role: 'customer' });
-      } else {
-        // 6F: Grand 750-Foot Penthouse Observatory & Champagne Lounge
-        addHaloChandelier(-6.0, 1.2, ceilY, ceilY - 0.85, 2.3);
-        addHaloChandelier(3.2, 1.2, ceilY, ceilY - 0.85, 2.1);
-        B('intMarble', 6.4, 1.05, 1.0, -7.8, fy, -5.8, 0xf8f5ee);
-        B('emit', 6.2, 0.10, 0.10, -7.8, fy + 1.05, -5.25, 0xffe082);
-        P(6.5, 1.12, 1.05, -7.8, fy, -5.8);
-        addSofa(-7.8, 3.4, 0, 0x1e293b, 3.2, fy);
-        addSofa(2.8, 3.4, 0, 0x7c2d36, 2.8, fy);
-        B('intMarble', 1.8, 0.46, 0.95, -7.8, fy, 5.2, 0xf4f0e8);
-        B('intMarble', 1.6, 0.46, 0.88, 2.8, fy, 5.2, 0xf4f0e8);
-        // Brass panoramic telescope pedestals on the 750ft observatory deck
-        for (const tx of [-9.0, 0.5]) {
-          G('propMetal', cyl(0.06, 0.14, 1.32, tx, fy, 11.4, 0xd4af37, 10));
-          B('propMetal', 0.18, 0.18, 0.72, tx, fy + 1.32, 11.5, 0xb89648);
+      // Grand Central Marble Fountain & Palm Concourse Plaza (right ahead of Sliding Lobby Doors!)
+      addFloorFinish('intTile', -9.2, -4.6, 4.6, 7.8, 0xebe6dc, 1.4, fy + 0.016);
+      G('intMarble', cyl(3.1, 3.4, 0.62, -2.2, fy, 2.2, 0xf2eee6, 22));
+      G('water', cyl(2.7, 2.7, 0.08, -2.2, fy + 0.60, 2.2, 0x38bdf8, 20));
+      G('intMarble', cyl(0.95, 1.15, 1.45, -2.2, fy + 0.62, 2.2, 0xf8fafc, 16));
+      G('emit', sph(0.52, -2.2, fy + 2.15, 2.2, 0xbae6fd, 1, 1.2, 1, 10));
+      P(6.6, 0.9, 6.6, -2.2, fy, 2.2);
+      // Marble Plaza Benches & Indoor Palms surrounding Fountain
+      for (const [bx, bz] of [[-7.2, 2.2], [2.8, 2.2], [-2.2, 7.2]] as [number, number][]) {
+        B('intMarble', 2.4, 0.48, 0.72, bx, fy, bz, 0xf8fafc);
+        P(2.45, 0.52, 0.76, bx, fy, bz);
+      }
+      addPlant(-7.8, 8.8, fy);
+      addPlant(3.6, 8.8, fy);
+      addPlant(-7.8, -4.2, fy);
+      addPlant(3.6, -4.2, fy);
+
+      // Executive Concierge Desk & Illuminated 24-Floor Directory Monolith
+      B('intMarble', 5.2, 1.06, 0.95, -2.2, fy, -6.4, 0xf8f5ee);
+      B('propMetal', 5.3, 0.08, 1.02, -2.2, fy + 1.06, -6.4, 0xd4af37);
+      B('emit', 4.8, 0.14, 0.06, -2.2, fy + 0.92, -5.90, 0x38bdf8);
+      P(5.3, 1.14, 1.04, -2.2, fy, -6.4);
+      // Tall digital 24-floor mall directory touchscreen kiosk
+      B('propMetal', 1.5, 2.4, 0.28, 5.2, fy, 8.2, 0x1e293b);
+      B('emit', 1.28, 1.72, 0.06, 5.2, fy + 0.52, 8.36, 0x7dd3fc);
+      P(1.55, 2.45, 0.34, 5.2, fy, 8.2);
+
+      // West Flagship Lobby Store: NOVA COUTURE CLOTHING FLAGSHIP (walk-in with racks & mannequins!)
+      B('emit', 0.12, 0.22, 8.4, -12.4, fy + 2.75, 1.8, 0xec4899);
+      addClothingRack(-16.2, 4.6, fy, [0xec4899, 0x0ea5a4, 0xf59e0b, 0x1e293b, 0xf8fafc, 0x6366f1], Math.PI / 2);
+      addClothingRack(-16.2, -1.2, fy, [0x1e3a5f, 0xdc2626, 0xe2dcd0, 0x10b981, 0x334155, 0xf43f5e], Math.PI / 2);
+      addMannequin(-13.6, 5.2, fy, 0xdb2777, 0x1e293b);
+      addMannequin(-13.6, -1.8, fy, 0x0ea5a4, 0xf1ece1);
+      B('intWood', 3.4, 1.02, 0.82, -15.4, fy, -6.6, 0x262f3b);
+      B('intMarble', 3.5, 0.06, 0.88, -15.4, fy + 1.02, -6.6, 0xf8fafc);
+      P(3.55, 1.12, 0.92, -15.4, fy, -6.6);
+
+      // East Flagship Lobby Store: VANGELICO WATCHES & ESPRESSO BAR
+      B('emit', 0.12, 0.22, 7.6, 7.4, fy + 2.75, 1.2, 0xfacc15);
+      B('intWood', 3.6, 1.02, 0.86, 9.2, fy, 3.8, 0x334155);
+      B('glass', 3.4, 0.56, 0.76, 9.2, fy + 1.06, 3.8, 0xbae6fd);
+      P(3.65, 1.5, 0.92, 9.2, fy, 3.8);
+      B('intWood', 3.6, 1.02, 0.86, 9.2, fy, -3.2, 0x5c3c24);
+      B('intMarble', 3.7, 0.06, 0.92, 9.2, fy + 1.02, -3.2, 0xf8fafc);
+      P(3.75, 1.12, 0.96, 9.2, fy, -3.2);
+
+      // Lively Lobby Shoppers, Concierge, Clerks & Security
+      npcSpots.push({ x: cx - 2.2, z: cz - 7.5, y: fy, yaw: 0, role: 'clerk' });
+      npcSpots.push({ x: cx - 15.4, z: cz - 7.6, y: fy, yaw: 0, role: 'clerk' });
+      npcSpots.push({ x: cx + 9.2, z: cz - 4.2, y: fy, yaw: 0, role: 'server' });
+      npcSpots.push({ x: cx - 12.6, z: cz + 2.2, y: fy, yaw: -1.3, role: 'customer' });
+      npcSpots.push({ x: cx - 5.2, z: cz + 9.6, y: fy, yaw: 0.4, role: 'customer' });
+      npcSpots.push({ x: cx + 2.8, z: cz + 9.8, y: fy, yaw: -0.6, role: 'customer' });
+      npcSpots.push({ x: cx + 5.8, z: cz + 1.2, y: fy, yaw: 1.1, role: 'customer' });
+      npcSpots.push({ x: cx - 2.4, z: cz + 11.4, y: fy, yaw: Math.PI, role: 'guard' });
+    }
+
+    // === 2F – 8F: 7-STORY GRAND SHOPPING MALL, CLOTHING STORES, PLAZAS & WALK-OUT SKY TERRACES ===
+    const mallThemes: { westA: number; westB: number; eastA: number; eastB: number; rackCols: number[]; isFoodCourt?: boolean }[] = [
+      { westA: 0xec4899, westB: 0xf43f5e, eastA: 0x38bdf8, eastB: 0xa855f7, rackCols: [0xec4899, 0xf8fafc, 0x1e293b, 0x0ea5a4, 0xf59e0b, 0x6366f1] }, // 2F Nova Couture
+      { westA: 0xf97316, westB: 0xeab308, eastA: 0x22c55e, eastB: 0x14b8a6, rackCols: [0x1f2937, 0xdc2626, 0xf97316, 0xe5e7eb, 0x2563eb, 0x10b981] }, // 3F Urban Threads
+      { westA: 0xd4af37, westB: 0xfacc15, eastA: 0xec4899, eastB: 0x8b5cf6, rackCols: [0x1e3a5f, 0xd4af37, 0xf8fafc, 0x334155, 0xbe123c, 0x0f766e] }, // 4F Solaris Luxe
+      { westA: 0x38bdf8, westB: 0x0ea5e9, eastA: 0xf97316, eastB: 0xef4444, rackCols: [0xef4444, 0x2563eb, 0xfacc15, 0x111827, 0xf8fafc, 0x22c55e] }, // 5F Apex Sneakers & Tech
+      { westA: 0x0d9488, westB: 0x0284c7, eastA: 0xd97706, eastB: 0x6366f1, rackCols: [0x0ea5a4, 0xe2dcd0, 0x1e3a5f, 0xf43f5e, 0xd97706, 0x475569] }, // 6F Bespoke Tailor & Resort
+      { westA: 0x22c55e, westB: 0x16a34a, eastA: 0xf43f5e, eastB: 0xf59e0b, rackCols: [0x22c55e, 0xf59e0b, 0xef4444, 0x38bdf8, 0xf8fafc, 0xa855f7], isFoodCourt: true }, // 7F Food Court & FreshMart
+      { westA: 0x10b981, westB: 0x38bdf8, eastA: 0xf59e0b, eastB: 0xec4899, rackCols: [0x0ea5a4, 0xec4899, 0xf8fafc, 0x334155, 0xf59e0b, 0x3b82f6] }, // 8F Sky Plaza Mall
+    ];
+
+    for (let fl = 2; fl <= 8; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fy + FL_H - 0.22;
+      const th = mallThemes[fl - 2];
+
+      // Bright Overhead Mall Atrium LED Troffers
+      for (const lx of [-13.5, -5.0, 3.5, 9.2]) {
+        addLedTroffer(lx, 4.0, ceilY, 2.4, 0.68, 0xffffff);
+        addLedTroffer(lx, -5.5, ceilY, 2.4, 0.68, 0xffffff);
+      }
+
+      // Central Mall Shopping Plaza (Terrazzo Carpet Accent, Seating Islands, Planters & Central Feature)
+      addFloorFinish('intTile', -8.6, -6.2, 4.6, 8.4, fl % 2 === 0 ? 0xece8df : 0xe4ebf2, 1.5, fy + 0.016);
+      if (th.isFoodCourt) {
+        // 7F Atrium Food Court dining plaza tables & cafe counters
+        for (const [fx, fz] of [[-5.2, 2.6], [0.4, 2.6], [-5.2, -2.4], [0.4, -2.4]] as [number, number][]) {
+          B('intMarble', 1.6, 0.78, 1.6, fx, fy, fz, 0xf8fafc);
+          P(1.65, 0.85, 1.65, fx, fy, fz);
+          addModernChair(fx - 1.15, fz, Math.PI / 2, 0xf59e0b, 0x334155, fy);
+          addModernChair(fx + 1.15, fz, -Math.PI / 2, 0xf43f5e, 0x334155, fy);
         }
-        npcSpots.push({ x: cx - 7.8, z: cz - 6.8, y: fy, yaw: 0, role: 'server' });
-        npcSpots.push({ x: cx - 7.8, z: cz + 3.8, y: fy, yaw: 0, role: 'seated' });
-        npcSpots.push({ x: cx + 2.8, z: cz + 3.8, y: fy, yaw: 0, role: 'seated' });
-        npcSpots.push({ x: cx - 4.2, z: cz + 10.2, y: fy, yaw: 0, role: 'customer' });
+      } else {
+        // Mall Plaza Atrium Seating Pod, Kiosk & Indoor Palm Sculpture
+        G('intMarble', cyl(2.1, 2.3, 0.56, -2.0, fy, 1.2, 0xf2eee6, 16));
+        G('water', cyl(1.75, 1.75, 0.06, -2.0, fy + 0.55, 1.2, th.eastA, 14));
+        P(4.4, 0.7, 4.4, -2.0, fy, 1.2);
+        addSofa(-5.8, 5.4, 0, 0x334155, 2.4, fy);
+        addSofa(1.8, 5.4, Math.PI, 0x475569, 2.4, fy);
+      }
+      addPlant(-7.8, 8.6, fy);
+      addPlant(3.8, 8.6, fy);
+
+      // 4 Walk-In Glass-Fronted Mall Stores & Clothing Boutiques per Floor (2 West Wing + 2 East Wing)
+      // West Boutique A (South-West) & West Boutique B (North-West)
+      for (const [sz, accent] of [[4.2, th.westA], [-5.2, th.westB]] as [number, number][]) {
+        B('emit', 0.12, 0.24, 6.2, -10.8, fy + 2.72, sz, accent);
+        B('propMetal', 0.14, 0.16, 6.4, -10.8, fy + 2.95, sz, 0x1e293b);
+        // Clothing racks + display mannequin + checkout counter inside each boutique
+        addClothingRack(-14.6, sz + 1.4, fy, th.rackCols, 0);
+        addMannequin(-12.2, sz - 1.2, fy, accent, 0x1e293b);
+        B('intWood', 1.0, 1.02, 3.4, -17.0, fy, sz, 0x334155);
+        B('intMarble', 1.08, 0.06, 3.5, -17.0, fy + 1.02, sz, 0xf8fafc);
+        P(1.12, 1.1, 3.55, -17.0, fy, sz);
+      }
+      // East Boutique A (South-East) & East Boutique B (North-East)
+      for (const [sz, accent] of [[4.2, th.eastA], [-5.2, th.eastB]] as [number, number][]) {
+        B('emit', 0.12, 0.24, 6.2, 6.4, fy + 2.72, sz, accent);
+        B('propMetal', 0.14, 0.16, 6.4, 6.4, fy + 2.95, sz, 0x1e293b);
+        addClothingRack(9.4, sz + 1.4, fy, [...th.rackCols].reverse(), 0);
+        addMannequin(7.6, sz - 1.2, fy, accent, 0x334155);
+        B('intWood', 1.0, 1.02, 3.2, 11.2, fy, sz, 0x262f3b);
+        B('glass', 0.85, 0.52, 3.0, 11.2, fy + 1.05, sz, 0xbae6fd);
+        P(1.1, 1.4, 3.3, 11.2, fy, sz);
+      }
+
+      // Real Walk-Out Mall Sky Terrace Balcony on every mall floor!
+      addWalkOutBalcony(fl, fy, ceilY, th.westA, true);
+
+      // Lively mall shoppers & clerks (spread across mall floors so every visit feels bustling!)
+      if (fl <= 4 || fl === 7) {
+        npcSpots.push({ x: cx - 15.8, z: cz + 4.2, y: fy, yaw: Math.PI / 2, role: 'clerk' });
+        npcSpots.push({ x: cx + 9.8, z: cz - 5.2, y: fy, yaw: -Math.PI / 2, role: 'clerk' });
+        npcSpots.push({ x: cx - 12.0, z: cz + 4.8, y: fy, yaw: -1.1, role: 'customer' });
+        npcSpots.push({ x: cx - 3.6, z: cz + 6.4, y: fy, yaw: 0.5, role: 'customer' });
+        npcSpots.push({ x: cx + 4.2, z: cz + 2.2, y: fy, yaw: -0.9, role: 'customer' });
       }
     }
+
+    // === 9F – 14F: 6 FLOORS OF CORPORATE COMPANY MEETING ROOMS & EXECUTIVE OFFICES ===
+    for (let fl = 9; fl <= 14; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fy + FL_H - 0.22;
+      addFloorFinish('carpet', -18.4, -14.2, 12.2, 10.6, fl % 2 === 0 ? 0x3b4d63 : 0x475569, 1.8, fy + 0.015);
+      for (const lx of [-12.5, -2.5, 6.5]) {
+        addLedTroffer(lx, 3.2, ceilY, 2.4, 0.65, 0xf8fbff);
+        addLedTroffer(lx, -6.2, ceilY, 2.4, 0.65, 0xf8fbff);
+      }
+      // Twin Glass-Walled Corporate Boardrooms along West Wing
+      for (const [rz0, rz1, doorZ, idSuf] of [[-13.0, -2.0, -7.2, 'A'], [-1.2, 9.8, 4.4, 'B']] as [number, number, number, string][]) {
+        const midZ = (rz0 + rz1) / 2;
+        addWallZ(-5.2, rz0, rz1, ceilY, 0xe2e8f0, {
+          doorZ, doorW: 1.2, doorId: `cathedral_f${fl}_meet_${idSuf}`, doorStyle: 'glass', openDir: 1, glassUpper: true, baseY: fy,
+        });
+        addWallX(-18.4, -5.2, rz0, ceilY, 0xe2e8f0, { glassUpper: true, baseY: fy });
+        addWallX(-18.4, -5.2, rz1, ceilY, 0xe2e8f0, { glassUpper: true, baseY: fy });
+
+        B('intWood', 2.6, 0.76, 6.8, -11.8, fy, midZ, fl % 2 === 0 ? 0x4a3525 : 0x6e4e34);
+        B('propMetal', 2.68, 0.05, 6.88, -11.8, fy + 0.76, midZ, 0x94a3b8);
+        P(2.7, 0.85, 6.9, -11.8, fy, midZ);
+        for (let ci = 0; ci < 3; ci++) {
+          const czChair = midZ - 2.2 + ci * 2.2;
+          addModernChair(-13.8, czChair, Math.PI / 2, 0x1e293b, 0x475569, fy);
+          addModernChair(-9.8, czChair, -Math.PI / 2, 0x1e293b, 0x475569, fy);
+        }
+        B('propMetal', 3.8, 1.85, 0.10, -11.8, fy + 1.05, rz0 + 0.24, 0x181c22);
+        B('emit', 3.55, 1.62, 0.06, -11.8, fy + 1.16, rz0 + 0.30, fl % 2 === 0 ? 0x86efac : 0x7dd3fc);
+      }
+      // East Executive Reception & Breakout Lounge
+      B('intMarble', 4.6, 1.04, 0.90, 5.2, fy, -5.8, 0xf8f5ee);
+      P(4.7, 1.1, 0.96, 5.2, fy, -5.8);
+      addSofa(5.4, 4.6, Math.PI, 0x334155, 2.8, fy);
+      addWalkOutBalcony(fl, fy, ceilY, 0x38bdf8, false);
+      if (fl === 9 || fl === 12) {
+        npcSpots.push({ x: cx - 13.6, z: cz + 4.4, y: fy, yaw: Math.PI / 2, role: 'seated' });
+        npcSpots.push({ x: cx + 5.2, z: cz - 6.8, y: fy, yaw: 0, role: 'clerk' });
+      }
+    }
+
+    // === 15F – 22F: 8 FLOORS OF LUXURY SKY APARTMENTS WITH ACTUAL WALK-OUT OPEN-AIR BALCONIES ===
+    for (let fl = 15; fl <= 22; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fy + FL_H - 0.22;
+      addFloorFinish('intFloorWood', -18.4, -14.2, 12.2, 10.6, fl % 2 === 0 ? 0xd8b88c : 0xcfa97e, 2.2, fy + 0.015);
+      for (const lx of [-12.0, -1.5, 7.2]) {
+        addLedTroffer(lx, 2.4, ceilY, 2.0, 0.6, 0xfff8eb);
+        addLedTroffer(lx, -6.5, ceilY, 2.0, 0.6, 0xfff8eb);
+      }
+      // Divider between West & East Luxury Sky Apartments
+      addWallZ(-3.2, -14.2, 10.6, ceilY, 0xf6f3ed, {
+        doorZ: 2.0, doorW: 1.12, doorId: `cathedral_f${fl}_apt_split`, doorStyle: 'wood', openDir: -1, baseY: fy,
+      });
+      // West Sky Apartment: King Bed + Sectional Living Lounge + Marble Kitchen Island
+      B('carpet2', 2.2, 0.38, 2.2, -14.2, fy + 0.08, -8.2, 0x5c6b7c);
+      B('prop', 2.12, 0.20, 2.12, -14.2, fy + 0.42, -8.2, 0xfafaf8);
+      P(2.25, 0.7, 2.25, -14.2, fy, -8.2);
+      addSofa(-11.2, 3.6, 0, 0x3b5870, 2.8, fy);
+      B('intMarble', 3.4, 0.94, 0.92, -11.2, fy, -1.6, 0xf8f5ee);
+      P(3.45, 1.0, 0.96, -11.2, fy, -1.6);
+      // East Sky Apartment: Bedroom + Dining Table + Lounge
+      B('carpet2', 2.1, 0.38, 2.1, 6.2, fy + 0.08, -8.2, 0x7c5c48);
+      B('prop', 2.02, 0.20, 2.02, 6.2, fy + 0.42, -8.2, 0xfafaf8);
+      P(2.15, 0.7, 2.15, 6.2, fy, -8.2);
+      addSofa(5.4, 3.8, Math.PI, 0x6b5b4c, 2.6, fy);
+      B('intWood', 2.2, 0.76, 1.1, 5.4, fy, -1.2, 0x7c5434);
+      P(2.25, 0.82, 1.15, 5.4, fy, -1.2);
+
+      // Actual Walk-Out Open-Air Sky Balcony on EVERY Apartment Floor!
+      addWalkOutBalcony(fl, fy, ceilY, 0xd4a373, false);
+      if (fl === 15 || fl === 20) {
+        npcSpots.push({ x: cx - 11.2, z: cz + 4.4, y: fy, yaw: 0, role: 'seated' });
+        npcSpots.push({ x: cx + 5.2, z: cz + 12.2, y: fy, yaw: 0, role: 'customer' });
+      }
+    }
+
+    // === 23F: SKY GARDEN PLAZA & SUNSET LOUNGE ===
+    {
+      const fy = FLOOR_Y + 22 * FL_H;
+      const ceilY = fy + FL_H - 0.22;
+      addFloorFinish('intTile', -18.4, -14.2, 12.2, 10.6, 0xe8f0ec, 1.8, fy + 0.016);
+      addHaloChandelier(-7.2, 1.2, ceilY, ceilY - 0.75, 2.2);
+      addHaloChandelier(4.2, 1.2, ceilY, ceilY - 0.75, 2.2);
+      for (const [px, pz] of [[-14.5, -8.5], [-14.5, 4.5], [8.5, -8.5], [8.5, 4.5], [-2.5, 1.5]] as [number, number][]) {
+        addPlant(px, pz, fy);
+      }
+      B('intMarble', 6.4, 1.06, 1.0, -7.2, fy, -7.2, 0xf8f5ee);
+      B('emit', 6.2, 0.12, 0.10, -7.2, fy + 1.06, -6.65, 0xfbbf24);
+      P(6.5, 1.12, 1.06, -7.2, fy, -7.2);
+      addSofa(-7.2, 4.2, 0, 0x0f766e, 3.0, fy);
+      addSofa(4.2, 4.2, 0, 0x334155, 3.0, fy);
+      addWalkOutBalcony(23, fy, ceilY, 0x10b981, true);
+      npcSpots.push({ x: cx - 7.2, z: cz - 8.2, y: fy, yaw: 0, role: 'server' });
+      npcSpots.push({ x: cx + 4.2, z: cz + 4.6, y: fy, yaw: 0, role: 'seated' });
+    }
+
+    // === 24F: 750-FOOT PENTHOUSE & PANORAMIC OPEN-AIR OBSERVATION BALCONIES ===
+    {
+      const fy = FLOOR_Y + 23 * FL_H;
+      const ceilY = RH - 0.22;
+      addFloorFinish('intFloorWood', -18.4, -14.2, 12.2, 10.6, 0xd4b284, 2.2, fy + 0.015);
+      addHaloChandelier(-8.0, 1.2, ceilY, ceilY - 0.85, 2.5);
+      addHaloChandelier(4.0, 1.2, ceilY, ceilY - 0.85, 2.3);
+      B('intMarble', 7.2, 1.06, 1.05, -8.2, fy, -7.6, 0xf8f5ee);
+      B('emit', 7.0, 0.12, 0.10, -8.2, fy + 1.06, -7.05, 0xffe082);
+      P(7.3, 1.14, 1.1, -8.2, fy, -7.6);
+      addSofa(-8.2, 3.8, 0, 0x1e293b, 3.4, fy);
+      addSofa(4.0, 3.8, 0, 0x7c2d36, 3.2, fy);
+      B('intMarble', 2.0, 0.46, 1.0, -8.2, fy, 5.8, 0xf4f0e8);
+      B('intMarble', 1.8, 0.46, 0.92, 4.0, fy, 5.8, 0xf4f0e8);
+      addWalkOutBalcony(24, fy, ceilY, 0xf59e0b, false);
+      // Brass panoramic observation telescopes along the 750-foot open-air balcony
+      for (const tx of [-12.0, -3.5, 5.5]) {
+        G('propMetal', cyl(0.06, 0.14, 1.32, tx, fy, 13.6, 0xd4af37, 10));
+        B('propMetal', 0.18, 0.18, 0.72, tx, fy + 1.32, 13.7, 0xb89648);
+      }
+      npcSpots.push({ x: cx - 8.2, z: cz - 8.6, y: fy, yaw: 0, role: 'server' });
+      npcSpots.push({ x: cx - 8.2, z: cz + 4.4, y: fy, yaw: 0, role: 'seated' });
+      npcSpots.push({ x: cx - 3.5, z: cz + 12.2, y: fy, yaw: 0, role: 'customer' });
+    }
+  } else if (kind === 'clothing') {
+    // -----------------------------------------------------------------------
+    // STANDALONE LUXURY CLOTHING & STREETWEAR BOUTIQUE (Nova Couture / Urban Threads / Ponsonbys)
+    // -----------------------------------------------------------------------
+    const ceilY = RH - 0.22;
+    addCurtainWallX(-10.8, -1.5, RD / 2 - 0.22, FLOOR_Y + 0.25, ceilY - 0.12, -1);
+    addCurtainWallX(1.5, 10.8, RD / 2 - 0.22, FLOOR_Y + 0.25, ceilY - 0.12, -1);
+    for (const lx of [-6.5, 0, 6.5]) {
+      addLedTroffer(lx, 4.2, ceilY, 2.2, 0.62, 0xffffff);
+      addLedTroffer(lx, -4.2, ceilY, 2.2, 0.62, 0xffffff);
+    }
+    // Center designer fashion runway carpet + 4 Display Mannequins on Marble Pedestals
+    addFloorFinish('carpet', -3.6, -6.2, 3.6, 6.8, 0x3b2f38, 1.4, FLOOR_Y + 0.015);
+    const manColors: [number, number, number, number][] = [
+      [-2.2, 3.8, 0xdb2777, 0x1e293b],
+      [2.2, 3.8, 0x0ea5a4, 0xf1ece1],
+      [-2.2, -1.6, 0x1e3a5f, 0x172554],
+      [2.2, -1.6, 0xd97706, 0x18181b],
+    ];
+    for (const [mx, mz, topC, botC] of manColors) {
+      B('intMarble', 0.92, 0.36, 0.92, mx, FLOOR_Y, mz, 0xf8fafc);
+      G('prop', cyl(0.11, 0.14, 0.74, mx, FLOOR_Y + 0.36, mz, botC, 8));
+      G('prop', cyl(0.19, 0.15, 0.60, mx, FLOOR_Y + 1.10, mz, topC, 8));
+      G('prop', sph(0.14, mx, FLOOR_Y + 1.84, mz, 0xf1ece4, 1, 1.1, 1, 8));
+      P(0.96, 1.9, 0.96, mx, FLOOR_Y, mz);
+    }
+    // 4 Chrome Clothing Racks lining East & West Walls with Colorful Hanging Garments
+    const rackPalette = [0xec4899, 0x0ea5a4, 0x1e3a5f, 0xd97706, 0xe11d48, 0xf8fafc];
+    for (const rx of [-8.4, 8.4]) {
+      for (const rz of [-4.2, 2.8]) {
+        B('propMetal', 0.56, 0.05, 3.2, rx, FLOOR_Y + 0.04, rz, 0xcbd5e1);
+        B('propMetal', 0.05, 1.52, 0.05, rx, FLOOR_Y + 0.05, rz - 1.5, 0x94a3b8);
+        B('propMetal', 0.05, 1.52, 0.05, rx, FLOOR_Y + 0.05, rz + 1.5, 0x94a3b8);
+        B('propMetal', 0.05, 0.05, 3.1, rx, FLOOR_Y + 1.54, rz, 0xe2e8f0);
+        for (let i = 0; i < 7; i++) {
+          B('prop', 0.44, 0.74, 0.22, rx, FLOOR_Y + 0.76, rz - 1.2 + i * 0.4, rackPalette[(i + (rx > 0 ? 2 : 0)) % rackPalette.length]);
+        }
+        P(0.66, 1.6, 3.25, rx, FLOOR_Y, rz);
+      }
+    }
+    // Illuminated Fitting Mirrors & Velvet Changing Alcoves (North-West & North-East)
+    for (const fx of [-8.8, 8.8]) {
+      B('glass', 1.4, 2.3, 0.08, fx, FLOOR_Y + 0.15, -RD / 2 + 0.34, 0xd8f3ff);
+      B('emit', 1.52, 0.08, 0.08, fx, FLOOR_Y + 2.52, -RD / 2 + 0.36, 0xfff4d6);
+    }
+    // Marble Boutique Checkout Counter & Neon Brand Sign (North-Center)
+    B('intMarble', 5.2, 1.04, 0.92, 0, FLOOR_Y, -6.8, 0xf8f5ee);
+    B('propMetal', 5.3, 0.07, 0.98, 0, FLOOR_Y + 1.04, -6.8, 0xd4af37);
+    B('emit', 4.4, 0.24, 0.08, 0, FLOOR_Y + 2.85, -RD / 2 + 0.28, 0xec4899);
+    P(5.3, 1.12, 1.0, 0, FLOOR_Y, -6.8);
+    addPlant(-10.2, 8.0);
+    addPlant(10.2, 8.0);
+    npcSpots.push({ x: cx, z: cz - 7.8, y: FLOOR_Y, yaw: 0, role: 'clerk' });
+    npcSpots.push({ x: cx - 5.6, z: cz + 2.8, y: FLOOR_Y, yaw: -1.2, role: 'customer' });
+    npcSpots.push({ x: cx + 5.6, z: cz - 2.2, y: FLOOR_Y, yaw: 1.1, role: 'customer' });
+    npcSpots.push({ x: cx - 1.4, z: cz + 6.4, y: FLOOR_Y, yaw: 0.4, role: 'customer' });
   } else if (kind === 'house') {
     // -----------------------------------------------------------------------
     // 3-STORY FURNISHED FAMILY HOUSE (1F Living + Dining + Kitchen, 2F Master & Kids Bedrooms, 3F Attic Study Loft + Family Members!)
@@ -2467,6 +2778,7 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     exits: exitsList,
     elevation,
     swingDoors,
+    slidingDoors,
     npcSpots,
     pendantLights: lights,
     light: new THREE.Vector3(cx, RH - 0.5, cz),

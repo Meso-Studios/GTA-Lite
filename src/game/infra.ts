@@ -52,15 +52,16 @@ function gantrySign(c: BCtx, axis: 'x' | 'z', x: number, y: number, z: number, s
 function straight(c: BCtx, axis: 'x' | 'z', fixed: number, a0: number, a1: number, skip: [number, number][], bridge = false) {
   const ch = c.chunk(axis === 'x' ? (a0 + a1) / 2 : fixed, axis === 'x' ? fixed : (a0 + a1) / 2);
   const len = a1 - a0, mid = (a0 + a1) / 2;
+  const yDeck = axis === 'z' ? H + 0.035 : H + 0.01;
   const deckGeo = new THREE.BoxGeometry(axis === 'x' ? len : W, 0.9, axis === 'x' ? W : len);
   deckGeo.translate(axis === 'x' ? mid : fixed, H - 0.45, axis === 'x' ? fixed : mid);
   c.b.add('prop', finish(deckGeo, CONC), ch);
-  if (axis === 'x') c.b.add('road', flat(a0, fixed - W / 2, a1, fixed + W / 2, H + 0.01, (px, pz) => [(pz - fixed + W / 2) / W, px / 12]), ch);
-  else c.b.add('road', flat(fixed - W / 2, a0, fixed + W / 2, a1, H + 0.01, (px, pz) => [(px - fixed + W / 2) / W, pz / 12]), ch);
-  // lane paint
+  if (axis === 'x') c.b.add('road', flat(a0, fixed - W / 2, a1, fixed + W / 2, yDeck, (px, pz) => [(pz - fixed + W / 2) / W, px / 12]), ch);
+  else c.b.add('road', flat(fixed - W / 2, a0, fixed + W / 2, a1, yDeck, (px, pz) => [(px - fixed + W / 2) / W, pz / 12]), ch);
+  // lane paint (cleanly lifted above deck surface)
   const paint = (off: number, color: number) => {
-    if (axis === 'x') c.b.add('prop', box(len, 0.02, 0.22, mid, H + 0.03, fixed + off, color), ch);
-    else c.b.add('prop', box(0.22, 0.02, len, fixed + off, H + 0.03, mid, color), ch);
+    if (axis === 'x') c.b.add('prop', box(len, 0.02, 0.22, mid, yDeck + 0.02, fixed + off, color), ch);
+    else c.b.add('prop', box(0.22, 0.02, len, fixed + off, yDeck + 0.02, mid, color), ch);
   };
   paint(0, YEL); paint(-0.5, YEL); paint(-6, 0xdedede); paint(6, 0xdedede);
   // barriers + guardrails with openings for ramps/interchanges/bridge
@@ -194,55 +195,120 @@ function bridge(c: BCtx) {
   gantrySign(c, 'z', x0, H, z0 + 40, W, 2);
 }
 
-/** Builds the 15-mile outer expressway & beltway highway network (low draw call, terrain-conforming). */
+/** Splits [a0, a1] into non-overlapping sub-intervals outside sorted [cut0, cut1] gaps. */
+function subtractSpans(a0: number, a1: number, gaps: [number, number][]): [number, number][] {
+  const sorted = [...gaps].sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  let cur = a0;
+  for (const [g0, g1] of sorted) {
+    if (g1 <= cur || g0 >= a1) continue;
+    if (g0 > cur + 1) out.push([cur, Math.min(g0, a1)]);
+    cur = Math.max(cur, g1);
+  }
+  if (cur < a1 - 1) out.push([cur, a1]);
+  return out;
+}
+
+/** Builds the 15-mile outer expressway & beltway highway network with clean non-overlapping intersections and exit openings. */
 function buildOuterHighways(c: BCtx) {
-  for (const hw of OUTER_HIGHWAYS) {
-    const segLen = 420;
-    const total = hw.a1 - hw.a0;
-    const count = Math.max(1, Math.ceil(total / segLen));
-    const hwW = hw.halfW * 2;
-    for (let i = 0; i < count; i++) {
-      const s0 = hw.a0 + (i / count) * total;
-      const s1 = hw.a0 + ((i + 1) / count) * total;
-      const sm = (s0 + s1) / 2;
-      const sl = s1 - s0;
-      const mx = hw.axis === 'x' ? sm : hw.fixed;
-      const mz = hw.axis === 'x' ? hw.fixed : sm;
-      const ch = c.chunk(mx, mz);
-      const y = Math.max(0.12, terrainHeightAt(mx, mz) + 0.14);
-
-      // Road asphalt ribbon
-      if (hw.axis === 'x') {
-        c.b.add('road', flat(s0, hw.fixed - hw.halfW, s1, hw.fixed + hw.halfW, y, (px, pz) => [(pz - hw.fixed + hw.halfW) / hwW, px / 14]), ch);
-        for (const side of [-1, 1]) {
-          const bz = hw.fixed + side * (hw.halfW + 0.4);
-          c.b.add('prop', box(sl, 0.85, 0.55, sm, y - 0.15, bz, 0xa8adb2), ch);
-          c.b.add('propMetal', box(sl, 0.14, 0.12, sm, y + 0.52, bz, STEEL), ch);
+  // Collect all perpendicular highway crossings so asphalt strips, medians, and guardrails never overlap awkwardly
+  const crossings: { x: number; z: number; halfWx: number; halfWz: number }[] = [];
+  const seenCross = new Set<string>();
+  for (const hx of OUTER_HIGHWAYS) {
+    if (hx.axis !== 'x') continue;
+    for (const hz of OUTER_HIGHWAYS) {
+      if (hz.axis !== 'z') continue;
+      if (hz.fixed >= hx.a0 - 20 && hz.fixed <= hx.a1 + 20 && hx.fixed >= hz.a0 - 20 && hx.fixed <= hz.a1 + 20) {
+        const key = `${Math.round(hz.fixed)}|${Math.round(hx.fixed)}`;
+        if (!seenCross.has(key)) {
+          seenCross.add(key);
+          crossings.push({ x: hz.fixed, z: hx.fixed, halfWx: hz.halfW, halfWz: hx.halfW });
         }
-        c.b.add('prop', box(sl, 0.55, 0.42, sm, y - 0.05, hw.fixed, 0xb5b9be), ch);
-      } else {
-        c.b.add('road', flat(hw.fixed - hw.halfW, s0, hw.fixed + hw.halfW, s1, y, (px, pz) => [(px - hw.fixed + hw.halfW) / hwW, pz / 14]), ch);
-        for (const side of [-1, 1]) {
-          const bx = hw.fixed + side * (hw.halfW + 0.4);
-          c.b.add('prop', box(0.55, 0.85, sl, bx, y - 0.15, sm, 0xa8adb2), ch);
-          c.b.add('propMetal', box(0.12, 0.14, sl, bx, y + 0.52, sm, STEEL), ch);
-        }
-        c.b.add('prop', box(0.42, 0.55, sl, hw.fixed, y - 0.05, sm, 0xb5b9be), ch);
       }
+    }
+  }
 
-      // Highway light poles spaced cleanly along the corridor
-      if (i % 2 === 0) {
-        const lx = hw.axis === 'x' ? sm : hw.fixed;
-        const lz = hw.axis === 'x' ? hw.fixed : sm;
-        c.b.add('propMetal', cyl(0.12, 0.18, 10.5, lx, y, lz, STEEL, 6), ch);
+  for (const hw of OUTER_HIGHWAYS) {
+    const hwW = hw.halfW * 2;
+    // Build road-level cutout gaps for perpendicular highway junctions
+    const crossGaps: [number, number][] = [];
+    for (const cr of crossings) {
+      const pos = hw.axis === 'x' ? cr.x : cr.z;
+      const otherPos = hw.axis === 'x' ? cr.z : cr.x;
+      if (Math.abs(otherPos - hw.fixed) > 28) continue;
+      const pad = (hw.axis === 'x' ? cr.halfWx : cr.halfWz) + 2;
+      if (pos + pad >= hw.a0 && pos - pad <= hw.a1) {
+        crossGaps.push([pos - pad, pos + pad]);
+      }
+    }
+    // Build side-guardrail cutout gaps for exit off-ramp spurs so barriers never slice across exits
+    const sideExitGapsPos: [number, number][] = [];
+    const sideExitGapsNeg: [number, number][] = [];
+    for (const ex of HIGHWAY_EXITS) {
+      if (ex.axis !== hw.axis) continue;
+      const onRoad = hw.axis === 'x' ? Math.abs(ex.z - hw.fixed) < 28 : Math.abs(ex.x - hw.fixed) < 28;
+      if (!onRoad) continue;
+      const pos = hw.axis === 'x' ? ex.x : ex.z;
+      if (ex.rampDir > 0) sideExitGapsPos.push([pos - 22, pos + 22]);
+      else sideExitGapsNeg.push([pos - 22, pos + 22]);
+    }
+
+    // Sub-spans of clean highway asphalt (stopping cleanly at every perpendicular intersection apron!)
+    const roadSpans = subtractSpans(hw.a0, hw.a1, crossGaps);
+    const segLen = 420;
+    for (const [sp0, sp1] of roadSpans) {
+      const total = sp1 - sp0;
+      const count = Math.max(1, Math.ceil(total / segLen));
+      for (let i = 0; i < count; i++) {
+        const s0 = sp0 + (i / count) * total;
+        const s1 = sp0 + ((i + 1) / count) * total;
+        const sm = (s0 + s1) / 2;
+        const sl = s1 - s0;
+        const mx = hw.axis === 'x' ? sm : hw.fixed;
+        const mz = hw.axis === 'x' ? hw.fixed : sm;
+        const ch = c.chunk(mx, mz);
+        const y = Math.max(0.12, terrainHeightAt(mx, mz) + (hw.axis === 'z' ? 0.165 : 0.14));
+
         if (hw.axis === 'x') {
-          c.b.add('propMetal', box(0.16, 0.16, 6.2, lx, y + 10.3, lz, STEEL), ch);
-          c.b.add('emit', box(0.6, 0.1, 0.9, lx, y + 10.1, lz - 2.9, 0xffe8b0), ch);
-          c.b.add('emit', box(0.6, 0.1, 0.9, lx, y + 10.1, lz + 2.9, 0xffe8b0), ch);
+          c.b.add('road', flat(s0, hw.fixed - hw.halfW, s1, hw.fixed + hw.halfW, y, (px, pz) => [(pz - hw.fixed + hw.halfW) / hwW, px / 14]), ch);
+          c.b.add('prop', box(sl, 0.55, 0.42, sm, y - 0.05, hw.fixed, 0xb5b9be), ch);
         } else {
-          c.b.add('propMetal', box(6.2, 0.16, 0.16, lx, y + 10.3, lz, STEEL), ch);
-          c.b.add('emit', box(0.9, 0.1, 0.6, lx - 2.9, y + 10.1, lz, 0xffe8b0), ch);
-          c.b.add('emit', box(0.9, 0.1, 0.6, lx + 2.9, y + 10.1, lz, 0xffe8b0), ch);
+          c.b.add('road', flat(hw.fixed - hw.halfW, s0, hw.fixed + hw.halfW, s1, y, (px, pz) => [(px - hw.fixed + hw.halfW) / hwW, pz / 14]), ch);
+          c.b.add('prop', box(0.42, 0.55, sl, hw.fixed, y - 0.05, sm, 0xb5b9be), ch);
+        }
+
+        // Side guardrails only outside exit openings
+        for (const side of [-1, 1] as const) {
+          const exitGaps = side > 0 ? sideExitGapsPos : sideExitGapsNeg;
+          const railSpans = subtractSpans(s0, s1, exitGaps);
+          for (const [r0, r1] of railSpans) {
+            const rm = (r0 + r1) / 2, rl = r1 - r0;
+            if (hw.axis === 'x') {
+              const bz = hw.fixed + side * (hw.halfW + 0.4);
+              c.b.add('prop', box(rl, 0.85, 0.55, rm, y - 0.15, bz, 0xa8adb2), ch);
+              c.b.add('propMetal', box(rl, 0.14, 0.12, rm, y + 0.52, bz, STEEL), ch);
+            } else {
+              const bx = hw.fixed + side * (hw.halfW + 0.4);
+              c.b.add('prop', box(0.55, 0.85, rl, bx, y - 0.15, rm, 0xa8adb2), ch);
+              c.b.add('propMetal', box(0.12, 0.14, rl, bx, y + 0.52, rm, STEEL), ch);
+            }
+          }
+        }
+
+        // Highway light poles spaced cleanly along the corridor
+        if (i % 2 === 0 && sl > 90) {
+          const lx = hw.axis === 'x' ? sm : hw.fixed;
+          const lz = hw.axis === 'x' ? hw.fixed : sm;
+          c.b.add('propMetal', cyl(0.12, 0.18, 10.5, lx, y, lz, STEEL, 6), ch);
+          if (hw.axis === 'x') {
+            c.b.add('propMetal', box(0.16, 0.16, 6.2, lx, y + 10.3, lz, STEEL), ch);
+            c.b.add('emit', box(0.6, 0.1, 0.9, lx, y + 10.1, lz - 2.9, 0xffe8b0), ch);
+            c.b.add('emit', box(0.6, 0.1, 0.9, lx, y + 10.1, lz + 2.9, 0xffe8b0), ch);
+          } else {
+            c.b.add('propMetal', box(6.2, 0.16, 0.16, lx, y + 10.3, lz, STEEL), ch);
+            c.b.add('emit', box(0.9, 0.1, 0.6, lx - 2.9, y + 10.1, lz, 0xffe8b0), ch);
+            c.b.add('emit', box(0.9, 0.1, 0.6, lx + 2.9, y + 10.1, lz, 0xffe8b0), ch);
+          }
         }
       }
     }
@@ -253,6 +319,15 @@ function buildOuterHighways(c: BCtx) {
       z1: hw.axis === 'x' ? hw.fixed + hw.halfW : hw.a1,
       c: '#6e798c',
     });
+  }
+
+  // Lay crisp single-layer intersection aprons at every highway-to-highway crossing (zero overlapping stripes!)
+  for (const cr of crossings) {
+    const ch = c.chunk(cr.x, cr.z);
+    const y = Math.max(0.14, terrainHeightAt(cr.x, cr.z) + 0.18);
+    const pw = cr.halfWx + 2.2;
+    const pd = cr.halfWz + 2.2;
+    c.b.add('inter', flat(cr.x - pw, cr.z - pd, cr.x + pw, cr.z + pd, y, (px, pz) => [(px - (cr.x - pw)) / (pw * 2), (pz - (cr.z - pd)) / (pd * 2)]), ch);
   }
 
   buildHighwayExits(c);
@@ -607,14 +682,30 @@ function cone2(r: number, h: number, x: number, y: number, z: number, color: num
 export function buildInfrastructure(c: BCtx) {
   const R = DECK.RING;
   const nR = DECK.RAMP_N, eR = DECK.RAMP_E, wR = DECK.RAMP_W, sR = DECK.RAMP_S;
-  // Inner elevated ring highway with openings for all 4 city ramps + 3 outer expressway interchanges + ocean bridge
-  straight(c, 'x', R.n, R.w, R.e, [[nR.x - W / 2, nR.x + W / 2]]);
-  straight(c, 'x', R.s, R.w, R.e, [
-    [sR.x - W / 2, sR.x + W / 2],
-    [DECK.BRIDGE.x - W / 2, DECK.BRIDGE.x + W / 2],
+  // Inner elevated ring highway with clean corner cutouts (zero corner overlap!) + ramp & outer interchange openings
+  const hwR = W / 2;
+  straight(c, 'x', R.n, R.w + hwR, R.e - hwR, [
+    [nR.x - hwR, nR.x + hwR],
+    [-hwR, hwR], // North I-105 outer interchange ramp opening
   ]);
-  straight(c, 'z', R.w, R.n, R.s, [[wR.z - W / 2, wR.z + W / 2]]);
-  straight(c, 'z', R.e, R.n, R.s, [[eR.z - W / 2, eR.z + W / 2]]);
+  straight(c, 'x', R.s, R.w + hwR, R.e - hwR, [
+    [sR.x - hwR, sR.x + hwR],
+    [DECK.BRIDGE.x - hwR, DECK.BRIDGE.x + hwR],
+  ]);
+  straight(c, 'z', R.w, R.n + hwR, R.s - hwR, [
+    [wR.z - hwR, wR.z + hwR],
+    [-hwR, hwR], // West I-95 outer interchange ramp opening
+  ]);
+  straight(c, 'z', R.e, R.n + hwR, R.s - hwR, [
+    [eR.z - hwR, eR.z + hwR],
+    [-hwR, hwR], // East I-95 outer interchange ramp opening
+  ]);
+  // Crisp single-layer elevated corner junction slabs at all 4 ring corners (zero overlapping asphalt or guardrails!)
+  for (const [cx, cz] of [[R.w, R.n], [R.e, R.n], [R.w, R.s], [R.e, R.s]] as [number, number][]) {
+    const cCh = c.chunk(cx, cz);
+    c.b.add('prop', box(W, 0.9, W, cx, H - 0.9, cz, CONC), cCh);
+    c.b.add('inter', flat(cx - hwR, cz - hwR, cx + hwR, cz + hwR, H + 0.045, (px, pz) => [(px - (cx - hwR)) / W, (pz - (cz - hwR)) / W]), cCh);
+  }
 
   // 4 smooth city access ramps onto the inner elevated ring
   ramp(c, 'z', nR.x, nR.z1, nR.z0);
@@ -622,7 +713,7 @@ export function buildInfrastructure(c: BCtx) {
   ramp(c, 'x', wR.z, wR.x1, wR.x0);
   ramp(c, 'z', sR.x, sR.z0, sR.z1);
 
-  // 3 smooth outer interchange descent ramps connecting the inner ring to the 10km cross-map expressways
+  // 3 smooth outer interchange descent ramps connecting the inner ring cleanly to the 15-mile cross-map expressways
   ramp(c, 'z', 0, -790, -652, true, 0.14, H);
   ramp(c, 'x', 0, -790, -652, true, 0.14, H);
   ramp(c, 'x', 0, 790, 652, true, 0.14, H);
