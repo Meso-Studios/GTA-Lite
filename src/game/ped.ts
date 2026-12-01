@@ -1,6 +1,6 @@
 // Pedestrian entity: sidewalk navigation, panic, combat AI and ragdoll.
 import * as THREE from 'three';
-import { CORNER, NB, applySandFootPhysics, clamp, dampAngle, isMeleeWeapon, nearestNode, redRemaining, roadLine, sandFactorAt, signalState } from './config';
+import { CORNER, NB, applySandFootPhysics, clamp, dampAngle, isInMilitaryBase, isMeleeWeapon, nearestNode, redRemaining, roadLine, sandFactorAt, signalState } from './config';
 import { AnimIn, GunKind, HumanRig, Look, Ragdoll, animateHuman, createHuman, disposeHumanRig, muzzleWorld, setWeapon } from './humans';
 import { computeRagdollImpulse, computeVehiclePedImpact } from './physics';
 import { createFreeCityBrain, stepFreeCityNpc, type FreeCityArchetype, type FreeCityBrain, type FreeCityContext } from './freeCityNpc';
@@ -27,7 +27,7 @@ import type { HitZone } from './dlssSim';
 import type { Game } from './Game';
 import type { PushOut } from './world';
 
-export type PedKind = 'civ' | 'tourist' | 'cop' | 'gang' | 'guard' | 'target' | 'ally';
+export type PedKind = 'civ' | 'tourist' | 'cop' | 'gang' | 'guard' | 'target' | 'ally' | 'soldier';
 type Node4 = [number, number, number, number];
 type State = 'walk' | 'wait' | 'flee' | 'idle' | 'attack' | 'guard' | 'cower' | 'crowd_stroll' | 'photo' | 'brawl';
 const _po: PushOut = { x: 0, z: 0, nx: 0, nz: 0, hit: false, depth: 0 };
@@ -78,7 +78,7 @@ export class Ped {
   wasKilledByPlayer = false;
   rag: Ragdoll | null = null;
   indoor = false;
-  indoorRole: 'clerk' | 'customer' | 'guard' | 'queue' | 'seated' | 'server' | 'doctor' | 'nurse' | 'chef' | 'attendant' | 'patient' | null = null;
+  indoorRole: 'clerk' | 'customer' | 'guard' | 'queue' | 'seated' | 'server' | 'doctor' | 'nurse' | 'chef' | 'attendant' | 'patient' | 'family_parent' | 'family_kid' | null = null;
   indoorHomeX = 0;
   indoorHomeZ = 0;
   indoorBaseYaw = 0;
@@ -356,7 +356,8 @@ export class Ped {
     if (byPlayer) {
       if (this.kind === 'civ' || this.kind === 'tourist') g.crime(1, 'assault');
       else if (this.kind === 'cop') g.crime(2, 'assault');
-      if (this.hostile) { this.aggro = true; g.alertAround(this, 28); }
+      else if (this.kind === 'soldier') g.crime(4, 'assault');
+      if (this.hostile) { this.aggro = true; g.alertAround(this, this.kind === 'soldier' ? 65 : 28); }
     }
     const groundY = g.groundAt(this.x, this.z, this.y);
     const hitY = this.y + (
@@ -466,10 +467,11 @@ export class Ped {
     if (byPlayer) {
       if (this.kind === 'civ' || this.kind === 'tourist') g.crime(1, 'murder');
       if (this.kind === 'cop') g.crime(3, 'cop-kill');
+      if (this.kind === 'soldier') g.crime(4, 'cop-kill');
     }
     if ((this.kind === 'civ' || this.kind === 'tourist') && Math.random() < 0.65) g.spawnPickup('cash', this.x, this.z, Math.floor(15 + Math.random() * 190));
     if (this.kind === 'gang' || this.kind === 'guard' || this.kind === 'target') g.spawnPickup('cash', this.x, this.z, Math.floor(50 + Math.random() * 250));
-    if (this.kind === 'cop' && Math.random() < 0.4) g.spawnPickup('armor', this.x, this.z, 25);
+    if ((this.kind === 'cop' || this.kind === 'soldier') && Math.random() < 0.45) g.spawnPickup('armor', this.x, this.z, 25);
     g.onPedKilled(this, byPlayer);
     if (this.rig.weapon) {
       // drop the gun visually
@@ -642,6 +644,16 @@ export class Ped {
         if (!this.aggro) {
           this.despawnT += dt;
         } else this.despawnT = 0;
+      } else if (this.kind === 'soldier') {
+        // Fort Nova base soldiers immediately engage trespassers inside the military perimeter!
+        if (!this.aggro && g.playerAlive && (isInMilitaryBase(px, pz, 28) || (dp < this.sight && g.wanted >= 3))) {
+          this.aggro = true;
+          this.freeCityLastHint = 'Restricted military zone! Halt or we open fire!';
+          g.alertAround(this, 65);
+        }
+        if (this.aggro && !isInMilitaryBase(px, pz, 180) && dp > 140) {
+          this.aggro = false;
+        }
       } else if (!this.aggro && dp < this.sight && g.playerAlive) {
         const los = g.world.los(this.x, 1.5, this.z, px, 1.4, pz);
         if (los && (dp < this.sight * 0.6 || !g.playerOnFoot || g.playerFiring)) { this.aggro = true; g.alertAround(this, 25); }
@@ -672,12 +684,26 @@ export class Ped {
           this.vx *= 0.78;
           this.vz *= 0.78;
         }
-        if (gunOut.shootNow && los && dp < 62 && this.weapon) {
+        if (gunOut.shootNow && los && dp < (this.kind === 'soldier' ? 78 : 62) && this.weapon) {
           const disruptPenalty = this.aimDisruptT > 0 ? 0.55 : this.underFireT > 0.8 ? 0.78 : 1.0;
           g.npcShoot(this, this.accuracy * disruptPenalty);
         }
         this.yaw = dampAngle(this.yaw, faceYaw, 12, dt);
         this.animate(dt, Math.hypot(this.vx, this.vz), false, gunOut.aiming ? 1 : 0.25);
+        this.finish(g);
+        return;
+      }
+      // Patrolling soldier routine inside Fort Nova Military Base
+      if (this.kind === 'soldier' && this.crowdHome) {
+        const pdx = this.tx - this.x, pdz = this.tz - this.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd < 1.6) {
+          this.pickCrowdTarget();
+          this.state = 'guard';
+        } else {
+          this.moveDir(pdx / pd, pdz / pd, 1.85, dt);
+        }
+        this.animate(dt, Math.hypot(this.vx, this.vz), false, 0.2);
         this.finish(g);
         return;
       }

@@ -1,7 +1,7 @@
-// World population: traffic, parked cars, pedestrians, tourist crowds and police.
+// World population: traffic, parked cars & two-wheelers, pedestrians, crowds, military base soldiers, and multi-floor police.
 import * as THREE from 'three';
-import { DECK, LANE_INNER, LANE_OUTER, NB, Rng, clamp, groundHeight, roadLine } from './config';
-import { bankTellerLook, baristaLook, beachgoerLook, blueShirtGuyLook, civilianLook, copLook, influencerLook, touristLook, upgradeHumanToGlb } from './humans';
+import { CAMPSITE_ZONE, DECK, LANE_INNER, LANE_OUTER, MILITARY_BASE, NATIONAL_PARKS, NB, Rng, VILLAGE_ZONES, clamp, groundHeight, roadLine } from './config';
+import { bankTellerLook, baristaLook, beachgoerLook, blueShirtGuyLook, civilianLook, copLook, influencerLook, soldierLook, touristLook, upgradeHumanToGlb } from './humans';
 import { isGlbWorldMode } from './glbAssets';
 import { Ped } from './ped';
 import { Vehicle, VMode } from './vehicle';
@@ -125,7 +125,16 @@ export function streamParked(g: Game, dt: number) {
     let clear = true;
     for (const o of g.vehicles) if (Math.hypot(o.x - s.x, o.z - s.z) < 5.5) { clear = false; break; }
     if (!clear) continue;
-    const type = s.police ? 'police' : pickType(true);
+    const bikeRoll = Math.random();
+    const type: VehicleType = s.police
+      ? 'police'
+      : bikeRoll < 0.05
+        ? 'ebike'
+        : bikeRoll < 0.10
+          ? 'motorcycle'
+          : bikeRoll < 0.14
+            ? 'cruiser_moto'
+            : pickType(true);
     const v = spawnVehicle(g, type, s.x, s.z, s.yaw + (Math.random() - 0.5) * 0.05, { mode: 'parked' });
     v.spot = s.id;
     s.used = true;
@@ -239,11 +248,15 @@ const CROWD_ZONES: CrowdZone[] = [
   { x: 960, z: 260, r: 55, beach: false, cap: 7 },
   // Rural Highway Gas Stations / Truck Stops
   { x: 76, z: -1850, r: 30, beach: false, cap: 5 },
-  { x: -1750, z: -76, r: 30, beach: false, cap: 5 },
-  { x: 2450, z: 76, r: 30, beach: false, cap: 5 },
-  { x: -1650, z: -2924, r: 30, beach: false, cap: 5 },
-  { x: -2924, z: -1450, r: 30, beach: false, cap: 5 },
-  { x: 2924, z: -1550, r: 30, beach: false, cap: 5 },
+  { x: -2450, z: -76, r: 30, beach: false, cap: 5 },
+  { x: 3850, z: 76, r: 30, beach: false, cap: 5 },
+  { x: -3250, z: -5124, r: 30, beach: false, cap: 5 },
+  { x: -5124, z: -2250, r: 30, beach: false, cap: 5 },
+  { x: 5124, z: -2450, r: 30, beach: false, cap: 5 },
+  // 4 Small Villages, 2 National Park Visitor Plazas & Whispering Pines Campsite
+  ...VILLAGE_ZONES.map((v) => ({ x: v.cx, z: v.cz, r: 85, beach: v.biome === 'coastal', cap: 8 })),
+  ...NATIONAL_PARKS.map((np) => ({ x: np.visitorX, z: np.visitorZ, r: 58, beach: false, cap: 6 })),
+  { x: CAMPSITE_ZONE.cx, z: CAMPSITE_ZONE.cz, r: 58, beach: false, cap: 7 },
 ];
 
 export function streamCrowds(g: Game, dt: number) {
@@ -292,6 +305,55 @@ export function streamCrowds(g: Game, dt: number) {
   }
 }
 
+let soldierT = 0;
+const FORT_NOVA_POSTS: [number, number, number][] = [
+  // Main Checkpoint Gatehouse guards
+  [6412, -370, 26], [6412, -390, 26], [6485, -380, 42], [6560, -365, 50],
+  // Troop Barracks & Command HQ patrols
+  [6720, -140, 55], [6890, -140, 55], [7080, -210, 48], [7200, -215, 48],
+  [7320, -180, 55], [6780, 40, 55], [7020, 40, 55],
+  // Hardened Fighter Hangars & Airfield Tarmac sentries
+  [6820, -565, 65], [7140, -565, 65], [7460, -565, 65], [7780, -565, 65],
+  // Radar Dome & East Perimeter patrol
+  [7880, -310, 60],
+];
+
+/** Streams patrolling uniformed armed soldiers inside Fort Nova Military Base when the player approaches. */
+export function streamMilitarySoldiers(g: Game, dt: number) {
+  soldierT -= dt;
+  if (soldierT > 0) return;
+  soldierT = 0.65;
+
+  const distToBase = Math.hypot(g.playerX - MILITARY_BASE.cx, g.playerZ - MILITARY_BASE.cz);
+  const existing = g.peds.filter((p) => p.kind === 'soldier' && !p.dead);
+  if (distToBase > 2100) {
+    for (const s of existing) g.removePed(s);
+    return;
+  }
+  if (distToBase > 1650 || existing.length >= FORT_NOVA_POSTS.length) return;
+
+  for (let i = 0; i < FORT_NOVA_POSTS.length; i++) {
+    const tag = `fort_nova_soldier_${i}`;
+    if (g.peds.some((p) => !p.dead && p.tag === tag)) continue;
+    const [px, pz, rad] = FORT_NOVA_POSTS[i];
+    const p = new Ped('soldier', soldierLook(rng));
+    p.tag = tag;
+    p.hostile = true;
+    p.aggro = false;
+    p.hp = p.maxHp = 85;
+    p.arm(i % 2 === 0 ? 'carbine' : 'rifle');
+    p.dmg = 7;
+    p.accuracy = 0.92;
+    p.speed = 4.6;
+    p.sight = 62;
+    p.startCrowd(px, pz, px, pz, rad);
+    p.y = groundHeight(px, pz);
+    p.rig.root.position.set(px, p.y, pz);
+    upgradeHumanToGlb(p.rig, isGlbWorldMode(), 'guard');
+    g.addPed(p);
+  }
+}
+
 // ------------------------------------------------------------------ police
 let policeT = 0;
 const BREACH_SHOUTS = [
@@ -304,8 +366,12 @@ const BREACH_SHOUTS = [
 export function updatePolice(g: Game, dt: number) {
   policeT -= dt;
 
-  // Police take realistic tactical time to surround, stack up, ram the door, and breach interiors!
+  // Police take realistic tactical time to surround, stack up, clear each floor, and breach interiors!
   if (g.interior) {
+    const room = g.interior.room;
+    const totalFloors = Math.max(1, room.totalFloors ?? 1);
+    const floorH = Math.max(2.5, room.floorHeight ?? 3.6);
+    const playerFloor = clamp(Math.floor((g.player.y - room.elevation.baseY + 0.8) / floorH) + 1, 1, totalFloors);
     const activeIndoorCops = g.peds.filter((p) => p.indoor && p.kind === 'cop' && !p.dead).length;
     const breach = stepPoliceBreach(g.policeBreach, {
       inInterior: true,
@@ -313,6 +379,8 @@ export function updatePolice(g: Game, dt: number) {
       wanted: g.wanted,
       activeIndoorCops,
       dt,
+      playerFloor,
+      totalFloors,
     });
     g.policeBreachHud = breach.hudBanner;
     if (breach.announcement) g.ev.onToast(breach.announcement.text, breach.announcement.tone);
@@ -325,23 +393,31 @@ export function updatePolice(g: Game, dt: number) {
       g.shake(0.18);
     }
     if (breach.spawnBatch > 0) {
-      const room = g.interior.room;
       const entryExits = room.exits.slice(0, 2);
       const breachExit = entryExits.find((e) => Math.hypot(e.x - g.playerX, e.z - g.playerZ) > 3.5) ?? entryExits[0];
+      // On upper floors (2F..6F), officers breach out of the stairwell / elevator lobby on the player's floor!
+      const elevFloor = room.elevatorPos?.floors.find((f) => f.floor === breach.spawnFloor);
+      const baseSpawnX = breach.spawnFloor >= 2 && room.elevatorPos ? room.elevatorPos.x : breachExit.x;
+      const baseSpawnZ = breach.spawnFloor >= 2 && room.elevatorPos ? room.elevatorPos.z + 2.4 : breachExit.z;
+      const baseSpawnY = breach.spawnFloor >= 2
+        ? (elevFloor?.y ?? (room.elevation.baseY + (breach.spawnFloor - 1) * floorH))
+        : breachExit.y;
+      const baseYaw = breach.spawnFloor >= 2 ? 0 : breachExit.yaw;
+
       for (let i = 0; i < breach.spawnBatch; i++) {
         const spread = (i - (breach.spawnBatch - 1) * 0.5) * 1.15;
-        const sx = breachExit.x + Math.cos(breachExit.yaw) * spread;
-        const sz = breachExit.z - Math.sin(breachExit.yaw) * spread;
+        const sx = baseSpawnX + Math.cos(baseYaw) * spread;
+        const sz = baseSpawnZ - Math.sin(baseYaw) * spread;
         const p = new Ped('cop', copLook(rng));
         p.indoor = true;
         p.indoorRole = 'guard';
         p.indoorHomeX = sx;
         p.indoorHomeZ = sz;
-        p.indoorBaseYaw = breachExit.yaw;
+        p.indoorBaseYaw = baseYaw;
         p.mission = true;
         p.x = sx;
         p.z = sz;
-        p.y = breachExit.y;
+        p.y = baseSpawnY;
         p.yaw = Math.atan2(g.playerX - sx, g.playerZ - sz);
         p.hostile = true;
         p.aggro = true;

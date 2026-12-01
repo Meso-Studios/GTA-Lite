@@ -32,7 +32,8 @@ const CATEGORIES: { id: MapPoiCategory; label: string }[] = [
 
 function formatDist(meters: number): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
-  return `${(meters / 1000).toFixed(2)} km`;
+  const miles = meters / 1609.34;
+  return `${miles.toFixed(1)} mi (${(meters / 1000).toFixed(1)} km)`;
 }
 
 export const GoogleMapsModal: React.FC<GoogleMapsModalProps> = ({ game, onClose }) => {
@@ -41,7 +42,7 @@ export const GoogleMapsModal: React.FC<GoogleMapsModalProps> = ({ game, onClose 
 
   const [canvasSize, setCanvasSize] = useState({ w: 1200, h: 780 });
   const [viewport, setViewport] = useState<MapViewportState>(() =>
-    createInitialMapViewport(game.playerX, game.playerZ, 1.35),
+    createInitialMapViewport(game.playerX, game.playerZ, 1.05),
   );
   const [layer, setLayer] = useState<MapLayerStyle>('default');
   const [category, setCategory] = useState<MapPoiCategory>('all');
@@ -102,6 +103,8 @@ export const GoogleMapsModal: React.FC<GoogleMapsModalProps> = ({ game, onClose 
 
   useEffect(() => {
     redraw();
+    const id = window.setInterval(redraw, 250);
+    return () => window.clearInterval(id);
   }, [redraw, pinnedPoint]);
 
   // Smooth zoom helper anchored to canvas center or cursor
@@ -259,7 +262,7 @@ export const GoogleMapsModal: React.FC<GoogleMapsModalProps> = ({ game, onClose 
                 onFocus={() => setSearchFocused(true)}
                 onChange={(e) => { setQuery(e.target.value); setSearchFocused(true); }}
                 onKeyDown={(e) => e.stopPropagation()}
-                placeholder="Search San Nova (beaches, forests, hospital)..."
+                placeholder="Search 15-mi San Nova (airport, military base, Mount Nova, villages)..."
                 aria-label="Search San Nova map"
                 className="w-full bg-transparent text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
               />

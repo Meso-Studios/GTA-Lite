@@ -16,7 +16,7 @@ export const PLAYER_COLORS = [
 ] as const;
 
 export const VALID_ONLINE_VEHICLES = [
-  'sedan', 'sports', 'suv', 'pickup', 'taxi', 'police', 'van', 'prop_plane', 'jet', 'seaplane', 'jumbo_jet',
+  'sedan', 'sports', 'suv', 'pickup', 'taxi', 'police', 'van', 'ebike', 'motorcycle', 'cruiser_moto', 'prop_plane', 'jet', 'seaplane', 'jumbo_jet',
 ] as const;
 
 export const VALID_ONLINE_WEAPONS = [
@@ -193,10 +193,10 @@ export function sanitizePlayerUpdate(raw: Record<string, unknown>, prev: OnlineP
     : prev.district;
 
   return {
-    // Allow full 10km world (-5000..+5000) AND off-map interiors (+6000..+7200)
-    x: clampFinite(raw.x, -5100, 7400, prev.x),
-    y: clampFinite(raw.y, -20, 600, prev.y),
-    z: clampFinite(raw.z, -5100, 7400, prev.z),
+    // Allow full 15-mile world (-12000..+12000) AND off-map interiors (+16000..+17600)
+    x: clampFinite(raw.x, -12500, 18000, prev.x),
+    y: clampFinite(raw.y, -20, 950, prev.y),
+    z: clampFinite(raw.z, -12500, 18000, prev.z),
     yaw: clampFinite(raw.yaw, -Math.PI * 4, Math.PI * 4, prev.yaw),
     vx: clampFinite(raw.vx, -180, 180, 0),
     vz: clampFinite(raw.vz, -180, 180, 0),

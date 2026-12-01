@@ -2,7 +2,7 @@
 // Pure data & lookup module (zero Three.js dependencies) so tests & textures share one source of truth.
 
 export type StoreStyle = 'deco' | 'neon' | 'bodega' | 'luxury' | 'retail' | 'diner';
-export type StoreDoorKind = 'shop' | 'diner' | 'office' | 'apartment' | 'gun' | 'garage' | 'bank' | 'casino' | 'dealership';
+export type StoreDoorKind = 'shop' | 'diner' | 'office' | 'apartment' | 'gun' | 'garage' | 'bank' | 'casino' | 'dealership' | 'grocery' | 'bikeshop' | 'cathedral';
 
 export interface StoreDef {
   readonly id: number;
@@ -385,6 +385,9 @@ const RAW_STORES: readonly RawEntry[] = [
   ['GOLDEN SANDS CASINO', 'Casino', 'strip', 'deco', 'casino'],
   ['APEX MOTORS', 'Dealership', 'downtown', 'luxury', 'dealership'],
   ['NOVA AUTO GALLERY', 'Dealership', 'strip', 'retail', 'dealership'],
+  ['CATHEDRAL OF COMMERCE', 'Landmark', 'downtown', 'luxury', 'cathedral'],
+  ['FRESHMART 24/7 GROCERY', 'Grocery', 'downtown', 'retail', 'grocery'],
+  ['SAN NOVA CYCLES & MOTO', 'Moto', 'downtown', 'neon', 'bikeshop'],
 ];
 
 const PALETTE: Record<StoreStyle, { bg: string[]; fg: string[]; accent: string[] }> = {
@@ -432,6 +435,18 @@ export const STORES: readonly StoreDef[] = RAW_STORES.map((entry, idx) => {
   else if (name === 'PARKING') { fg = '#38bdf8'; accent = '#facc15'; }
   else if (name === 'ROYAL PALMS CASINO' || name === 'GOLDEN SANDS CASINO') { fg = '#fde047'; accent = '#10b981'; }
   else if (name === 'APEX MOTORS' || name === 'NOVA AUTO GALLERY') { fg = '#f8fafc'; accent = '#ef4444'; }
+  else if (name === 'CATHEDRAL OF COMMERCE') { fg = '#f8e7a8'; accent = '#38bdf8'; }
+  else if (name === 'FRESHMART 24/7 GROCERY') { fg = '#86efac'; accent = '#22c55e'; }
+  else if (name === 'SAN NOVA CYCLES & MOTO') { fg = '#38bdf8'; accent = '#f97316'; }
+  let resolvedKind: StoreDoorKind = doorKind;
+  if (
+    resolvedKind === 'shop' &&
+    (category === 'Grocery' || category === 'Produce' || category === 'Butcher' || /(GROCERY|MARKET|SUPERMERCADO|BODEGA|FRESHMART|PRODUCE)/i.test(name))
+  ) {
+    resolvedKind = 'grocery';
+  } else if (resolvedKind === 'shop' && /(CYCLE|BIKE|MOTO)/i.test(name)) {
+    resolvedKind = 'bikeshop';
+  }
   return {
     id: idx,
     name,
@@ -441,7 +456,7 @@ export const STORES: readonly StoreDef[] = RAW_STORES.map((entry, idx) => {
     bg: p.bg[idx % p.bg.length],
     fg,
     accent,
-    doorKind,
+    doorKind: resolvedKind,
   };
 });
 

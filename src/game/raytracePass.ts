@@ -1,12 +1,11 @@
 /**
  * True WebGL2 Screen-Space Ray-Tracing Post-Process Pass (RayTracePass)
  *
- * Replaces washed-out bloom-only fake RTX with actual per-pixel screen-space ray marching
- * driven by the live hardware DepthTexture:
- *   1. Screen-Space Ray-Marched Reflections (SSR) with binary search refinement
- *   2. Screen-Space Ray-Marched Sun Contact Shadows (SSRT) along the live sun vector
- *   3. Screen-Space Ray-Traced Ambient Occlusion + 1-Bounce Indirect Color Bleeding (RTAO/SSGI)
- *   4. Crisp Vibrant Neutral-Filmic Tone Preservation (NO desaturated grey haze, NO milky bloom)
+ * Upgraded atmospheric clarity & clean Non-AI Simulated DLSS 5 reconstruction:
+ *   1. Edge-Directed Bilateral + Anti-Ringing CAS Reconstruction (zero grainy shimmer / sparkle particles)
+ *   2. Ordered 4x4 Bayer-Dithered RTAO + 1-Bounce Indirect Color Bleeding (smooth, zero high-frequency noise dots)
+ *   3. Smooth Continuous Volumetric Rayleigh + Mie Atmospheric Haze across ALL depths (fixes 190m cutoff seam)
+ *   4. Screen-Space Ray-Marched Sun Contact Shadows & Physically Restrained Wet SSR
  */
 import * as THREE from 'three';
 import { type DlssMode, computeDlssRenderSize } from './dlssSim';
@@ -91,7 +90,7 @@ vec2 projectToUv(vec3 viewPos) {
   return ndc.xy * 0.5 + 0.5;
 }
 
-// Discontinuity-aware view-space normal reconstruction (prevents black edge halos)
+// Discontinuity-aware view-space normal reconstruction
 vec3 reconstructNormal(vec2 uv, vec3 P, float depth) {
   vec2 px = 1.0 / uResolution;
   float dR = readDepth(uv + vec2(px.x, 0.0));
@@ -111,27 +110,47 @@ vec3 reconstructNormal(vec2 uv, vec3 P, float depth) {
   return len > 1e-6 ? n / len : vec3(0.0, 1.0, 0.0);
 }
 
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+// Smooth 4x4 ordered Bayer matrix (eliminates salt-and-pepper noise particles from random hash jitter)
+float bayer4x4(vec2 fragCoord) {
+  vec2 p = mod(floor(fragCoord), 4.0);
+  float idx = p.x + p.y * 4.0;
+  float b = 0.0;
+  if (idx < 0.5) b = 0.0;
+  else if (idx < 1.5) b = 8.0;
+  else if (idx < 2.5) b = 2.0;
+  else if (idx < 3.5) b = 10.0;
+  else if (idx < 4.5) b = 12.0;
+  else if (idx < 5.5) b = 4.0;
+  else if (idx < 6.5) b = 14.0;
+  else if (idx < 7.5) b = 6.0;
+  else if (idx < 8.5) b = 3.0;
+  else if (idx < 9.5) b = 11.0;
+  else if (idx < 10.5) b = 1.0;
+  else if (idx < 11.5) b = 9.0;
+  else if (idx < 12.5) b = 15.0;
+  else if (idx < 13.5) b = 7.0;
+  else if (idx < 14.5) b = 13.0;
+  else b = 5.0;
+  return (b + 0.5) / 16.0;
 }
 
-// Non-AI Simulated DLSS 5: Edge-Directed Morphological Reconstruction + Contrast-Adaptive Sharpening (CAS)
-// Reconstructs crisp sub-pixel edges and micro-surface detail from lower internal render scales with anti-ringing clamp.
+// Clean Non-AI Simulated DLSS 5:
+// 1) Bilateral luma-guided edge smoothing (suppresses sub-pixel sparkle/firefly particles!)
+// 2) Directional morphological edge interpolation along dominant luminance tangent
+// 3) Variance-damped Contrast-Adaptive Sharpening (CAS) with strict local min/max anti-ringing
 vec3 sampleDlss5Reconstructed(vec2 uv) {
   vec3 c = texture2D(tDiffuse, uv).rgb;
   if (uDlssActive < 0.5) return c;
 
   vec2 px = 1.0 / max(uResolution, vec2(1.0));
-  vec3 n = texture2D(tDiffuse, clamp(uv + vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb;
-  vec3 s = texture2D(tDiffuse, clamp(uv - vec2(0.0, px.y), vec2(0.001), vec2(0.999))).rgb;
-  vec3 e = texture2D(tDiffuse, clamp(uv + vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
-  vec3 w = texture2D(tDiffuse, clamp(uv - vec2(px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+  vec3 n  = texture2D(tDiffuse, clamp(uv + vec2(0.0,  px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 s  = texture2D(tDiffuse, clamp(uv + vec2(0.0, -px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 e  = texture2D(tDiffuse, clamp(uv + vec2( px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+  vec3 w  = texture2D(tDiffuse, clamp(uv + vec2(-px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
 
-  vec3 ne = texture2D(tDiffuse, clamp(uv + vec2(px.x, px.y), vec2(0.001), vec2(0.999))).rgb;
-  vec3 nw = texture2D(tDiffuse, clamp(uv + vec2(-px.x, px.y), vec2(0.001), vec2(0.999))).rgb;
-  vec3 se = texture2D(tDiffuse, clamp(uv + vec2(px.x, -px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 ne = texture2D(tDiffuse, clamp(uv + vec2( px.x,  px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 nw = texture2D(tDiffuse, clamp(uv + vec2(-px.x,  px.y), vec2(0.001), vec2(0.999))).rgb;
+  vec3 se = texture2D(tDiffuse, clamp(uv + vec2( px.x, -px.y), vec2(0.001), vec2(0.999))).rgb;
   vec3 sw = texture2D(tDiffuse, clamp(uv + vec2(-px.x, -px.y), vec2(0.001), vec2(0.999))).rgb;
 
   const vec3 LUMA = vec3(0.299, 0.587, 0.114);
@@ -139,37 +158,76 @@ vec3 sampleDlss5Reconstructed(vec2 uv) {
   float lN = dot(n, LUMA), lS = dot(s, LUMA), lE = dot(e, LUMA), lW = dot(w, LUMA);
   float lNE = dot(ne, LUMA), lNW = dot(nw, LUMA), lSE = dot(se, LUMA), lSW = dot(sw, LUMA);
 
-  // 1. Sub-pixel morphological anti-aliasing along dominant luminance tangent
+  // Step 1: Firefly & single-pixel shimmer suppression (clamps isolated hot pixel spikes to neighborhood)
+  vec3 crossMin = min(min(n, s), min(e, w));
+  vec3 crossMax = max(max(n, s), max(e, w));
+  vec3 softCenter = clamp(c, crossMin * 0.96, crossMax * 1.04);
+  vec3 smoothAvg = (n + s + e + w) * 0.15 + (ne + nw + se + sw) * 0.05 + softCenter * 0.20;
+
+  // Step 2: Sub-pixel directional morphological AA along edge tangent
   float dirX = -((lNW + lNE) - (lSW + lSE));
-  float dirY = ((lNW + lSW) - (lNE + lSE));
-  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+  float dirY =  ((lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.04, 0.01);
   float invDir = 1.0 / (min(abs(dirX), abs(dirY)) + dirReduce);
-  vec2 dir = clamp(vec2(dirX, dirY) * invDir, vec2(-2.2), vec2(2.2)) * px;
+  vec2 dir = clamp(vec2(dirX, dirY) * invDir, vec2(-1.65), vec2(1.65)) * px;
 
   vec3 aaA = 0.5 * (
-    texture2D(tDiffuse, clamp(uv + dir * (1.0 / 3.0 - 0.5), vec2(0.001), vec2(0.999))).rgb +
-    texture2D(tDiffuse, clamp(uv + dir * (2.0 / 3.0 - 0.5), vec2(0.001), vec2(0.999))).rgb
+    texture2D(tDiffuse, clamp(uv + dir * -0.25, vec2(0.001), vec2(0.999))).rgb +
+    texture2D(tDiffuse, clamp(uv + dir *  0.25, vec2(0.001), vec2(0.999))).rgb
   );
   vec3 aaB = aaA * 0.5 + 0.25 * (
     texture2D(tDiffuse, clamp(uv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb +
-    texture2D(tDiffuse, clamp(uv + dir * 0.5, vec2(0.001), vec2(0.999))).rgb
+    texture2D(tDiffuse, clamp(uv + dir *  0.5, vec2(0.001), vec2(0.999))).rgb
   );
-  float lMin = min(lC, min(min(lNW, lNE), min(lSW, lSE)));
-  float lMax = max(lC, max(max(lNW, lNE), max(lSW, lSE)));
+
+  float lMin = min(lC, min(min(lN, lS), min(lE, lW)));
+  float lMax = max(lC, max(max(lN, lS), max(lE, lW)));
+  float lRange = lMax - lMin;
   float lB = dot(aaB, LUMA);
   vec3 recon = (lB < lMin || lB > lMax) ? aaA : aaB;
-  float edgeContrast = clamp((lMax - lMin) * 4.0, 0.0, 1.0);
-  vec3 base = mix(c, recon, edgeContrast * 0.62);
 
-  // 2. Contrast-Adaptive Super-Resolution Sharpening (CAS) with local neighborhood anti-ringing clamp
-  vec3 minRGB = min(base, min(min(n, s), min(e, w)));
-  vec3 maxRGB = max(base, max(max(n, s), max(e, w)));
+  // Blend smoothly only along real edges; suppress high-frequency stipple noise on flat/noisy surfaces
+  float edgeMask = smoothstep(0.04, 0.22, lRange);
+  float stippleEnergy = abs(lC - dot(smoothAvg, LUMA));
+  float denoiseBlend = smoothstep(0.06, 0.24, stippleEnergy) * 0.36;
+  vec3 base = mix(softCenter, recon, edgeMask * 0.56);
+  base = mix(base, smoothAvg, denoiseBlend);
+
+  // Step 3: Soft Variance-Damped CAS Sharpening (zero ringing halos or particle grain!)
+  vec3 minRGB = min(base, crossMin);
+  vec3 maxRGB = max(base, crossMax);
   vec3 amp = clamp(min(minRGB, 2.0 - maxRGB) / max(maxRGB, vec3(1e-4)), vec3(0.0), vec3(1.0));
   amp = sqrt(amp);
-  float peak = -1.0 / mix(8.5, 4.6, clamp(uDlssSharpness, 0.0, 1.0));
+  // Dampen sharpening automatically in ultra-noisy high-variance micro-regions so particles/foliage stay silky
+  float varianceDamp = 1.0 - smoothstep(0.18, 0.52, lRange) * 0.55;
+  float sharpAmt = clamp(uDlssSharpness, 0.0, 1.0) * varianceDamp;
+  float peak = -1.0 / mix(11.0, 6.2, sharpAmt);
   vec3 wTap = amp * peak;
-  vec3 sharp = (base + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.25));
-  return clamp(sharp, minRGB * 0.92, maxRGB * 1.08);
+  vec3 sharp = (base + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.45));
+  // Strict neighborhood clamp prevents bright speckle overshoot
+  return clamp(sharp, minRGB, maxRGB);
+}
+
+// Physically-motivated continuous Rayleigh + Mie atmospheric aerial haze (smooth all the way to horizon!)
+vec3 applyVolumetricAtmosphere(vec3 col, vec3 viewPos, float viewDist) {
+  // Exponential distance optical depth (clean foreground up to 110m, silky gradual depth haze beyond)
+  float distBeyondNear = max(0.0, viewDist - 95.0);
+  float dayFactor = 1.0 - uIsNight * 0.78;
+  float opticalDepth = 1.0 - exp(-distBeyondNear * (0.00072 + uWetness * 0.00028));
+  float hazeAmt = clamp(opticalDepth * 0.44 * dayFactor, 0.0, 0.48);
+
+  // Mie forward scattering lobe when looking toward the sun + Rayleigh cool horizon blue
+  vec3 viewDir = normalize(viewPos);
+  float sunCos = clamp(dot(viewDir, uSunDirView), -1.0, 1.0);
+  float miePhase = pow(max(0.0, sunCos), 5.0) * 0.42 + pow(max(0.0, sunCos), 18.0) * 0.25;
+
+  vec3 dayRayleigh = vec3(0.68, 0.82, 0.96);
+  vec3 daySunGlow  = vec3(1.00, 0.91, 0.76);
+  vec3 nightHaze   = vec3(0.06, 0.09, 0.16);
+  vec3 scatterCol  = mix(dayRayleigh, daySunGlow, clamp(miePhase, 0.0, 0.75));
+  vec3 hazeColor   = mix(scatterCol, nightHaze, uIsNight);
+
+  return mix(col, hazeColor, hazeAmt);
 }
 
 vec3 applyCinematicPost(vec3 col, vec2 uv) {
@@ -194,16 +252,16 @@ vec3 applyCinematicPost(vec3 col, vec2 uv) {
     }
   }
 
-  // Subtle realistic optical sun glare when facing the daytime sun (warm atmospheric halo, zero plastic wash)
-  if (uIsNight < 0.65 && uSunDirView.z < -0.15) {
+  // Subtle realistic optical sun corona when facing the daytime sun (clean warm halo, zero glare wash)
+  if (uIsNight < 0.65 && uSunDirView.z < -0.18) {
     vec2 sunUv = projectToUv(uSunDirView * 120.0);
     if (sunUv.x > -0.35 && sunUv.x < 1.35 && sunUv.y > -0.35 && sunUv.y < 1.35) {
       vec2 d = (uv - sunUv) * vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
       float sunDist = length(d);
-      float halo = exp(-sunDist * 4.4) * (0.11 + uUltraBoost * 0.03) + exp(-sunDist * 14.0) * 0.08;
+      float halo = exp(-sunDist * 5.2) * (0.075 + uUltraBoost * 0.025) + exp(-sunDist * 18.0) * 0.055;
       float sunDepth = readDepth(clamp(sunUv, vec2(0.01), vec2(0.99)));
       float vis = smoothstep(0.992, 0.9995, sunDepth) * (1.0 - uIsNight * 0.85);
-      outCol += vec3(1.0, 0.92, 0.78) * halo * vis;
+      outCol += vec3(1.0, 0.93, 0.80) * halo * vis;
     }
   }
 
@@ -226,7 +284,7 @@ void main() {
   vec3 col = sampleDlss5Reconstructed(vUv);
   float depth = readDepth(vUv);
 
-  // Bypass RTX shading on sky / far horizon or when RTX is disabled, while still running DLSS 5, motion blur & killcam
+  // Sky / horizon pixels pass straight through DLSS + cinematic post
   if (depth >= 0.9996 || uRtxStrength <= 0.01) {
     gl_FragColor = vec4(applyCinematicPost(col, vUv), 1.0);
     return;
@@ -234,25 +292,31 @@ void main() {
 
   vec3 P = viewPosFromDepth(vUv, depth);
   float viewDist = -P.z;
+
+  // Far geometry (> 190m) still receives seamless continuous volumetric atmospheric haze (NO harsh 190m seam!)
   if (viewDist > 190.0) {
-    gl_FragColor = vec4(applyCinematicPost(col, vUv), 1.0);
+    vec3 farLit = applyVolumetricAtmosphere(col, P, viewDist);
+    float farLuma = dot(farLit, vec3(0.2126, 0.7152, 0.0722));
+    farLit = mix(vec3(farLuma), farLit, 1.04 + clamp(uUltraBoost, 0.0, 1.0) * 0.03);
+    gl_FragColor = vec4(applyCinematicPost(farLit, vUv), 1.0);
     return;
   }
 
   vec3 N = reconstructNormal(vUv, P, depth);
   vec3 V = normalize(-P);
   float NdotV = max(dot(N, V), 0.001);
-  float jitter = hash12(vUv * uResolution);
+  // Ordered Bayer dither eliminates grainy noise particles on sunlit walls and roads
+  float jitter = bayer4x4(vUv * uResolution);
 
   float distFade = 1.0 - smoothstep(75.0, 175.0, viewDist);
   float ultra = clamp(uUltraBoost, 0.0, 1.0);
 
   // -------------------------------------------------------------------------
-  // 1. SCREEN-SPACE RAY-TRACED AMBIENT OCCLUSION + 1-BOUNCE GI COLOR BLEEDING
+  // 1. SMOOTH BAYER-DITHERED RTAO + 1-BOUNCE GI COLOR BLEEDING
   // -------------------------------------------------------------------------
   float aoAccum = 0.0;
   vec3 giAccum = vec3(0.0);
-  float radius = clamp(viewDist * 0.045, 0.45, 2.8);
+  float radius = clamp(viewDist * 0.042, 0.42, 2.5);
   vec3 tangent = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
   vec3 bitangent = cross(N, tangent);
 
@@ -261,7 +325,7 @@ void main() {
     float fi = float(i);
     float angle = (fi + jitter) * 2.3999632;
     float r = ((fi + 0.5) / float(AO_SAMPLES)) * radius;
-    vec3 hemi = tangent * (cos(angle) * 0.78) + bitangent * (sin(angle) * 0.78) + N * (0.28 + 0.55 * fract(fi * 0.618 + jitter));
+    vec3 hemi = tangent * (cos(angle) * 0.76) + bitangent * (sin(angle) * 0.76) + N * (0.32 + 0.52 * fract(fi * 0.618 + jitter * 0.5));
     vec3 samplePos = P + normalize(hemi) * r;
     vec2 suv = projectToUv(samplePos);
     if (suv.x < 0.01 || suv.x > 0.99 || suv.y < 0.01 || suv.y > 0.99) continue;
@@ -271,48 +335,48 @@ void main() {
     vec3 sP = viewPosFromDepth(suv, sd);
     vec3 diff = sP - P;
     float dLen = length(diff);
-    if (dLen > 0.06 && dLen < radius * 1.45) {
-      float nd = max(0.0, dot(N, diff / dLen) - 0.12);
-      float rangeAtten = 1.0 - smoothstep(radius * 0.25, radius * 1.45, dLen);
+    if (dLen > 0.06 && dLen < radius * 1.4) {
+      float nd = max(0.0, dot(N, diff / dLen) - 0.14);
+      float rangeAtten = 1.0 - smoothstep(radius * 0.25, radius * 1.4, dLen);
       float occ = nd * rangeAtten;
       aoAccum += occ;
       vec3 sCol = texture2D(tDiffuse, suv).rgb;
-      giAccum += sCol * occ * (0.58 + ultra * 0.14);
+      giAccum += sCol * occ * (0.52 + ultra * 0.12);
     }
   }
-  float ao = 1.0 - clamp((aoAccum / float(AO_SAMPLES)) * (0.52 + ultra * 0.12), 0.0, 0.22 + ultra * 0.06) * distFade * uRtxStrength;
-  vec3 giBounce = (giAccum / float(AO_SAMPLES)) * (0.48 + ultra * 0.14) * distFade * uRtxStrength;
+  float ao = 1.0 - clamp((aoAccum / float(AO_SAMPLES)) * (0.46 + ultra * 0.10), 0.0, 0.20 + ultra * 0.05) * distFade * uRtxStrength;
+  vec3 giBounce = (giAccum / float(AO_SAMPLES)) * (0.42 + ultra * 0.12) * distFade * uRtxStrength;
 
   // -------------------------------------------------------------------------
   // 2. SCREEN-SPACE RAY-MARCHED SUN CONTACT SHADOWS (SSRT)
   // -------------------------------------------------------------------------
   float contactShadow = 1.0;
   float sunNdotL = dot(N, uSunDirView);
-  if (sunNdotL > 0.06 && uIsNight < 0.75 && viewDist < 95.0) {
-    vec3 rayStep = uSunDirView * clamp(viewDist * 0.012, 0.08, 0.52);
-    vec3 rayP = P + N * 0.06 + rayStep * (0.4 + jitter * 0.6);
+  if (sunNdotL > 0.06 && uIsNight < 0.75 && viewDist < 90.0) {
+    vec3 rayStep = uSunDirView * clamp(viewDist * 0.012, 0.08, 0.48);
+    vec3 rayP = P + N * 0.06 + rayStep * (0.45 + jitter * 0.45);
     float occHit = 0.0;
-    for (int s = 0; s < 7; s++) {
+    for (int s = 0; s < 6; s++) {
       vec2 ruv = projectToUv(rayP);
       if (ruv.x < 0.01 || ruv.x > 0.99 || ruv.y < 0.01 || ruv.y > 0.99) break;
       float rd = readDepth(ruv);
       if (rd < 0.9995) {
         vec3 hitP = viewPosFromDepth(ruv, rd);
         float zDiff = hitP.z - rayP.z;
-        if (zDiff > 0.035 && zDiff < 0.95) {
-          occHit = 1.0 - float(s) / 7.0;
+        if (zDiff > 0.04 && zDiff < 0.85) {
+          occHit = 1.0 - float(s) / 6.0;
           break;
         }
       }
       rayP += rayStep;
       rayStep *= 1.12;
     }
-    float shadowFade = (1.0 - smoothstep(45.0, 95.0, viewDist)) * (1.0 - uIsNight * 0.85);
-    contactShadow = 1.0 - occHit * (0.18 + ultra * 0.08) * shadowFade * uRtxStrength;
+    float shadowFade = (1.0 - smoothstep(45.0, 90.0, viewDist)) * (1.0 - uIsNight * 0.85);
+    contactShadow = 1.0 - occHit * (0.16 + ultra * 0.06) * shadowFade * uRtxStrength;
   }
 
   // -------------------------------------------------------------------------
-  // 3. SCREEN-SPACE RAY-MARCHED REFLECTIONS (SSR) — PHYSICALLY RESTRAINED
+  // 3. PHYSICALLY RESTRAINED WET SSR
   // -------------------------------------------------------------------------
   vec3 reflCol = vec3(0.0);
   float reflMask = 0.0;
@@ -324,7 +388,7 @@ void main() {
 
     if (surfaceGloss > 0.05) {
       float stride = clamp(viewDist * 0.03, 0.35, 1.85);
-      vec3 marchP = P + N * 0.08 + R * (stride * (0.35 + jitter * 0.65));
+      vec3 marchP = P + N * 0.08 + R * (stride * (0.4 + jitter * 0.45));
       vec3 prevP = P;
       bool hit = false;
       vec2 hitUv = vec2(0.0);
@@ -362,29 +426,26 @@ void main() {
         vec2 edge = smoothstep(vec2(0.0), vec2(0.1), hitUv) * (1.0 - smoothstep(vec2(0.9), vec2(1.0), hitUv));
         float edgeFade = edge.x * edge.y;
         float rFade = (1.0 - smoothstep(45.0, 95.0, viewDist)) * edgeFade;
-        reflCol = min(texture2D(tDiffuse, hitUv).rgb, vec3(1.25));
+        reflCol = min(texture2D(tDiffuse, hitUv).rgb, vec3(1.2));
         reflMask = clamp(surfaceGloss * rFade * uRtxStrength, 0.0, 0.20);
       }
     }
   }
 
   // -------------------------------------------------------------------------
-  // 4. COMPOSE BRIGHT NATURAL NON-SHINY ARCHITECTURAL LIGHTING (+ ULTRA FILMIC MICRO-CONTRAST)
+  // 4. COMPOSE NATURAL LIGHTING + CONTINUOUS VOLUMETRIC HAZE
   // -------------------------------------------------------------------------
-  float softAo = mix(0.88 - ultra * 0.04, 1.0, ao);
-  float softContact = mix(0.88 - ultra * 0.04, 1.0, contactShadow);
-  float skyLift = (1.0 - uIsNight * 0.82) * (0.045 + ultra * 0.015) * uRtxStrength;
-  vec3 lit = col * softAo * softContact + giBounce * (0.52 + 0.34 * col) + col * skyLift;
+  float softAo = mix(0.89 - ultra * 0.03, 1.0, ao);
+  float softContact = mix(0.90 - ultra * 0.03, 1.0, contactShadow);
+  float skyLift = (1.0 - uIsNight * 0.82) * (0.035 + ultra * 0.012) * uRtxStrength;
+  vec3 lit = col * softAo * softContact + giBounce * (0.48 + 0.30 * col) + col * skyLift;
   lit = mix(lit, reflCol, reflMask);
-
-  float aerial = smoothstep(180.0, 880.0, viewDist) * (1.0 - uIsNight * 0.72) * (0.05 + ultra * 0.015) * uRtxStrength;
-  vec3 sunScatter = mix(vec3(0.62, 0.82, 0.98), vec3(1.0, 0.90, 0.74), clamp(dot(normalize(P), uSunDirView) * 0.5 + 0.5, 0.0, 1.0));
-  lit = mix(lit, lit + sunScatter * 0.16, aerial);
+  lit = applyVolumetricAtmosphere(lit, P, viewDist);
 
   float outLuma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
-  lit = mix(vec3(outLuma), lit, 1.05 + ultra * 0.04);
+  lit = mix(vec3(outLuma), lit, 1.04 + ultra * 0.03);
   vec2 vig = vUv * 2.0 - 1.0;
-  lit *= 1.0 - dot(vig, vig) * (0.008 + ultra * 0.008);
+  lit *= 1.0 - dot(vig, vig) * (0.008 + ultra * 0.007);
 
   gl_FragColor = vec4(applyCinematicPost(lit, vUv), 1.0);
 }
@@ -393,7 +454,7 @@ void main() {
 export const RTX_LIGHTING_LIMITS = {
   maxDryReflectionBlend: 0.0,
   maxWetReflectionBlend: 0.20,
-  filmicSaturation: 1.05,
+  filmicSaturation: 1.04,
   dayExposure: 1.34,
   indoorEnvIntensity: 0.36,
 } as const;
@@ -466,6 +527,10 @@ export class RayTracePipeline {
     if (this.rt.width === sz.width && this.rt.height === sz.height) return;
     this.rt.setSize(sz.width, sz.height);
     this.uniforms.uResolution.value.set(sz.width, sz.height);
+  }
+
+  public get renderHeight(): number {
+    return this.rt.height;
   }
 
   public render(

@@ -1,17 +1,17 @@
-// City & 10km x 10km Open World assembly: terrain/dunes, beach resort, roads, blocks, landmarks, lighting and signals.
+// City & 15 mi x 15 mi Coastal Open World assembly: terrain/dunes, beach resort, roads, blocks, landmarks, lighting and signals.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BEACH_ZONES, BLOCK_HALF, COASTAL_ISLETS, DECK, DISTRICTS, FARM_ZONES, FOREST_ZONES, HALF, INNER_HALF, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
-  SIDEWALK_Y, SUBURBAN_ZONES, WORLD_HALF, beachAt, blockCenter, farmAt, farmCropFieldAt, forestAt, groundHeight, isInSuburbanZone, isOceanAt, isOnOuterHighway,
-  nearestRuralGasStation, roadLine, signalState, surfaceAt, terrainHeightAt,
+  BEACH_ZONES, BLOCK_HALF, CAMPSITE_ZONE, COASTAL_ISLETS, DECK, DISTRICTS, FARM_ZONES, FOREST_ZONES, HALF, INNER_HALF, MILITARY_BASE, MOUNT_NOVA, NATIONAL_PARKS, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
+  SIDEWALK_Y, SUBURBAN_ZONES, VILLAGE_ZONES, WORLD_HALF, beachAt, blockCenter, farmAt, farmCropFieldAt, forestAt, groundHeight, isInCampsite, isInMilitaryBase, isInSuburbanZone, isOceanAt, isOnOuterHighway,
+  nationalParkAt, nearestRuralGasStation, roadLine, signalState, surfaceAt, terrainHeightAt, villageAt,
 } from './config';
 import { Batcher, box, cyl, finish, flat, sph } from './geo';
 import * as T from './textures';
 import { World } from './world';
 import {
   BCtx, Door, Lot, MapRect, Place, PropSpawn, addAirport, addBank, addBeachfront, addBoardwalkWheel, addBuilding,
-  addCarDealership, addCasino, addContainers, addCrane, addGas, addGunShop, addHospital, addHouse, addLamp, addLittleHavanaBlock, addPark,
+  addCarDealership, addCasino, addCathedralOfCommerce, addContainers, addCrane, addFlagshipShop, addGas, addGunShop, addHospital, addHouse, addLamp, addLittleHavanaBlock, addPark,
   addParkingGarage, addPaySpray, addPolice, addRuralGasStation, addSilos, addStripMallBlock, addSuburbanDistrict, addSurfaceParkingLot, addTower, addTree,
   addWarehouse, addWynwoodArtsBlock, beachProps, buildingInLot, splitLots,
 } from './buildings';
@@ -22,6 +22,8 @@ import { microtextures } from './microtextures';
 import { ATM_LOCATIONS, BANK_BRANCHES } from './bankingSystem';
 import { buildRealisticGrassField } from './grassField';
 import { buildRuralFarmsAndForestDetail } from './ruralFarms';
+import { buildWorldOverhaul } from './worldOverhaul';
+import { DepartingFlightManager } from './flightTraffic';
 
 export interface ParkingSpot { x: number; z: number; yaw: number; used: boolean; id: number; police?: boolean }
 export interface CityData {
@@ -34,6 +36,7 @@ export interface CityData {
   collect: Place[];
   doors: Door[];
   rooms: Room[];
+  flights: DepartingFlightManager['flights'];
   update(dt: number, time: number): void;
   setNight(n: number): void;
   setRtx(enabled: boolean): void;
@@ -47,7 +50,7 @@ export function buildCity(): CityData {
   const world = new World();
   const rng = new Rng(20240611);
   const batch = new Batcher();
-  const chunk = (x: number, z: number) => `${Math.floor((x + WORLD_HALF + 200) / 420)}_${Math.floor((z + WORLD_HALF + 200) / 420)}`;
+  const chunk = (x: number, z: number) => `${Math.floor((x + WORLD_HALF + 400) / 820)}_${Math.floor((z + WORLD_HALF + 400) / 820)}`;
   const ctx: BCtx = {
     b: batch, world, rng, mapRects: [], places: {}, props: [], chunk, collect: [], lampBulbs: [], doors: [],
     storeUsed: new Set<number>(), storeCursor: 0,
@@ -193,10 +196,10 @@ export function buildCity(): CityData {
   Object.assign(mats, { road: roadMat, inter: interMat, xwalk: xwMat });
   microtextures.registerCityMaterials(mats);
 
-  // ---------------------------------------------------------------- 10km x 10km continuous terrain mesh (matches terrainHeightAt 1:1)
+  // ---------------------------------------------------------------- 15 mi x 15 mi continuous terrain mesh (matches terrainHeightAt 1:1)
   {
-    const SIZE = WORLD_HALF * 2 + 800; // 10,800m x 10,800m
-    const SEG = 240;
+    const SIZE = WORLD_HALF * 2 + 1600; // 25,600m x 25,600m
+    const SEG = 260;
     const tGeo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
     tGeo.rotateX(-Math.PI / 2);
     const pos = tGeo.attributes.position;
@@ -205,7 +208,9 @@ export function buildCity(): CityData {
     const cLushMeadow = new THREE.Color(0x558a3e);
     const cWarmPasture = new THREE.Color(0x88ab54);
     const cForestFloor = new THREE.Color(0x365b2c);
-    const cRedwoodFloor = new THREE.Color(0x434f2f);
+    const cRedwoodFloor = new THREE.Color(0x3f4c2c);
+    const cCanyonRed = new THREE.Color(0xb96846);
+    const cCanyonMesa = new THREE.Color(0xcf8458);
     const cFarmDirt = new THREE.Color(0x6e5336);
     const cFarmWheat = new THREE.Color(0xc2a24a);
     const cFarmCropGreen = new THREE.Color(0x5d8d3b);
@@ -214,8 +219,10 @@ export function buildCity(): CityData {
     const cDune = new THREE.Color(0xe2c789);
     const cWetSand = new THREE.Color(0xa69468);
     const cCliff = new THREE.Color(0x9a8f7a);
-    const cRock = new THREE.Color(0x82847e);
-    const cPeak = new THREE.Color(0xa7aba6);
+    const cRock = new THREE.Color(0x767a7e);
+    const cGranite = new THREE.Color(0x686e75);
+    const cSnow = new THREE.Color(0xf1f5f9);
+    const cBasePad = new THREE.Color(0x626b62);
     const cCityBase = new THREE.Color(0x647a52);
     const cSeabed = new THREE.Color(0x1f566b);
     const cc = new THREE.Color();
@@ -223,11 +230,13 @@ export function buildCity(): CityData {
       const vx = pos.getX(i);
       const vz = pos.getZ(i);
       const h = terrainHeightAt(vx, vz);
-      // Slight -0.06 offset in flat core/suburbs/gas-pads so crisp roads/sidewalks never z-fight
+      // Slight -0.06 offset in flat core/suburbs/gas-pads/military/villages so crisp roads/sidewalks never z-fight
       const flatCore = Math.abs(vx) <= 700 && vz >= -700 && vz <= 630;
       const inSuburb = isInSuburbanZone(vx, vz, 16) !== null;
       const inGasPad = nearestRuralGasStation(vx, vz).dist <= 60;
-      pos.setY(i, flatCore || inSuburb || inGasPad ? -0.06 : h - 0.04);
+      const inMil = isInMilitaryBase(vx, vz, 12);
+      const inVil = villageAt(vx, vz, 8) !== null;
+      pos.setY(i, flatCore || inSuburb || inGasPad || inMil || inVil ? -0.06 : h - 0.04);
 
       if (isOceanAt(vx, vz)) {
         // Turquoise shallow shoal near coast fading into deep ocean bed
@@ -236,11 +245,14 @@ export function buildCity(): CityData {
       } else {
         const surf = surfaceAt(vx, vz, h);
         const fz = forestAt(vx, vz);
+        const np = nationalParkAt(vx, vz);
         const farmPlot = farmCropFieldAt(vx, vz);
-        if (surf === 'wet_sand') {
+        if (inMil) {
+          cc.copy(cBasePad);
+        } else if (surf === 'wet_sand') {
           cc.copy(cWetSand);
         } else if (surf === 'sand') {
-          if (vx < -900 && vz > -600 && vz < 2000 && !beachAt(vx, vz)) {
+          if (vx < -1050 && vz > -2600 && !beachAt(vx, vz)) {
             const ridge = Math.min(1, Math.max(0, h / 18));
             cc.copy(cDune).lerp(new THREE.Color(0xefdcab), ridge * 0.45);
           } else {
@@ -260,21 +272,34 @@ export function buildCity(): CityData {
             const cropTone = farmPlot.farm.crop === 'wheat' ? cFarmWheat : cFarmCropGreen;
             cc.copy(cFarmDirt).lerp(cropTone, 0.35 + furrow * 0.55);
           }
-        } else if (fz) {
-          const baseF = fz.biome === 'redwood' ? cRedwoodFloor : fz.biome === 'palm' ? cLushMeadow : cForestFloor;
+        } else if (np && np.biome === 'canyon') {
+          const strata = 0.5 + 0.5 * Math.sin(h * 0.24 + vx * 0.002);
+          cc.copy(cCanyonRed).lerp(cCanyonMesa, strata * 0.6);
+          if (h > 85) cc.lerp(cRock, Math.min(1, (h - 85) / 50) * 0.45);
+        } else if (fz || (np && np.biome === 'redwood')) {
+          const baseF = (fz?.biome === 'redwood' || np?.biome === 'redwood') ? cRedwoodFloor : fz?.biome === 'palm' ? cLushMeadow : cForestFloor;
           const mossVar = 0.5 + 0.5 * Math.sin(vx * 0.015 - vz * 0.012);
           cc.copy(baseF).lerp(cLushMeadow, mossVar * 0.22);
-          cc.lerp(cRock, Math.min(1, Math.max(0, (h - 24) / 34)) * 0.65);
+          cc.lerp(cRock, Math.min(1, Math.max(0, (h - 32) / 54)) * 0.65);
         } else {
-          // Sunlit rolling coastal hills, multi-tone rural meadows, sandstone bluffs & rocky alpine ridges
+          // Sunlit rolling coastal hills, multi-tone rural meadows, granite alpine ridges & snow-capped Mount Nova!
           const meadowMix = 0.5 + 0.5 * Math.sin(vx * 0.0018 + vz * 0.0014);
           const cloverMottle = 0.5 + 0.5 * Math.cos(vx * 0.012 - vz * 0.0095);
           cc.copy(cGrass).lerp(cLushMeadow, meadowMix * 0.5).lerp(cWarmPasture, cloverMottle * 0.25);
-          if (h > 14 && h <= 34) {
-            cc.lerp(cCliff, Math.min(1, (h - 14) / 22) * 0.55);
-          } else if (h > 34) {
-            cc.lerp(cRock, Math.min(1, (h - 26) / 28) * 0.85);
-            if (h > 54) cc.lerp(cPeak, Math.min(1, (h - 54) / 22) * 0.6);
+          if (h > 22 && h <= 65) {
+            cc.lerp(cCliff, Math.min(1, (h - 22) / 45) * 0.55);
+          } else if (h > 65) {
+            cc.lerp(cRock, Math.min(1, (h - 55) / 70) * 0.85);
+          }
+        }
+        // High-altitude Mount Nova alpine granite & crisp snow-cap bands (applies cleanly above treeline!)
+        if (h > 130) {
+          cc.lerp(cGranite, Math.min(1, (h - 130) / 75) * 0.82);
+        }
+        if (h > 205) {
+          const snowLine = 212 + Math.sin(vx * 0.008 + vz * 0.007) * 14;
+          if (h > snowLine) {
+            cc.lerp(cSnow, Math.min(1, (h - snowLine) / 46));
           }
         }
       }
@@ -283,9 +308,9 @@ export function buildCity(): CityData {
     tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     tGeo.computeVertexNormals();
     const sandDetail = T.makeSand();
-    sandDetail.repeat.set(340, 340);
+    sandDetail.repeat.set(640, 640);
     const sandBump = T.makeSandBump();
-    sandBump.repeat.set(340, 340);
+    sandBump.repeat.set(640, 640);
     const terrainMesh = new THREE.Mesh(
       tGeo,
       new THREE.MeshStandardMaterial({
@@ -319,9 +344,9 @@ export function buildCity(): CityData {
 
   // Expansive shimmering ocean wrapping ALL rugged natural coastlines (north, south, east, west & offshore islets)
   const waterNormal = T.makeWaterNormal(256);
-  waterNormal.repeat.set(520, 520);
+  waterNormal.repeat.set(960, 960);
   const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(18000, 18000).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(38000, 38000).rotateX(-Math.PI / 2),
     new THREE.MeshPhysicalMaterial({
       color: 0x137ca0, roughness: 0.16, metalness: 0.20, clearcoat: 0.32, clearcoatRoughness: 0.18,
       normalMap: waterNormal, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 1.05,
@@ -330,17 +355,17 @@ export function buildCity(): CityData {
   ocean.position.set(0, -0.42, 0);
   group.add(ocean);
 
-  // Distant mountain silhouette peaks ringing the far 5km northern/eastern edges
+  // Distant mountain silhouette peaks ringing the far 15-mile northern/eastern/western horizon
   {
     const parts: THREE.BufferGeometry[] = [];
     const mr = new Rng(99);
     for (let i = 0; i < 42; i++) {
       const a = Math.PI * 0.06 + (i / 42) * Math.PI * 1.88;
       const ang = a + Math.PI / 2;
-      const dist = mr.range(4600, 5400);
-      const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist - 400;
-      if (z > 1200) continue;
-      const rad = mr.range(420, 780);
+      const dist = mr.range(11200, 12400);
+      const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist - 600;
+      if (z > 2400) continue;
+      const rad = mr.range(680, 1180);
       const g = new THREE.IcosahedronGeometry(rad, 1);
       const p = g.attributes.position;
       const peak = mr.range(0.45, 0.92);
@@ -433,10 +458,25 @@ export function buildCity(): CityData {
       const styleMid = (): FacadeStyle => rng.pick(['brick', 'office', 'stone', 'apartment', 'brick']);
       switch (t) {
         case 'D': {
+          // Flagship Downtown centerpiece block directly north of Bank Plaza: 750ft Cathedral of Commerce!
+          if (bi === 4 && bj === 3) {
+            addCathedralOfCommerce(ctx, bx, bz);
+            break;
+          }
           for (const lot of lotsOf(2, 2, 6)) addTower(ctx, lot, rng.int(20, 46));
           break;
         }
         case 'M': {
+          // Dedicated flagship FreshMart 24/7 Grocery & San Nova Cycles & Moto right near player spawn / Downtown West!
+          if (bi === 2 && bj === 4) {
+            addFlagshipShop(ctx, bx - 18, bz - 10, 'grocery');
+            addFlagshipShop(ctx, bx + 18, bz - 10, 'bikeshop');
+            batch.add('g_asph', flat(bx - 38, bz + 8, bx + 38, bz + 38, 0.19, (px, pz) => [px / 6, pz / 6]), ch);
+            for (let sx = -26; sx <= 26; sx += 6.5) {
+              batch.add('prop', box(0.14, 0.03, 5.2, bx + sx, 0.21, bz + 26, 0xebedf0), ch);
+            }
+            break;
+          }
           const dist: 'havana' | 'wynwood' | 'downtown' = bi <= 2 ? 'havana' : bi >= 6 ? 'wynwood' : 'downtown';
           const midLots = lotsOf(rng.chance(0.5) ? 2 : 3, 2, 4);
           midLots.forEach((lot, idx) => {
@@ -779,10 +819,13 @@ export function buildCity(): CityData {
   pools.renderOrder = 2;
   group.add(bulbs, pools);
 
+  const flightMgr = new DepartingFlightManager();
+  group.add(flightMgr.group);
+
   let lastNight = -1;
   const city: CityData = {
     group, world, mapRects, places: ctx.places, props: ctx.props, parking, collect: ctx.collect, ocean,
-    doors: ctx.doors, rooms,
+    doors: ctx.doors, rooms, flights: flightMgr.flights,
     setNight(n: number) {
       if (Math.abs(n - lastNight) < 0.01) return;
       lastNight = n;
@@ -850,7 +893,7 @@ export function buildCity(): CityData {
       grassField.setVisible(visible);
     },
     update(dt: number, time: number) {
-      void dt;
+      flightMgr.update(dt, time);
       grassField.update(time);
       if (ocean.material instanceof THREE.MeshStandardMaterial && ocean.material.normalMap) {
         ocean.material.normalMap.offset.set(time * 0.004, time * 0.0026);
@@ -982,7 +1025,10 @@ function buildOuterLandmarks(c: BCtx, rng: Rng) {
     c.mapRects.push({ x0: hx - 70, z0: hz - 50, x1: hx + 60, z1: hz + 55, c: '#787e88' });
   }
 
-  // 5. Rural Farms, Dense Multi-Biome Forests, Forest Undergrowth & Coastal Beach Props
+  // 5. Villages, 2 National Parks, Forest Campsite, Mount Nova Overlook & Fort Nova Military Base
+  buildWorldOverhaul(c, rng);
+
+  // 6. Rural Farms, Dense Multi-Biome Forests, Forest Undergrowth & Coastal Beach Props
   buildRuralFarmsAndForestDetail(c, rng);
   buildNaturalForestsAndBeaches(c.b, c, rng);
 }
@@ -993,14 +1039,22 @@ function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
     if (Math.abs(x) < 740 && z > -740 && z < 660) return false;
     if (isOceanAt(x, z)) return false;
     if (isInSuburbanZone(x, z, 24)) return false;
+    if (isInMilitaryBase(x, z, 55)) return false;
+    if (isInCampsite(x, z, 40)) return false;
+    if (villageAt(x, z, 45)) return false;
     if (farmAt(x, z, 20)) return false;
     if (nearestRuralGasStation(x, z).dist < 78) return false;
     if (x >= ap.x0 - 45 && x <= ap.x1 + 45 && z >= ap.z0 - 45 && z <= ap.z1 + 55) return false;
-    if (isOnOuterHighway(x, z, 28)) return false;
+    if (isOnOuterHighway(x, z, 32)) return false;
     if (Math.hypot(x - 0, z - -3400) < 42) return false; // Observatory
     if (Math.hypot(x - -2200, z - 1200) < 85) return false; // Oasis
+    if (Math.hypot(x - MOUNT_NOVA.overlookX, z - MOUNT_NOVA.overlookZ) < 65) return false;
+    for (const np of NATIONAL_PARKS) {
+      if (Math.hypot(x - np.visitorX, z - np.visitorZ) < 85) return false;
+    }
     return true;
   };
+  void CAMPSITE_ZONE; void MILITARY_BASE; void VILLAGE_ZONES;
 
   // Place iconic beach props, coastal palms, shade umbrellas & boulders across the new natural beaches
   for (const bz of BEACH_ZONES) {
@@ -1086,13 +1140,13 @@ function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
     }
   }
 
-  for (let i = 0; i < 160; i++) {
-    const rx = rng.range(-4200, 4200), rz = rng.range(-4100, 2200);
+  for (let i = 0; i < 320; i++) {
+    const rx = rng.range(-10400, 10400), rz = rng.range(-10200, 3200);
     if (!isClearNaturalSpot(rx, rz)) continue;
     const gy = terrainHeightAt(rx, rz);
-    if (gy < 0.2 || gy > 48) continue;
-    const kind = rx < -850 && rz > -500 ? 2 : rz < -750 ? 1 : 0;
-    addTree(c, rx, rz, kind, rng.range(0.95, 1.65));
+    if (gy < 0.2 || gy > 115) continue;
+    const kind = rx < -1050 && rz > -1200 ? 2 : rz < -750 ? 1 : 0;
+    addTree(c, rx, rz, kind, rng.range(0.95, 1.85));
   }
 }
 

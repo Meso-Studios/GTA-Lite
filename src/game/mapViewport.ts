@@ -13,11 +13,11 @@ export interface MapViewportState {
 }
 
 export const MAP_MIN_ZOOM = 0.85;
-export const MAP_MAX_ZOOM = 14.0;
-export const MAP_WORLD_HALF = 5000;
-export const MAP_WORLD_SIZE = MAP_WORLD_HALF * 2; // 10,000 m
+export const MAP_MAX_ZOOM = 26.0;
+export const MAP_WORLD_HALF = 12000;
+export const MAP_WORLD_SIZE = MAP_WORLD_HALF * 2; // 24,000 m (~15 miles x 15 miles)
 
-export function createInitialMapViewport(focusX = 0, focusZ = 0, zoom = 1.45): MapViewportState {
+export function createInitialMapViewport(focusX = 0, focusZ = 0, zoom = 1.65): MapViewportState {
   return clampMapViewport({ centerX: focusX, centerZ: focusZ, zoom });
 }
 
@@ -106,7 +106,7 @@ export interface MapScaleBar {
   widthPx: number;
 }
 
-const NICE_SCALE_METERS = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
+const NICE_SCALE_METERS = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000];
 
 /** Computes a clean Google Maps metric scale bar (e.g., "500 m", "1 km", "2 km"). */
 export function computeScaleBar(width: number, height: number, zoom: number, targetPx = 110): MapScaleBar {

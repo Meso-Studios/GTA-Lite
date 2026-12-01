@@ -1,7 +1,7 @@
 // Vehicle entity: arcade car physics, collisions, damage and traffic / police / racer AI.
 import * as THREE from 'three';
 import {
-  LANE_INNER, LANE_OUTER, NB, STOP_DIST, angDiff, applySandVehiclePhysics, clamp, deckHeight, lerp, roadLine, sandFactorAt, signalState, terrainSlopeAt,
+  LANE_INNER, LANE_OUTER, NB, STOP_DIST, angDiff, applySandVehiclePhysics, clamp, deckHeight, lerp, roadLine, sandFactorAt, signalState, terrainHeightAt, terrainSlopeAt,
 } from './config';
 import {
   SPECS, VehicleModel, VehicleSpec, VehicleType, buildVehicle, dentModel, disposeVehicleModel, tailBright, tailDim, wreckMat, sirenRed, sirenBlue,
@@ -84,6 +84,8 @@ export class Vehicle {
   driftSmokeT = 0;
   doorAnimT = 0;
   doorAnimSide = 1;
+  turboMult = 1;
+  bikeLean = 0;
   // Aircraft flight physics state & controls
   flight: FlightState | null = null;
   pitchIn = 0;
@@ -409,15 +411,16 @@ export class Vehicle {
     const fx = this.fx, fz = this.fz, rx = -fz, rz = fx;
     let vf = this.vx * fx + this.vz * fz;
     let vl = this.vx * rx + this.vz * rz;
-    const maxV = s.maxSpeed;
+    const maxV = s.maxSpeed * this.turboMult;
+    const effAccel = s.accel * this.turboMult;
     // engine / brake
     const th = this.throttle;
     if (th > 0) {
       if (vf < -0.5) vf += 16 * dt;
-      else vf += s.accel * th * clamp(1 - Math.pow(Math.max(0, vf) / maxV, 2), 0, 1) * dt * (vf < 8 ? 1.25 : 1);
+      else vf += effAccel * th * clamp(1 - Math.pow(Math.max(0, vf) / maxV, 2), 0, 1) * dt * (vf < 8 ? 1.25 : 1);
     } else if (th < 0) {
       if (vf > 0.5) vf -= 16 * dt;
-      else vf += s.accel * 0.55 * th * clamp(1 - Math.pow(Math.max(0, -vf) / (maxV * 0.28), 2), 0, 1) * dt;
+      else vf += effAccel * 0.55 * th * clamp(1 - Math.pow(Math.max(0, -vf) / (maxV * 0.28), 2), 0, 1) * dt;
     }
     if (this.brake > 0) {
       const d = 15 * this.brake * dt;
@@ -531,15 +534,23 @@ export class Vehicle {
       }
       if (this.mode === 'player') g.shake(Math.min(0.45, suspRes.landingSpeed * 0.035));
     }
+    if (s.isTwoWheeler) {
+      // Realistic motorcycle & e-bike counter-steer corner banking lean proportional to yaw rate & speed
+      const maxLean = this.type === 'ebike' ? 0.34 : 0.56;
+      const targetLean = clamp(-this.omega * Math.min(Math.abs(vf), 24) * 0.022, -maxLean, maxLean);
+      this.bikeLean += (targetLean - this.bikeLean) * (1 - Math.exp(-10 * dt));
+    } else {
+      this.bikeLean = 0;
+    }
     this.wheelRot += (vf * dt) / s.wheelR;
   }
 
   circles(): number[] {
     const s = this.spec;
-    const r = s.W / 2 - 0.02;
-    const half = s.L / 2 - r;
+    const r = s.isTwoWheeler ? Math.max(0.32, s.W * 0.44) : s.W / 2 - 0.02;
+    const half = Math.max(0.1, s.L / 2 - r);
     const fx = this.fx, fz = this.fz;
-    const n = s.L > 5 ? 4 : 3;
+    const n = s.isTwoWheeler ? 2 : s.L > 5 ? 4 : 3;
     const out: number[] = [];
     for (let i = 0; i < n; i++) {
       const o = lerp(half, -half, i / (n - 1));
@@ -645,9 +656,12 @@ export class Vehicle {
       }
       const f = this.flight;
       f.x = this.x; f.y = this.y; f.z = this.z;
-      const gY = g.groundAt(this.x, this.z, this.y);
-      // Seaplane floats smoothly on ocean water (y = -0.35), other planes collide with water
-      const floorY = this.type === 'seaplane' ? Math.max(-0.35, gY) : gY;
+      // While airborne above 3.5m, use true ground/terrain height so flying over elevated highways/bridges
+      // NEVER snaps the altitude floor upward into a phantom mid-air crash!
+      const rawGroundY = !f.onGround && this.y > 3.5
+        ? Math.max(0, terrainHeightAt(this.x, this.z))
+        : g.groundAt(this.x, this.z, this.y);
+      const floorY = this.type === 'seaplane' ? Math.max(-0.35, rawGroundY) : rawGroundY;
       const active = this.mode === 'player';
       const res = stepFlightPhysics(f, this.spec.flight, {
         throttleDelta: active ? this.throttleDelta : -0.8,
@@ -693,19 +707,30 @@ export class Vehicle {
           g.ev.onToast('Approaching San Nova airspace boundary — banking back', 'warn');
         }
       }
-      // Building / tall tower collision while flying low (skips ocean, shoreline, and low street props)
-      if (this.y < 140) {
-        const fuselageR = Math.min(this.spec.radius * 0.45, this.type === 'jumbo_jet' ? 3.2 : 2.6);
+      // Massive skyscraper collision only (up to 245m to include 750ft Cathedral of Commerce);
+      // glancing scrapes deflect cleanly instead of exploding randomly over the city!
+      if (this.y < 245) {
+        const fuselageR = Math.min(this.spec.radius * 0.36, this.type === 'jumbo_jet' ? 2.4 : 1.9);
         const isAirborne = !f.onGround || this.type === 'seaplane';
-        g.world.resolve(this.x, this.z, fuselageR, this.y + (this.type === 'jumbo_jet' ? 3.1 : 1.4), _po, isAirborne);
+        g.world.resolve(this.x, this.z, fuselageR, this.y + (this.type === 'jumbo_jet' ? 2.8 : 1.3), _po, isAirborne);
         if (_po.hit) {
-          if (f.airspeed > 28 && !f.onGround && _po.depth > 0.35) {
+          const vn = f.vx * _po.nx + f.vz * _po.nz;
+          if (!f.onGround && f.airspeed > 32 && _po.depth > 0.85 && vn < -18) {
             this.explode(g);
             return;
           }
           this.x = _po.x; this.z = _po.z;
           f.x = this.x; f.z = this.z;
-          f.vx *= 0.35; f.vz *= 0.35;
+          if (vn < 0) {
+            f.vx -= vn * _po.nx * 1.15;
+            f.vz -= vn * _po.nz * 1.15;
+            this.vx = f.vx; this.vz = f.vz;
+          }
+          if (this.mode === 'player' && g.time - this.lastHit > 0.6) {
+            this.lastHit = g.time;
+            g.shake(0.18);
+            g.fx.spark(this.x, this.y + 1.5, this.z, _po.nx, 0.4, _po.nz);
+          }
         }
       }
       if (res.crashed) {
@@ -812,7 +837,7 @@ export class Vehicle {
     m.tiltGroup.rotation.set(
       this.pitch + this.slopePitch + (this.mode === 'wreck' ? 0.04 : 0),
       0,
-      this.roll + this.slopeRoll + doorRoll + (this.mode === 'wreck' ? 0.05 : 0),
+      (this.spec.isTwoWheeler ? this.bikeLean : this.roll + this.slopeRoll) + doorRoll + (this.mode === 'wreck' ? 0.05 : 0),
     );
     m.tiltGroup.position.y = this.bodyYOffset + doorDip;
     for (const w of m.wheels) {

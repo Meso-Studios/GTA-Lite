@@ -208,6 +208,17 @@ export function guardLook(r: Rng): Look {
     ...makeFaceTraits(r, 'm'),
   };
 }
+export function soldierLook(r: Rng): Look {
+  const gender = r.chance(0.18) ? 'f' : 'm';
+  return {
+    gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES), hairStyle: 'crew',
+    top: r.pick([0x49583e, 0x556448, 0x3f4c36]), topStyle: 'uniform',
+    bottom: r.pick([0x3c4734, 0x4b5340, 0x5c5342]), bottomStyle: 'jeans',
+    shoe: 0x5c4732, build: r.range(1.06, 1.18), glasses: r.chance(0.45),
+    hat: 'hardhat', hatColor: 0x3b4834, height: gender === 'f' ? r.range(0.96, 1.03) : r.range(1.02, 1.1),
+    ...makeFaceTraits(r, gender),
+  };
+}
 export const PLAYER_LOOK: Look = {
   gender: 'm', skin: 0xd9a066, hair: 0x15110e, eyeColor: 0x2c4a3e, hairStyle: 'short', top: 0x2f5d50, topStyle: 'jacket',
   bottom: 0x2c3e50, bottomStyle: 'jeans', shoe: 0xf5f5f5, build: 1.04, beard: true, height: 1.03,
@@ -340,142 +351,451 @@ function tintOf(hex: number, k: number) {
 
 interface FaceParts { head: THREE.BufferGeometry[]; hair: THREE.BufferGeometry[] }
 
-function buildFace(L: Look): FaceParts {
-  const f = L.gender === 'f';
-  const skin = L.skin;
-  const lipCol = f ? tintOf(skin, 0.72) : tintOf(skin, 0.8);
-  const hc = L.hair;
-  const iris = L.eyeColor ?? (f ? 0x4a3b2a : 0x35291c);
-  const h: THREE.BufferGeometry[] = [];
-  const hair: THREE.BufferGeometry[] = [];
-  const hy = 0.115;
+const portraitFaceMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const sculptedHeadGeoCache = new Map<string, THREE.BufferGeometry>();
 
-  // Anatomical facial morph parameters for genuinely distinct faces
+function hexToRgbTuple(hex: number): [number, number, number] {
+  return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+}
+function rgbStr(r: number, g: number, b: number, a = 1): string {
+  return `rgba(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(0, Math.min(255, Math.round(g)))},${Math.max(0, Math.min(255, Math.round(b)))},${a})`;
+}
+
+/**
+ * Generates a smooth, anatomically sculpted 3D human head geometry (cranium, brow ridge,
+ * orbital recesses, cheekbone planes, tapered jaw, chin, and subtle nose bridge) with
+ * front-centered UVs (u = 0.5 faces +Z) for realistic portrait skin mapping.
+ */
+function getSculptedHeadGeo(L: Look): THREE.BufferGeometry {
   const shape = L.faceShape ?? 'oval';
-  const shapeW = shape === 'round' ? 1.09 : shape === 'square' ? 1.06 : shape === 'long' ? 0.91 : shape === 'diamond' ? 0.96 : 1.0;
-  const shapeH = shape === 'long' ? 1.09 : shape === 'round' ? 0.93 : 1.0;
-  const jawW = (L.jawWidth ?? (f ? 0.92 : 1.04)) * (shape === 'square' ? 1.12 : shape === 'heart' ? 0.86 : shape === 'diamond' ? 0.9 : 1.0);
-  const cheek = (L.cheekbone ?? (f ? 1.06 : 1.0)) * (shape === 'diamond' ? 1.15 : shape === 'heart' ? 1.1 : 1.0);
+  const jawQ = Math.round((L.jawWidth ?? 1.0) * 10);
+  const noseQ = Math.round((L.noseLength ?? 1.0) * 10);
+  const key = `${L.gender}|${shape}|${jawQ}|${noseQ}`;
+  const cached = sculptedHeadGeoCache.get(key);
+  if (cached) return cached;
+
+  const f = L.gender === 'f';
+  const shapeW = shape === 'round' ? 1.07 : shape === 'square' ? 1.04 : shape === 'long' ? 0.93 : shape === 'diamond' ? 0.97 : 1.0;
+  const shapeH = shape === 'long' ? 1.07 : shape === 'round' ? 0.95 : 1.0;
+  const jawW = (L.jawWidth ?? (f ? 0.90 : 1.03)) * (shape === 'square' ? 1.09 : shape === 'heart' ? 0.87 : 1.0);
+  const cheek = (L.cheekbone ?? (f ? 1.05 : 1.0)) * (shape === 'diamond' ? 1.12 : 1.0);
   const noseLen = L.noseLength ?? 1.0;
-  const noseWid = L.noseWidth ?? 1.0;
-  const browTilt = L.browTilt ?? 0;
-  const browThick = L.browThickness ?? (f ? 0.9 : 1.12);
-  const eyeSp = L.eyeSpacing ?? 1.0;
-  const lipFull = L.lipFullness ?? (f ? 1.1 : 0.96);
-  const fHair: FacialHairStyle = L.facialHair ?? (L.beard ? 'full_beard' : 'none');
 
-  // Cranium + sculpted forehead + mid-face + tapered/angular jaw + chin
-  h.push(sph(1, 0, hy + 0.012 * shapeH, -0.002, skin, 0.091 * shapeW, 0.116 * shapeH, 0.105, 18));
-  h.push(sph(1, 0, hy + 0.055 * shapeH, 0.022, tintOf(skin, 1.02), 0.078 * shapeW, 0.048 * shapeH, 0.084, 14)); // forehead plane
-  h.push(sph(1, 0, hy - 0.032 * shapeH, 0.014, skin, 0.084 * shapeW, 0.092 * shapeH, 0.098, 16));
-  h.push(sph(1, 0, hy - 0.074 * shapeH, 0.02, tintOf(skin, 0.96), 0.066 * jawW, 0.056 * shapeH, 0.082, 14));
-  // Chin contour (sharper on heart/diamond, fuller on square/round)
-  const chinW = shape === 'square' ? 0.054 : shape === 'heart' ? 0.038 : 0.046;
-  h.push(sph(1, 0, hy - 0.102 * shapeH, 0.034, tintOf(skin, 1.01), chinW * jawW, 0.029, 0.052, 12));
+  // High-density smooth sphere rotated so u=0.5 faces +Z directly
+  const geo = new THREE.SphereGeometry(1, 28, 22);
+  geo.rotateY(-Math.PI / 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
 
-  for (const s of [-1, 1]) {
-    // Zygomatic cheekbone highlight + hollow beneath
-    h.push(sph(1, s * 0.058 * shapeW, hy + 0.004, 0.048, tintOf(skin, 1.03), 0.033 * cheek, 0.036, 0.046 * cheek, 12));
-    h.push(sph(1, s * 0.052 * shapeW, hy - 0.038, 0.052, tintOf(skin, 0.95), 0.028, 0.032, 0.036, 10));
-    // Sculpted orbital recess shadow
-    h.push(sph(1, s * 0.035 * eyeSp, hy + 0.028, 0.081, tintOf(skin, 0.89), 0.025, 0.018, 0.014, 10));
-    // Ears with helix & tragus depth
-    h.push(sph(1, s * 0.087 * shapeW, hy + 0.004, -0.006, tintOf(skin, 0.94), 0.013, 0.033, 0.023, 10));
-    h.push(sph(1, s * 0.089 * shapeW, hy + 0.004, 0.005, tintOf(skin, 0.78), 0.0065, 0.019, 0.011, 8));
-    // Sculpted mandibular angle (jawline)
-    h.push(box(0.028 * jawW, 0.044, 0.032, s * 0.034 * jawW, hy - 0.072 * shapeH, 0.056, tintOf(skin, 0.95), s * 0.36));
-    // Optional nasolabial age lines
-    if (L.ageLines) {
-      h.push(box(0.004, 0.034, 0.006, s * 0.032, hy - 0.044, 0.094, tintOf(skin, 0.84), 0, 0, s * 0.24));
-      h.push(box(0.018, 0.003, 0.004, s * 0.056, hy + 0.028, 0.084, tintOf(skin, 0.86), 0, 0, -s * 0.14));
-    }
-    // Optional cheek freckles
-    if (L.freckles) {
-      for (let fk = 0; fk < 3; fk++) {
-        h.push(sph(1, s * (0.036 + fk * 0.012), hy - 0.008 - (fk % 2) * 0.007, 0.094 - fk * 0.004, tintOf(skin, 0.76), 0.0032, 0.0026, 0.002, 6));
+    // Base human skull proportions (height ~0.23m, width ~0.165m, depth ~0.195m)
+    let rx = 0.084 * shapeW;
+    let ry = 0.114 * shapeH;
+    let rz = 0.098;
+
+    // Taper lower jaw & chin smoothly into realistic facial contour
+    if (y < 0.05) {
+      const lowerT = Math.min(1, (0.05 - y) / 1.05);
+      rx *= 1 - lowerT * (f ? 0.30 : 0.22) / Math.max(0.8, jawW);
+      if (z > 0) {
+        // Subtle chin forward projection
+        const chinBell = Math.exp(-Math.pow((y + 0.78) / 0.26, 2) - Math.pow(x / 0.38, 2));
+        rz += chinBell * 0.011;
+      } else {
+        // Taper occiput / back of neck cleanly
+        rz *= 1 - lowerT * 0.16;
       }
+    }
+
+    // Subtle cranial broadening above ears + zygomatic cheekbone planes
+    if (y > 0.12 && y < 0.65) {
+      rx *= 1.04;
+    }
+    if (z > 0.25) {
+      const frontW = Math.max(0, (z - 0.25) / 0.75);
+      // Cheekbone lift
+      const cheekBell = Math.exp(-Math.pow((Math.abs(x) - 0.44) / 0.26, 2) - Math.pow((y + 0.06) / 0.24, 2));
+      rx += cheekBell * 0.005 * cheek * frontW;
+      rz += cheekBell * 0.006 * cheek * frontW;
+      // Gentle orbital eye-socket recess (keeps eyes naturally inset instead of bulging!)
+      const eyeBell = Math.exp(-Math.pow((Math.abs(x) - 0.32) / 0.17, 2) - Math.pow((y - 0.14) / 0.14, 2));
+      rz -= eyeBell * 0.0075 * frontW;
+      // Subtle brow ridge overhang above eyes
+      const browBell = Math.exp(-Math.pow(x / 0.56, 2) - Math.pow((y - 0.30) / 0.11, 2));
+      rz += browBell * (f ? 0.003 : 0.0065) * frontW;
+      // Smooth continuous sculpted nose bridge & tip (no sharp glued box!)
+      const noseY = -0.06 - (noseLen - 1.0) * 0.05;
+      const noseBridge = Math.exp(-Math.pow(x / 0.115, 2) - Math.pow((y - (noseY + 0.09)) / (0.19 * noseLen), 2));
+      const noseTip = Math.exp(-Math.pow(x / 0.13, 2) - Math.pow((y - (noseY - 0.06)) / 0.10, 2));
+      rz += (noseBridge * 0.014 + noseTip * 0.012) * frontW;
+      // Subtle upper/lower lip fullness contour
+      const lipBell = Math.exp(-Math.pow(x / 0.21, 2) - Math.pow((y + 0.42) / 0.10, 2));
+      rz += lipBell * 0.0055 * frontW;
+    }
+
+    pos.setXYZ(i, x * rx, y * ry + 0.114, z * rz);
+  }
+  geo.computeVertexNormals();
+  sculptedHeadGeoCache.set(key, geo);
+  return geo;
+}
+
+/**
+ * Generates a realistic 256x256 procedural painted human portrait face PBR texture
+ * (subsurface skin shading, natural almond eyes, feathered brows, nose/nostril shading,
+ * contoured lips, realistic facial hair, freckles & age lines) cached by quantized face signature.
+ */
+function getPortraitFaceMat(L: Look): THREE.MeshStandardMaterial {
+  const fHair: FacialHairStyle = L.facialHair ?? (L.beard ? 'full_beard' : 'none');
+  const key = [
+    L.gender,
+    L.skin,
+    L.hair,
+    L.eyeColor ?? 0x3b2c1d,
+    fHair,
+    L.freckles ? 1 : 0,
+    L.ageLines ? 1 : 0,
+    Math.round((L.browTilt ?? 0) * 4),
+    Math.round((L.browThickness ?? 1) * 4),
+    Math.round((L.lipFullness ?? 1) * 4),
+  ].join('|');
+
+  const hit = portraitFaceMatCache.get(key);
+  if (hit) return hit;
+
+  if (typeof document === 'undefined') {
+    const fallback = new THREE.MeshStandardMaterial({ color: L.skin, roughness: 0.62, metalness: 0.02 });
+    portraitFaceMatCache.set(key, fallback);
+    return fallback;
+  }
+
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const ctx = cv.getContext('2d')!;
+  const [sr, sg, sb] = hexToRgbTuple(L.skin);
+  const [hr, hg, hb] = hexToRgbTuple(L.hair);
+  const [ir, ig, ib] = hexToRgbTuple(L.eyeColor ?? 0x453425);
+  const f = L.gender === 'f';
+
+  // 1. Base warm skin tone with subtle vertical lighting & subsurface cheek/nose warmth
+  ctx.fillStyle = rgbStr(sr, sg, sb);
+  ctx.fillRect(0, 0, S, S);
+
+  // Soft facial plane shading (forehead & nose bridge slightly brighter, jaw & temples softly shaded)
+  const faceGlow = ctx.createRadialGradient(S * 0.5, S * 0.44, S * 0.04, S * 0.5, S * 0.48, S * 0.34);
+  faceGlow.addColorStop(0, rgbStr(sr + 14, sg + 10, sb + 7, 0.42));
+  faceGlow.addColorStop(0.6, rgbStr(sr, sg, sb, 0.0));
+  faceGlow.addColorStop(1, rgbStr(sr * 0.78, sg * 0.74, sb * 0.72, 0.34));
+  ctx.fillStyle = faceGlow;
+  ctx.fillRect(0, 0, S, S);
+
+  // Natural rosy cheek subsurface warmth
+  for (const s of [-1, 1]) {
+    const ck = ctx.createRadialGradient(S * (0.5 + s * 0.095), S * 0.56, 2, S * (0.5 + s * 0.095), S * 0.56, S * 0.075);
+    ck.addColorStop(0, rgbStr(Math.min(255, sr + 22), sg * 0.88, sb * 0.86, f ? 0.32 : 0.18));
+    ck.addColorStop(1, rgbStr(sr, sg, sb, 0));
+    ctx.fillStyle = ck;
+    ctx.fillRect(0, 0, S, S);
+  }
+
+  // Subtle organic skin micro-variation (prevents plastic CGI look)
+  let seed = (L.skin * 31 + L.hair * 17 + (f ? 7 : 3)) >>> 0;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 650; i++) {
+    const px = S * (0.24 + rnd() * 0.52);
+    const py = S * (0.22 + rnd() * 0.58);
+    const d = rnd() > 0.5 ? 6 : -7;
+    ctx.fillStyle = rgbStr(sr + d, sg + d * 0.85, sb + d * 0.75, 0.12);
+    ctx.fillRect(px, py, 1.4, 1.4);
+  }
+
+  // 2. Orbital eye-socket ambient shading + realistic almond eyes (sclera, limbal ring, iris, pupil, lashes, crease)
+  const eyeSp = (L.eyeSpacing ?? 1.0) * 0.068;
+  const eyeY = S * 0.455;
+  for (const s of [-1, 1]) {
+    const ex = S * (0.5 + s * eyeSp);
+    // Soft upper orbital recess shadow
+    const orb = ctx.createRadialGradient(ex, eyeY - 1, 2, ex, eyeY, S * 0.056);
+    orb.addColorStop(0, rgbStr(sr * 0.72, sg * 0.65, sb * 0.63, 0.48));
+    orb.addColorStop(1, rgbStr(sr, sg, sb, 0));
+    ctx.fillStyle = orb;
+    ctx.beginPath();
+    ctx.ellipse(ex, eyeY, S * 0.052, S * 0.032, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Almond sclera opening (clipped cleanly so iris sits naturally inside eyelids!)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ex - 11.5, eyeY + 0.5);
+    ctx.quadraticCurveTo(ex, eyeY - 7.5, ex + 11.5, eyeY + 0.5);
+    ctx.quadraticCurveTo(ex, eyeY + 5.8, ex - 11.5, eyeY + 0.5);
+    ctx.closePath();
+    ctx.fillStyle = '#e7e2da';
+    ctx.fill();
+    ctx.clip();
+
+    // Soft upper eyelid shadow cast onto sclera
+    const lidSh = ctx.createLinearGradient(ex, eyeY - 7, ex, eyeY + 5);
+    lidSh.addColorStop(0, 'rgba(30,22,20,0.34)');
+    lidSh.addColorStop(0.45, 'rgba(255,255,255,0)');
+    lidSh.addColorStop(1, 'rgba(180,150,145,0.18)');
+    ctx.fillStyle = lidSh;
+    ctx.fillRect(ex - 14, eyeY - 9, 28, 18);
+
+    // Dark limbal ring + detailed iris + pupil + twin corneal catchlights
+    ctx.fillStyle = rgbStr(ir * 0.48, ig * 0.48, ib * 0.48, 0.95);
+    ctx.beginPath();
+    ctx.arc(ex, eyeY - 0.3, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    const irisGrad = ctx.createRadialGradient(ex, eyeY + 0.6, 1.2, ex, eyeY - 0.3, 4.6);
+    irisGrad.addColorStop(0, rgbStr(ir * 1.25 + 15, ig * 1.25 + 12, ib * 1.25 + 8, 1));
+    irisGrad.addColorStop(0.75, rgbStr(ir, ig, ib, 1));
+    irisGrad.addColorStop(1, rgbStr(ir * 0.55, ig * 0.55, ib * 0.55, 1));
+    ctx.fillStyle = irisGrad;
+    ctx.beginPath();
+    ctx.arc(ex, eyeY - 0.3, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#09090c';
+    ctx.beginPath();
+    ctx.arc(ex, eyeY - 0.3, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Specular corneal catchlight
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.beginPath();
+    ctx.arc(ex - 1.5, eyeY - 1.8, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp upper eyelash rim & subtle upper eyelid crease
+    ctx.strokeStyle = rgbStr(hr * 0.38, hg * 0.35, hb * 0.35, f ? 0.92 : 0.78);
+    ctx.lineWidth = f ? 2.1 : 1.45;
+    ctx.beginPath();
+    ctx.moveTo(ex - 11.5, eyeY + 0.5);
+    ctx.quadraticCurveTo(ex, eyeY - 7.6, ex + 11.5, eyeY + 0.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(sr * 0.62, sg * 0.56, sb * 0.53, 0.52);
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(ex - 10.5, eyeY - 3.8);
+    ctx.quadraticCurveTo(ex, eyeY - 10.2, ex + 10.5, eyeY - 3.6);
+    ctx.stroke();
+
+    // Subtle lower lash waterline
+    ctx.strokeStyle = rgbStr(sr * 0.72, sg * 0.64, sb * 0.62, 0.42);
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(ex - 9.5, eyeY + 1.4);
+    ctx.quadraticCurveTo(ex, eyeY + 6.0, ex + 9.5, eyeY + 1.4);
+    ctx.stroke();
+
+    // 3. Natural feathered hair-stroke eyebrows
+    const browTilt = L.browTilt ?? 0;
+    const browThick = (L.browThickness ?? (f ? 0.85 : 1.1)) * 3.1;
+    const bx0 = ex - s * 10.5;
+    const bx1 = ex + s * 13.5;
+    const byInner = eyeY - 11.5 + browTilt * 2.6;
+    const byPeak = eyeY - 14.2 - browTilt * 1.2;
+    const byOuter = eyeY - 10.2 - browTilt * 2.2;
+    ctx.strokeStyle = rgbStr(hr * 0.82, hg * 0.82, hb * 0.82, 0.82);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = browThick;
+    ctx.beginPath();
+    ctx.moveTo(bx0, byInner);
+    ctx.quadraticCurveTo(ex + s * 2.5, byPeak, bx1, byOuter);
+    ctx.stroke();
+  }
+
+  // 4. Sculpted nose bridge highlight, side shading, nostrils & philtrum
+  const noseBaseY = S * 0.558;
+  const noseBridge = ctx.createLinearGradient(S * 0.47, S * 0.45, S * 0.53, S * 0.45);
+  noseBridge.addColorStop(0, rgbStr(sr * 0.78, sg * 0.72, sb * 0.69, 0.42));
+  noseBridge.addColorStop(0.5, rgbStr(sr + 18, sg + 14, sb + 10, 0.36));
+  noseBridge.addColorStop(1, rgbStr(sr * 0.78, sg * 0.72, sb * 0.69, 0.42));
+  ctx.fillStyle = noseBridge;
+  ctx.fillRect(S * 0.468, S * 0.452, S * 0.064, S * 0.105);
+
+  // Soft shadow under nose tip + dark curved nostrils
+  const noseSh = ctx.createRadialGradient(S * 0.5, noseBaseY + 3.5, 1, S * 0.5, noseBaseY + 3.5, 12);
+  noseSh.addColorStop(0, rgbStr(sr * 0.65, sg * 0.58, sb * 0.55, 0.48));
+  noseSh.addColorStop(1, rgbStr(sr, sg, sb, 0));
+  ctx.fillStyle = noseSh;
+  ctx.fillRect(S * 0.43, noseBaseY - 4, S * 0.14, 16);
+  ctx.fillStyle = rgbStr(sr * 0.32, sg * 0.24, sb * 0.22, 0.78);
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(S * 0.5 + s * 4.6, noseBaseY + 1.4, 2.7, 1.45, s * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 5. Realistic contoured lips with cupid's bow, natural mouth crease & chin shadow
+  const mouthY = S * 0.635;
+  const lipFull = L.lipFullness ?? (f ? 1.12 : 0.96);
+  const lipR = f ? Math.min(255, sr * 0.88 + 38) : sr * 0.80 + 18;
+  const lipG = f ? sg * 0.58 + 14 : sg * 0.62 + 10;
+  const lipB = f ? sb * 0.60 + 18 : sb * 0.62 + 10;
+
+  // Upper lip (cupid's bow)
+  ctx.fillStyle = rgbStr(lipR * 0.94, lipG * 0.90, lipB * 0.92, 0.88);
+  ctx.beginPath();
+  ctx.moveTo(S * 0.5 - 15.5, mouthY);
+  ctx.quadraticCurveTo(S * 0.5 - 6, mouthY - 5.2 * lipFull, S * 0.5, mouthY - 2.6 * lipFull);
+  ctx.quadraticCurveTo(S * 0.5 + 6, mouthY - 5.2 * lipFull, S * 0.5 + 15.5, mouthY);
+  ctx.quadraticCurveTo(S * 0.5, mouthY + 1.4, S * 0.5 - 15.5, mouthY);
+  ctx.fill();
+
+  // Lower lip (fuller with soft specular sheen)
+  ctx.fillStyle = rgbStr(lipR * 1.05, lipG * 1.02, lipB * 1.02, 0.86);
+  ctx.beginPath();
+  ctx.moveTo(S * 0.5 - 14.2, mouthY + 0.4);
+  ctx.quadraticCurveTo(S * 0.5, mouthY + 7.6 * lipFull, S * 0.5 + 14.2, mouthY + 0.4);
+  ctx.quadraticCurveTo(S * 0.5, mouthY + 1.6, S * 0.5 - 14.2, mouthY + 0.4);
+  ctx.fill();
+
+  // Subtle lower-lip shine & mouth parting line
+  ctx.fillStyle = 'rgba(255,245,242,0.20)';
+  ctx.beginPath();
+  ctx.ellipse(S * 0.5, mouthY + 3.2 * lipFull, 6.2, 1.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgbStr(lipR * 0.42, lipG * 0.34, lipB * 0.35, 0.82);
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(S * 0.5 - 15.2, mouthY);
+  ctx.quadraticCurveTo(S * 0.5, mouthY + 1.6, S * 0.5 + 15.2, mouthY);
+  ctx.stroke();
+
+  // Mentolabial shadow under lower lip
+  const chinSh = ctx.createRadialGradient(S * 0.5, mouthY + 10, 1, S * 0.5, mouthY + 10, 13);
+  chinSh.addColorStop(0, rgbStr(sr * 0.72, sg * 0.66, sb * 0.64, 0.38));
+  chinSh.addColorStop(1, rgbStr(sr, sg, sb, 0));
+  ctx.fillStyle = chinSh;
+  ctx.fillRect(S * 0.42, mouthY + 4, S * 0.16, 16);
+
+  // 6. Optional natural freckles & subtle expression/age lines
+  if (L.freckles) {
+    ctx.fillStyle = rgbStr(sr * 0.64, sg * 0.52, sb * 0.44, 0.46);
+    for (let i = 0; i < 28; i++) {
+      const fx = S * (0.37 + rnd() * 0.26);
+      const fy = S * (0.50 + rnd() * 0.085);
+      ctx.beginPath();
+      ctx.arc(fx, fy, 0.7 + rnd() * 0.85, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
   if (L.ageLines) {
-    h.push(box(0.056, 0.003, 0.004, 0, hy + 0.074, 0.092, tintOf(skin, 0.86)));
+    ctx.strokeStyle = rgbStr(sr * 0.66, sg * 0.58, sb * 0.55, 0.38);
+    ctx.lineWidth = 1.05;
+    for (const s of [-1, 1]) {
+      // Nasolabial folds
+      ctx.beginPath();
+      ctx.moveTo(S * 0.5 + s * 10, noseBaseY + 1);
+      ctx.quadraticCurveTo(S * 0.5 + s * 17, mouthY - 4, S * 0.5 + s * 18, mouthY + 7);
+      ctx.stroke();
+      // Subtle crow's feet
+      ctx.beginPath();
+      ctx.moveTo(S * 0.5 + s * 27, eyeY - 1);
+      ctx.lineTo(S * 0.5 + s * 33, eyeY - 3);
+      ctx.moveTo(S * 0.5 + s * 27, eyeY + 2);
+      ctx.lineTo(S * 0.5 + s * 33, eyeY + 4);
+      ctx.stroke();
+    }
+    // Gentle forehead creases
+    ctx.beginPath();
+    ctx.moveTo(S * 0.41, S * 0.35);
+    ctx.quadraticCurveTo(S * 0.5, S * 0.34, S * 0.59, S * 0.35);
+    ctx.stroke();
   }
 
-  // Brow ridge + expressive sculpted eyebrows (varied tilt & thickness)
-  h.push(sph(1, 0, hy + 0.049, 0.084, tintOf(skin, 0.99), 0.074 * shapeW, 0.013, 0.028, 12));
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const arch = i === 1 || i === 2 ? 0.004 : 0;
-      const tiltOff = (i - 1.5) * browTilt * 0.014;
-      h.push(box(
-        0.014,
-        0.0052 * browThick * (i === 3 ? 0.72 : 1),
-        0.008,
-        s * (0.02 * eyeSp + i * 0.0115),
-        hy + 0.051 + arch + tiltOff,
-        0.0985 - i * 0.0048,
-        hc,
-        s * 0.14,
-        0,
-        s * (browTilt * 0.45),
-      ));
+  // 7. Realistic shaded facial hair (stubble, mustache, goatee, full beard)
+  if (fHair !== 'none') {
+    const drawStipple = (cx0: number, cy0: number, rx0: number, ry0: number, count: number, alpha: number) => {
+      ctx.fillStyle = rgbStr(hr * 0.85, hg * 0.85, hb * 0.85, alpha);
+      for (let i = 0; i < count; i++) {
+        const a = rnd() * Math.PI * 2;
+        const rad = Math.sqrt(rnd());
+        const px = cx0 + Math.cos(a) * rx0 * rad;
+        const py = cy0 + Math.sin(a) * ry0 * rad;
+        ctx.fillRect(px, py, 1.3, 1.9);
+      }
+    };
+    if (fHair === 'stubble') {
+      drawStipple(S * 0.5, S * 0.70, 34, 22, 520, 0.30);
+      drawStipple(S * 0.5, mouthY - 6, 15, 3.5, 110, 0.32);
+    } else if (fHair === 'mustache') {
+      drawStipple(S * 0.5, mouthY - 5.5, 17, 4.2, 340, 0.72);
+    } else if (fHair === 'goatee') {
+      drawStipple(S * 0.5, mouthY - 5.5, 16, 4.0, 290, 0.72);
+      drawStipple(S * 0.5, S * 0.72, 16, 16, 480, 0.76);
+    } else if (fHair === 'full_beard') {
+      const bd = ctx.createRadialGradient(S * 0.5, S * 0.71, 6, S * 0.5, S * 0.70, 44);
+      bd.addColorStop(0, rgbStr(hr * 0.86, hg * 0.86, hb * 0.86, 0.86));
+      bd.addColorStop(0.72, rgbStr(hr * 0.84, hg * 0.84, hb * 0.84, 0.70));
+      bd.addColorStop(1, rgbStr(hr, hg, hb, 0));
+      ctx.fillStyle = bd;
+      ctx.beginPath();
+      ctx.ellipse(S * 0.5, S * 0.71, 44, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Keep mouth opening visible over beard
+      ctx.fillStyle = rgbStr(lipR, lipG, lipB, 0.75);
+      ctx.beginPath();
+      ctx.ellipse(S * 0.5, mouthY + 0.8, 12.5, 4.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawStipple(S * 0.5, S * 0.70, 40, 26, 650, 0.45);
+      drawStipple(S * 0.5, mouthY - 5.5, 18, 4.2, 260, 0.78);
     }
   }
 
-  // Realistic layered eyes: sclera, limbal ring, iris, pupil, corneal specular catchlight, upper/lower lids
-  for (const s of [-1, 1]) {
-    const ex = s * 0.0355 * eyeSp;
-    h.push(sph(1, ex, hy + 0.027, 0.0885, 0xf2ede6, 0.019, 0.0135, 0.011, 14));
-    h.push(sph(1, ex, hy + 0.027, 0.0982, tintOf(iris, 0.58), 0.0102, 0.0102, 0.0035, 12)); // limbal ring
-    h.push(sph(1, ex, hy + 0.027, 0.0992, iris, 0.0086, 0.0086, 0.0034, 12));
-    h.push(sph(1, ex, hy + 0.027, 0.1014, 0x070709, 0.0044, 0.0044, 0.002, 10));
-    h.push(sph(1, ex - 0.0028, hy + 0.0305, 0.1028, 0xffffff, 0.0017, 0.0017, 0.001, 6));
-    // Upper eyelid fold & lash line
-    h.push(sph(1, ex, hy + 0.0365, 0.0895, skin, 0.0205, 0.0098, 0.013, 12));
-    h.push(box(0.027, f ? 0.0042 : 0.0026, 0.007, ex, hy + 0.038, 0.0965, 0x161210, 0, 0, s * 0.08));
-    // Lower eyelid margin
-    h.push(sph(1, ex, hy + 0.016, 0.089, tintOf(skin, 0.94), 0.02, 0.0055, 0.011, 10));
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.60,
+    metalness: 0.02,
+    envMapIntensity: 0.25,
+  });
+  if (portraitFaceMatCache.size > 90) {
+    // Keep cache bounded cleanly
+    const firstKey = portraitFaceMatCache.keys().next().value;
+    if (firstKey) portraitFaceMatCache.delete(firstKey);
   }
+  portraitFaceMatCache.set(key, mat);
+  return mat;
+}
 
-  // Sculpted nose: nasal bone bridge, tip, alae nostrils & columella
-  const nH = 0.044 * noseLen;
-  const nY = hy + 0.004 - (noseLen - 1) * 0.008;
-  h.push(box(0.017 * noseWid, nH, 0.022, 0, nY + 0.005, 0.088, skin, 0, 0.14));
-  h.push(sph(1, 0, nY - 0.015 * noseLen, 0.105, tintOf(skin, 1.03), 0.018 * noseWid, 0.016, 0.02, 12));
+function buildFace(L: Look): FaceParts {
+  const f = L.gender === 'f';
+  const skin = L.skin;
+  const hc = L.hair;
+  const h: THREE.BufferGeometry[] = [];
+  const hair: THREE.BufferGeometry[] = [];
+  const hy = 0.114;
+
+  const shape = L.faceShape ?? 'oval';
+  const shapeW = shape === 'round' ? 1.07 : shape === 'square' ? 1.04 : shape === 'long' ? 0.93 : shape === 'diamond' ? 0.97 : 1.0;
+
+  // Sculpted ears + subtle jewelry + realistic neck & sternocleidomastoid base (the smooth sculpted face mesh mounts separately with the painted portrait skin texture!)
   for (const s of [-1, 1]) {
-    h.push(sph(1, s * 0.0165 * noseWid, nY - 0.02 * noseLen, 0.099, tintOf(skin, 0.97), 0.011 * noseWid, 0.01, 0.012, 10));
-    h.push(sph(1, s * 0.0102 * noseWid, nY - 0.027 * noseLen, 0.1035, 0x352016, 0.0042 * noseWid, 0.0032, 0.003, 6));
-  }
-
-  // Philtrum + cupid's bow upper lip + fuller lower lip + mouth commissure
-  h.push(box(0.01, 0.021, 0.011, 0, hy - 0.035, 0.097, tintOf(skin, 0.98)));
-  h.push(sph(1, -0.008, hy - 0.055, 0.0985, lipCol, 0.016, 0.0075 * lipFull, 0.01, 10));
-  h.push(sph(1, 0.008, hy - 0.055, 0.0985, lipCol, 0.016, 0.0075 * lipFull, 0.01, 10));
-  h.push(sph(1, 0, hy - 0.0665, 0.0965, tintOf(lipCol, 1.08), 0.022, 0.0092 * lipFull, 0.011, 12));
-  h.push(box(0.041, 0.0032, 0.007, 0, hy - 0.061, 0.1035, tintOf(lipCol, 0.52)));
-  if (f) h.push(box(0.042, 0.0038, 0.007, 0, hy - 0.0535, 0.1032, tintOf(lipCol, 1.12)));
-
-  // Distinct facial hair styles (none, stubble, mustache, goatee, full_beard)
-  if (fHair === 'full_beard') {
-    h.push(sph(1, 0, hy - 0.079 * shapeH, 0.03, tintOf(hc, 0.9), 0.072 * jawW, 0.054, 0.082, 14));
-    h.push(box(0.048, 0.012, 0.012, 0, hy - 0.046, 0.097, tintOf(hc, 0.9)));
-    h.push(box(0.028, 0.032, 0.013, 0, hy - 0.076, 0.088, tintOf(hc, 0.9)));
-    for (const s of [-1, 1]) h.push(box(0.013, 0.034, 0.062, s * 0.072 * jawW, hy - 0.046, 0.028, tintOf(hc, 0.94)));
-  } else if (fHair === 'goatee') {
-    h.push(box(0.044, 0.01, 0.011, 0, hy - 0.046, 0.098, tintOf(hc, 0.92)));
-    h.push(sph(1, 0, hy - 0.094 * shapeH, 0.058, tintOf(hc, 0.9), 0.036, 0.028, 0.042, 12));
-  } else if (fHair === 'mustache') {
-    h.push(box(0.048, 0.012, 0.012, 0, hy - 0.046, 0.099, tintOf(hc, 0.92)));
-  } else if (fHair === 'stubble') {
-    const stubCol = tintOf(skin, 0.84);
-    h.push(sph(1, 0, hy - 0.08 * shapeH, 0.032, stubCol, 0.068 * jawW, 0.048, 0.078, 12));
-    h.push(box(0.044, 0.008, 0.009, 0, hy - 0.046, 0.097, stubCol));
+    h.push(sph(1, s * 0.083 * shapeW, hy + 0.002, -0.005, tintOf(skin, 0.94), 0.012, 0.030, 0.020, 10));
+    h.push(sph(1, s * 0.085 * shapeW, hy + 0.002, 0.004, tintOf(skin, 0.80), 0.006, 0.017, 0.010, 8));
   }
   if (f && L.topStyle !== 'tank') {
-    for (const s of [-1, 1]) h.push(cyl(0.0048, 0.0048, 0.012, s * 0.089 * shapeW, hy - 0.02, 0.0, 0xd9b84a, 6));
+    for (const s of [-1, 1]) h.push(cyl(0.0045, 0.0045, 0.011, s * 0.085 * shapeW, hy - 0.022, 0.0, 0xd9b84a, 6));
   }
-  // Neck + sternocleidomastoid tendons + collarbones
-  h.push(cyl(0.048, 0.058, 0.115, 0, hy - 0.215, 0.002, skin, 14));
-  h.push(sph(1, 0, hy - 0.198, 0.046, tintOf(skin, 1.02), 0.054, 0.024, 0.028, 10));
+  // Smooth anatomical neck + collarbone bridge
+  h.push(cyl(0.046, 0.056, 0.118, 0, hy - 0.212, 0.002, skin, 14));
+  h.push(sph(1, 0, hy - 0.196, 0.044, tintOf(skin, 1.02), 0.052, 0.022, 0.026, 10));
   // ---------- hair
   const cap = (r: number, sy: number, rz: number, yOff = 0.045, z = -0.014) => sph(1, 0, hy + yOff, z, hc, 0.1 * r, 0.1 * sy, 0.114 * rz, 14);
   const lock = (x: number, y: number, z: number, w: number, hh: number, d: number, _rx = 0, rz = 0) => box(w, hh, d, x, y, z, tintOf(hc, 0.94), 0, _rx, rz);
@@ -945,6 +1265,11 @@ export function createHuman(L: Look): HumanRig {
   mk(p.torso, spine);
   const head = grp(spine, 0, 0.6, 0);
   mk(p.head, head);
+  // Mount smooth sculpted UV portrait cranium inside head group (always stays visible alongside hair/hats!)
+  const faceMesh = new THREE.Mesh(getSculptedHeadGeo(L), getPortraitFaceMat(L));
+  faceMesh.castShadow = true;
+  faceMesh.receiveShadow = true;
+  head.add(faceMesh);
   const armL = grp(spine, p.sw, 0.5, 0), armR = grp(spine, -p.sw, 0.5, 0);
   mk(p.upperArm, armL); mk(p.upperArm, armR);
   const elL = grp(armL, 0, -0.3, 0), elR = grp(armR, 0, -0.3, 0);

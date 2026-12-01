@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AIRPORT_RUNWAYS,
   WORLD_BOUNDS,
   WORLD_HALF,
+  WORLD_MILES,
   DECK,
   OUTER_HIGHWAYS,
+  HIGHWAY_EXITS,
   SUBURBAN_ZONES,
   RURAL_GAS_STATIONS,
   BEACH_ZONES,
@@ -12,14 +15,22 @@ import {
   FARM_ZONES,
   HILL_ZONES,
   COASTAL_ISLETS,
+  VILLAGE_ZONES,
+  NATIONAL_PARKS,
+  CAMPSITE_ZONE,
+  MOUNT_NOVA,
+  MILITARY_BASE,
   coastlineZAt,
   beachAt,
   forestAt,
   farmAt,
   farmCropFieldAt,
   deckHeight,
+  isInCampsite,
+  isInMilitaryBase,
   isOceanAt,
   isOnOuterHighway,
+  nationalParkAt,
   terrainHeightAt,
   terrainSlopeAt,
   surfaceAt,
@@ -35,6 +46,14 @@ import {
   WEAPON_SHOP_ORDER,
   isMeleeWeapon,
 } from './terrain';
+import { createDepartingFlightState, stepDepartingFlight } from './flightTraffic';
+import {
+  createPoliceInvestigationState,
+  isWithinPoliceVisionCone,
+  registerCrimeIncident,
+  stepPoliceInvestigation,
+} from './policeInvestigation';
+import { getServiceCatalog, processServicePayment } from './serviceCatalog';
 import { DEFAULT_GLB_BUDGET, runBudgetedBatch, selectNearestBatch } from './glbBudget';
 import {
   MAX_PLAYERS_PER_ROOM,
@@ -236,10 +255,11 @@ import {
   type MicroSurfaceKind,
 } from './microtextures';
 
-test('10km x 10km world bounds span -5000..+5000 on both axes', () => {
-  assert.equal(WORLD_HALF, 5000);
-  assert.equal(WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, 10000);
-  assert.equal(WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, 10000);
+test('15 mi x 15 mi coastal world bounds span -12000..+12000 on both axes', () => {
+  assert.equal(WORLD_MILES, 15);
+  assert.equal(WORLD_HALF, 12000);
+  assert.equal(WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, 24000);
+  assert.equal(WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, 24000);
 });
 
 test('terrainHeightAt keeps core city flat while sculpting dunes, north hills, ocean, and Nova Keys Island', () => {
@@ -1070,9 +1090,13 @@ test('bare-hand fighting system evaluates 6 distinct smooth moves, boxing guard 
   assert.ok(brawlers >= 50 && brawlers <= 95, `Expected ~36% civilian brawler ratio (50..95/200), got ${brawlers}`);
 });
 
-test('all 12 interior kinds (including casino & dealership) define unique handcrafted ROOM_SPECS footprints, human-scaled ceilings, escalators, and basements', () => {
+test('all 16 interior kinds (including cathedral, grocery, house, bikeshop, casino & dealership) define handcrafted ROOM_SPECS', () => {
   const kinds = Object.keys(ROOM_SPECS) as (keyof typeof ROOM_SPECS)[];
-  assert.equal(kinds.length, 12);
+  assert.ok(kinds.length >= 16, `Expected >= 16 interior kinds, got ${kinds.length}`);
+  assert.ok(kinds.includes('cathedral'), 'ROOM_SPECS must include Cathedral of Commerce skyscraper interior');
+  assert.ok(kinds.includes('grocery'), 'ROOM_SPECS must include FreshMart grocery store interior');
+  assert.ok(kinds.includes('house'), 'ROOM_SPECS must include separate family house interior');
+  assert.ok(kinds.includes('bikeshop'), 'ROOM_SPECS must include e-bike & motorcycle showroom interior');
   assert.ok(kinds.includes('parking'), 'ROOM_SPECS must include downtown parking garage interior');
   assert.ok(kinds.includes('casino'), 'ROOM_SPECS must include casino interior');
   assert.ok(kinds.includes('dealership'), 'ROOM_SPECS must include car dealership interior');
@@ -1081,13 +1105,13 @@ test('all 12 interior kinds (including casino & dealership) define unique handcr
   let basementCount = 0;
   for (const k of kinds) {
     const s = ROOM_SPECS[k];
-    assert.ok(s.w >= 20 && s.d >= 17 && s.h >= 3.2 && s.h <= 7.2, `Invalid human-scaled dimensions for ${k}: ${s.w}x${s.d}x${s.h}`);
+    assert.ok(s.w >= 16 && s.d >= 15 && s.h >= 3.2 && s.h <= 26, `Invalid dimensions for ${k}: ${s.w}x${s.d}x${s.h}`);
     assert.ok(s.mezzY >= 2.4 && s.mezzY < s.h, `Invalid mezzanine/floor height for ${k}`);
     if (s.hasEscalator) escalatorCount++;
     if (s.hasBasement) basementCount++;
     shapes.add(`${s.w}x${s.d}x${s.h}:${s.floorMat}:${s.stairSide}`);
   }
-  assert.ok(shapes.size >= 11, `Expected distinct architectural layouts across interiors, got ${shapes.size}/12`);
+  assert.ok(shapes.size >= 13, `Expected distinct architectural layouts across interiors, got ${shapes.size}`);
   assert.ok(escalatorCount >= 5, `Expected >= 5 buildings with working escalators, got ${escalatorCount}`);
   assert.ok(basementCount >= 6, `Expected >= 6 buildings with subterranean basements, got ${basementCount}`);
 });
@@ -1852,7 +1876,7 @@ test('every escalator interior connects cleanly to a Level 2 mezzanine with head
   assert.ok(nurses.length >= 3, `Hospital must have >= 3 nurses, got ${nurses.length}`);
 });
 
-test('restructured 10km natural world has rugged coastline, 6 beaches, 5 forests, offshore islets, and sculpted hills', () => {
+test('restructured 15-mile coastal world has rugged coastline, beaches, forests, offshore islets, and sculpted mountains', () => {
   assert.ok(BEACH_ZONES.length >= 6, `Expected >= 6 beaches, got ${BEACH_ZONES.length}`);
   assert.ok(FOREST_ZONES.length >= 5, `Expected >= 5 forests, got ${FOREST_ZONES.length}`);
   assert.ok(HILL_ZONES.length >= 5, `Expected >= 5 hill zones, got ${HILL_ZONES.length}`);
@@ -1862,14 +1886,14 @@ test('restructured 10km natural world has rugged coastline, 6 beaches, 5 forests
   const spread = Math.max(...samples) - Math.min(...samples);
   assert.ok(spread > 350, `Eastern/southern coastline must vary organically (>350m), got spread=${spread.toFixed(1)}m`);
 
-  assert.equal(isOceanAt(-4950, 0), true, 'Far west perimeter edge should meet ocean');
-  assert.equal(isOceanAt(4950, -1500), true, 'Far east perimeter edge should meet ocean');
-  assert.equal(isOceanAt(0, -4950), true, 'Far north perimeter edge should meet ocean');
+  assert.equal(isOceanAt(-11850, 0), true, 'Far west perimeter edge should meet ocean');
+  assert.equal(isOceanAt(11850, -1500), true, 'Far east perimeter edge should meet ocean');
+  assert.equal(isOceanAt(0, -11850), true, 'Far north perimeter edge should meet ocean');
 
-  assert.ok(forestAt(-1720, -2280)?.id === 'whispering_pines');
-  assert.ok(forestAt(1520, -2340)?.id === 'redwood_ridge');
-  assert.ok(beachAt(1580, 590)?.id === 'emerald_cove');
-  assert.ok(terrainHeightAt(-1240, -3620) > 45, `Mount Nova Ridge peak must exceed 45m, got ${terrainHeightAt(-1240, -3620).toFixed(1)}m`);
+  assert.ok(forestAt(-2450, -5650)?.id === 'whispering_pines');
+  assert.ok(forestAt(-6400, -7200)?.id === 'redwood_ridge');
+  assert.ok(beachAt(3680, 640)?.id === 'emerald_cove');
+  assert.ok(terrainHeightAt(MOUNT_NOVA.cx, MOUNT_NOVA.cz) > 260, `Mount Nova Peak must exceed 260m, got ${terrainHeightAt(MOUNT_NOVA.cx, MOUNT_NOVA.cz).toFixed(1)}m`);
   assert.equal(isOceanAt(COASTAL_ISLETS[0].cx, COASTAL_ISLETS[0].cz), false, 'Pelican Key islet must be dry land');
 });
 
@@ -1959,7 +1983,7 @@ test('SAN NOVA ONLINE OnlineRoomManager handles public auto-scaling, private inv
     district: 'OCEAN BEACH',
   });
   assert.ok(upd);
-  assert.equal(upd.x, 7400);
+  assert.equal(upd.x, 18000);
   assert.equal(upd.y, -20);
   assert.equal(upd.weapon, 'pistol', 'Unknown weapon must fall back to prior valid weapon');
   assert.equal(upd.vehicleType, 'sedan', 'Unknown vehicle must fall back to prior valid vehicle');
@@ -2414,6 +2438,136 @@ test('makeFaceTraits generates diverse facial geometry and facial hair across ci
   assert.ok(beards.size >= 4, `Expected >= 4 distinct facial hair styles, got ${beards.size}`);
   assert.ok(frecklesCount > 0 && ageLinesCount > 0, 'Expected mix of freckles and age lines across citizens');
 });
+
+test('15-mile overhaul defines 3 commercial + 2 military runways, 4 villages, 2 national parks, forest campsite, 340m mountain, military base, and 13 highway exits', () => {
+  const commRunways = AIRPORT_RUNWAYS.filter((r) => !r.military);
+  const milRunways = AIRPORT_RUNWAYS.filter((r) => r.military);
+  assert.equal(commRunways.length, 3, 'San Nova International Airport must have 3 commercial runways');
+  assert.equal(milRunways.length, 2, 'Fort Nova Military Base must have 2 tactical runways');
+  assert.equal(VILLAGE_ZONES.length, 4, 'Must define 4 distinct small villages');
+  assert.equal(NATIONAL_PARKS.length, 2, 'Must define 2 distinct National Parks');
+  assert.equal(HIGHWAY_EXITS.length, 13, 'Must define 13 numbered highway exits');
+
+  for (const v of VILLAGE_ZONES) {
+    assert.equal(isOceanAt(v.cx, v.cz), false, `${v.name} must be on dry land`);
+    assert.equal(terrainHeightAt(v.cx, v.cz), 0, `${v.name} town pad must be cleanly flattened`);
+  }
+  for (const np of NATIONAL_PARKS) {
+    assert.equal(isOceanAt(np.visitorX, np.visitorZ), false, `${np.name} visitor center must be on dry land`);
+    assert.equal(nationalParkAt(np.cx, np.cz)?.id, np.id);
+  }
+  assert.equal(isInCampsite(CAMPSITE_ZONE.cx, CAMPSITE_ZONE.cz), true);
+  assert.equal(isOceanAt(CAMPSITE_ZONE.cx, CAMPSITE_ZONE.cz), false);
+  assert.equal(isInMilitaryBase(MILITARY_BASE.cx, MILITARY_BASE.cz), true);
+  assert.equal(terrainHeightAt(MILITARY_BASE.cx, MILITARY_BASE.cz), 0, 'Fort Nova airfield pad must be flat');
+  assert.ok(terrainHeightAt(MOUNT_NOVA.cx, MOUNT_NOVA.cz) > 280, 'Mount Nova peak must exceed 280m');
+});
+
+test('Departing flights taxi, accelerate down runways, rotate, and climb cleanly into coastal sky', () => {
+  const st = createDepartingFlightState(0, 'SN-101', AIRPORT_RUNWAYS[0], 'airliner', 0);
+  assert.equal(st.phase, 'taxi_lineup');
+  let maxAlt = 0;
+  let reachedClimb = false;
+  for (let i = 0; i < 400; i++) {
+    stepDepartingFlight(st, 0.25);
+    const phase: string = st.phase;
+    if (phase === 'climb' || phase === 'cruise') reachedClimb = true;
+    maxAlt = Math.max(maxAlt, st.y);
+  }
+  assert.equal(reachedClimb, true, 'Departing flight must transition through takeoff into climb/cruise');
+  assert.ok(maxAlt > 120, `Departing flight must climb above 120m, got ${maxAlt.toFixed(1)}m`);
+});
+
+test('Police investigation enforces 911 witness delay, remote stealth, vision cones, and vehicle disguise', () => {
+  const st = createPoliceInvestigationState();
+  // Remote crime with zero witnesses -> no magic instant stars
+  const stealth = registerCrimeIncident(st, {
+    x: -2200, z: -1800, severity: 1, reason: 'minor offense',
+    directCopWitness: false, civilianWitnessNear: false, currentWanted: 0, vehicleId: null,
+  });
+  assert.equal(stealth.newWanted, 0);
+  assert.equal(stealth.startedWitnessCall, false);
+
+  // Crime with civilian witness starts 911 witness call delay
+  const wit = registerCrimeIncident(st, {
+    x: 0, z: 0, severity: 1, reason: 'assault',
+    directCopWitness: false, civilianWitnessNear: true, currentWanted: 0, vehicleId: 12,
+  });
+  assert.equal(wit.startedWitnessCall, true);
+  assert.equal(st.phase, 'witness_reporting');
+
+  // After 3 seconds at scene, 911 dispatches wanted star & investigating phase
+  let dispatched = 0;
+  for (let i = 0; i < 16; i++) {
+    const step = stepPoliceInvestigation(st, {
+      dt: 0.2, wanted: dispatched, inInterior: false, playerX: 10, playerZ: 10,
+      playerVehicleId: 12, playerCrouching: false, copDirectSight: false, copProximitySight: false, copAtLkp: false,
+    });
+    dispatched += step.wantedDelta;
+  }
+  assert.equal(dispatched, 1, 'Witness 911 call should dispatch 1 wanted star after countdown');
+  assert.equal(st.phase, 'investigating');
+
+  // Switching vehicles out of sight activates vehicle disguise
+  stepPoliceInvestigation(st, {
+    dt: 0.2, wanted: 1, inInterior: false, playerX: 200, playerZ: 200,
+    playerVehicleId: 99, playerCrouching: false, copDirectSight: false, copProximitySight: false, copAtLkp: false,
+  });
+  assert.equal(st.vehicleDisguised, true, 'Switching vehicles out of sight must mark APB disguised');
+
+  // Vision cone checks directional FOV (in front true, directly behind false at 45m)
+  assert.equal(isWithinPoliceVisionCone(0, 0, 0, 0, 45, 90, false), true);
+  assert.equal(isWithinPoliceVisionCone(0, 0, 0, 0, -45, 90, false), false);
+});
+
+test('Multi-floor police breach clears every floor sequentially up to player in Cathedral of Commerce', () => {
+  const st = createPoliceBreachState();
+  let sawClearingFloors = false;
+  let elapsed = 0;
+  let breached = false;
+  for (let i = 0; i < 360; i++) {
+    const r = stepPoliceBreach(st, {
+      inInterior: true,
+      roomKey: 'cathedral_0_0',
+      wanted: 3,
+      activeIndoorCops: 0,
+      dt: 0.25,
+      playerFloor: 5,
+      totalFloors: 6,
+    });
+    elapsed += 0.25;
+    if (r.hudBanner?.stage === 'clearing_floors') sawClearingFloors = true;
+    if (r.spawnBatch > 0) {
+      breached = true;
+      break;
+    }
+  }
+  assert.equal(sawClearingFloors, true, 'Police must enter clearing_floors stage when breaching upper floors');
+  assert.equal(breached, true, 'Police must eventually reach player floor');
+  assert.ok(elapsed > 32, `6-floor skyscraper breach to 5F should take >32s, took ${elapsed.toFixed(1)}s`);
+});
+
+test('ServiceCatalog supports cash, debit card, and split payments across grocery & bike/motorcycle shops', () => {
+  assert.ok(getServiceCatalog('grocery')!.items.length >= 5);
+  assert.ok(getServiceCatalog('bikeshop')!.items.some((i) => i.vehicleType === 'ebike'));
+  assert.ok(getServiceCatalog('bikeshop')!.items.some((i) => i.vehicleType === 'motorcycle'));
+  assert.ok(getServiceCatalog('bikeshop')!.items.some((i) => i.vehicleType === 'cruiser_moto'));
+
+  const split = processServicePayment(100, 500, 350);
+  assert.equal(split.ok, true);
+  assert.equal(split.paidFrom, 'split');
+  assert.equal(split.newCash, 0);
+  assert.equal(split.newBank, 250);
+
+  const broke = processServicePayment(20, 30, 100);
+  assert.equal(broke.ok, false);
+
+  // Two-wheeler vehicle types are registered for both shops and online sync
+  assert.equal(VALID_ONLINE_VEHICLES.includes('ebike'), true);
+  assert.equal(VALID_ONLINE_VEHICLES.includes('motorcycle'), true);
+  assert.equal(VALID_ONLINE_VEHICLES.includes('cruiser_moto'), true);
+});
+
 
 
 

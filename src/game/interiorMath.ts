@@ -147,8 +147,11 @@ export function interiorFloorHeight(
           }
         }
       } else {
-        // Upper flight (ground -> mezzanine): smooth continuous climb & step-off onto mezzanine
-        if (!belowGround && (curY === undefined || Math.abs(curY - sy) < 1.45 || curY >= sy - 0.95)) {
+        // Upper flights (multi-floor stacked stairs & escalators): never snap up through a ceiling above curY + 1.15
+        if (
+          !belowGround &&
+          (curY === undefined || (sy <= curY + 1.15 && (Math.abs(curY - sy) < 1.45 || sy <= curY)))
+        ) {
           if (sy > best) best = sy;
         }
       }
@@ -158,7 +161,7 @@ export function interiorFloorHeight(
   if (!belowGround) {
     for (const m of layout.mezzanines) {
       if (x >= m.x0 - 0.18 && x <= m.x1 + 0.18 && z >= m.z0 - 0.18 && z <= m.z1 + 0.22) {
-        if (curY === undefined || curY >= m.y - 1.25) {
+        if (curY === undefined || m.y <= curY + 1.15) {
           if (m.y > best) best = m.y;
         }
       }
@@ -166,6 +169,24 @@ export function interiorFloorHeight(
   }
 
   return best;
+}
+
+/**
+ * Computes the 1-indexed floor number (1..totalFloors) for a given indoor Y coordinate.
+ * Returns 0 when the actor is below ground in a subterranean basement.
+ */
+export function computeIndoorFloor(
+  baseY: number,
+  floorHeight: number,
+  totalFloors: number,
+  y: number,
+): number {
+  if (y < baseY - 1.1) return 0;
+  const maxFl = Math.max(1, Math.round(totalFloors));
+  if (maxFl <= 1 || floorHeight <= 0.1) return 1;
+  const rel = y - baseY;
+  const fl = Math.floor((rel + floorHeight * 0.35) / floorHeight) + 1;
+  return Math.max(1, Math.min(maxFl, fl));
 }
 
 /**

@@ -2,7 +2,8 @@
 // sand physics, enhanced character movement, and weapon catalog.
 // Zero Three.js dependencies so it can be deterministically unit-tested with node:test.
 
-export const WORLD_HALF = 5000; // 10km x 10km playable world (-5000..+5000)
+export const WORLD_HALF = 12000; // 15 mi x 15 mi (~24km x 24km) playable coastal region (-12000..+12000)
+export const WORLD_MILES = 15;
 export const WORLD_BOUNDS = {
   minX: -WORLD_HALF,
   maxX: WORLD_HALF,
@@ -26,7 +27,28 @@ export const smoothVal = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-// ------------------------------------------------------------------ highways & decks
+// ------------------------------------------------------------------ highways, decks, multi-runway airport & military base
+export interface AirportRunwayDef {
+  id: string;
+  label: string;
+  cx: number;
+  cz: number;
+  length: number;
+  width: number;
+  yaw: number; // heading in radians (0 = +Z, PI/2 = +X)
+  military?: boolean;
+}
+
+export const AIRPORT_RUNWAYS: readonly AirportRunwayDef[] = [
+  // San Nova International Airport: 3 Runways (Parallel Heavy Commercial 28L/10R, 28R/10L + Crosswind 04/22)
+  { id: '28L', label: 'RWY 28L / 10R', cx: 2250, cz: -240, length: 1640, width: 52, yaw: Math.PI / 2 },
+  { id: '28R', label: 'RWY 28R / 10L', cx: 2250, cz: -520, length: 1640, width: 52, yaw: Math.PI / 2 },
+  { id: '04',  label: 'RWY 04 / 22',   cx: 2100, cz: -840, length: 1120, width: 44, yaw: Math.PI / 2 - 0.34 },
+  // Fort Nova Military Airfield: 2 Tactical Runways
+  { id: 'MIL-1', label: 'FORT NOVA RWY 09L', cx: 7500, cz: -920, length: 1580, width: 46, yaw: Math.PI / 2, military: true },
+  { id: 'MIL-2', label: 'FORT NOVA RWY 09R', cx: 7500, cz: -1240, length: 1420, width: 40, yaw: Math.PI / 2, military: true },
+];
+
 export const DECK = {
   H: 9.4,
   HALF_W: 12,
@@ -36,16 +58,19 @@ export const DECK = {
   RAMP_W: { z: 0, x0: -628, x1: -500 },
   RAMP_S: { x: -342, z0: 500, z1: 608 },
   BRIDGE: { x: 300, z0: 620, z1: 2040 },
-  // Outer 10km expressway network (grade-separated where crossing inner ring, smooth ground expressway outside)
-  OUTER_RING: 3000,
-  HW_HALF_W: 14,
-  EXPRESS_END: 4650,
-  ISLAND: { cx: 300, cz: 2420, r: 420 },
-  AIRPORT: { x0: 1220, x1: 2180, z0: -410, z1: -110, runwayZ: -260, runwayW: 48 },
+  // Outer 15-mile expressway network
+  OUTER_RING: 5200,
+  HW_HALF_W: 15,
+  EXPRESS_END: 10600,
+  ISLAND: { cx: 300, cz: 2420, r: 440 },
+  AIRPORT: { x0: 1320, x1: 3180, z0: -1120, z1: -120, runwayZ: -240, runwayW: 52 },
+  MILITARY: { x0: 6400, x1: 8600, z0: -1620, z1: 220, gateX: 6400, gateZ: -380 },
 };
 
 export interface HighwayCorridor {
   id: string;
+  name: string;
+  route: string;
   axis: 'x' | 'z';
   fixed: number;
   a0: number;
@@ -56,19 +81,136 @@ export interface HighwayCorridor {
 }
 
 export const OUTER_HIGHWAYS: HighwayCorridor[] = [
-  // Cardinal cross-map expressways radiating from the inner ring out to ±4650m
-  { id: 'north-exp', axis: 'z', fixed: 0, a0: -4650, a1: -652, halfW: 14, elevated: false, height: 0.14 },
-  { id: 'west-exp', axis: 'x', fixed: 0, a0: -4650, a1: -652, halfW: 14, elevated: false, height: 0.14 },
-  { id: 'east-exp', axis: 'x', fixed: 0, a0: 652, a1: 4650, halfW: 14, elevated: false, height: 0.14 },
-  // Outer 10km Beltway Loop (North, West, East, and South Desert Bypass)
-  { id: 'belt-n', axis: 'x', fixed: -3000, a0: -3014, a1: 3014, halfW: 14, elevated: false, height: 0.14 },
-  { id: 'belt-w', axis: 'z', fixed: -3000, a0: -3014, a1: 3014, halfW: 14, elevated: false, height: 0.14 },
-  { id: 'belt-e', axis: 'z', fixed: 3000, a0: -3014, a1: 480, halfW: 14, elevated: false, height: 0.14 },
-  // Southern Golden Dunes Highway connecting West Beltway to the Southwest Coast
-  { id: 'dune-s', axis: 'x', fixed: 1800, a0: -4500, a1: -980, halfW: 13, elevated: false, height: 0.14 },
-  // Coastal Connector linking West Beltway & Inner West Ring along the beachfront
-  { id: 'coast-w', axis: 'x', fixed: 560, a0: -3000, a1: -652, halfW: 12, elevated: false, height: 0.14 },
+  // Cardinal 15-mile Interstates radiating from the Coastal Metro Core
+  { id: 'north-exp', name: 'I-105 ALPINE FREEWAY', route: 'I-105', axis: 'z', fixed: 0, a0: -10200, a1: -652, halfW: 15, elevated: false, height: 0.14 },
+  { id: 'west-exp',  name: 'I-95 WEST COASTAL FWY', route: 'I-95', axis: 'x', fixed: 0, a0: -10400, a1: -652, halfW: 15, elevated: false, height: 0.14 },
+  { id: 'east-exp',  name: 'I-95 EAST HARBOR & BASE FWY', route: 'I-95', axis: 'x', fixed: 0, a0: 652, a1: 10200, halfW: 15, elevated: false, height: 0.14 },
+  // Outer Metropolitan Beltway Loop (±5200m)
+  { id: 'belt-n', name: 'I-405 NORTHERN BELTWAY', route: 'I-405', axis: 'x', fixed: -5200, a0: -5220, a1: 5220, halfW: 15, elevated: false, height: 0.14 },
+  { id: 'belt-w', name: 'I-405 WESTERN BELTWAY',  route: 'I-405', axis: 'z', fixed: -5200, a0: -5220, a1: 3100, halfW: 15, elevated: false, height: 0.14 },
+  { id: 'belt-e', name: 'I-405 EASTERN BELTWAY',  route: 'I-405', axis: 'z', fixed: 5200, a0: -5220, a1: 1100, halfW: 15, elevated: false, height: 0.14 },
+  // Northern National Parks Scenic Highway (links Redwood Crest NP <-> Mount Nova <-> Emerald Canyon NP)
+  { id: 'parks-hw', name: 'HWY 18 NATIONAL PARKS SCENIC BYWAY', route: 'HWY 18', axis: 'x', fixed: -7800, a0: -8200, a1: 8200, halfW: 13, elevated: false, height: 0.14 },
+  // Pacific Coast Scenic Route 1 sweeping along Southwest Peninsula & Harbor Cove Village
+  { id: 'dune-s', name: 'ROUTE 1 PACIFIC COAST HWY', route: 'SR-1', axis: 'x', fixed: 2200, a0: -9200, a1: -1250, halfW: 13, elevated: false, height: 0.14 },
+  // Coastal Connector linking West Beltway & Inner West Ring along Sunset Cove
+  { id: 'coast-w', name: 'SUNSET COAST BOULEVARD', route: 'SR-1A', axis: 'x', fixed: 560, a0: -5200, a1: -652, halfW: 12, elevated: false, height: 0.14 },
+  // Fort Nova Military Base Access Spur (from I-95 north to Fort Nova Main Gate)
+  { id: 'mil-spur', name: 'FORT NOVA ACCESS ROAD', route: 'MIL-1', axis: 'z', fixed: 6260, a0: -480, a1: 15, halfW: 12, elevated: false, height: 0.14 },
+  // Harbor Cove Village Coastal Spur
+  { id: 'harbor-spur', name: 'HARBOR COVE ACCESS', route: 'CR-4', axis: 'z', fixed: -3800, a0: 2185, a1: 2780, halfW: 10, elevated: false, height: 0.14 },
 ];
+
+export interface HighwayExitDef {
+  id: string;
+  exitNo: string;
+  label: string;
+  route: string;
+  x: number;
+  z: number;
+  axis: 'x' | 'z';
+  rampDir: 1 | -1; // side the exit ramp branches off
+  panelIdx: number;
+}
+
+export const HIGHWAY_EXITS: readonly HighwayExitDef[] = [
+  { id: 'ex_airport',    exitNo: 'EXIT 12', label: 'SAN NOVA INTL AIRPORT · 3 RUNWAYS', route: 'I-95 E',   x: 1450,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
+  { id: 'ex_harbor_e',   exitNo: 'EXIT 18', label: 'EMERALD COVE · EAST BELTWAY',     route: 'I-95 E',   x: 5200,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
+  { id: 'ex_fort_nova',  exitNo: 'EXIT 24', label: 'FORT NOVA MILITARY BASE',         route: 'I-95 E',   x: 6260,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
+  { id: 'ex_farms',      exitNo: 'EXIT 31', label: 'REDBARN FARMS · SUNCREST',        route: 'I-105 N',  x: 0,     z: -1850, axis: 'z', rampDir: 1,  panelIdx: 0 },
+  { id: 'ex_belt_n',     exitNo: 'EXIT 42', label: 'I-405 BELTWAY · CAMPSITE',        route: 'I-105 N',  x: 0,     z: -5200, axis: 'z', rampDir: -1, panelIdx: 0 },
+  { id: 'ex_campsite',   exitNo: 'EXIT 45', label: 'WHISPERING PINES CAMPSITE',       route: 'I-405 W',  x: -2450, z: -5200, axis: 'x', rampDir: -1, panelIdx: 0 },
+  { id: 'ex_pinecrest',  exitNo: 'EXIT 51', label: 'PINECREST VILLAGE',               route: 'I-405 W',  x: -4600, z: -5200, axis: 'x', rampDir: 1,  panelIdx: 1 },
+  { id: 'ex_willowbrook',exitNo: 'EXIT 56', label: 'WILLOWBROOK VILLAGE',             route: 'I-405 E',  x: 4600,  z: -5200, axis: 'x', rampDir: 1,  panelIdx: 3 },
+  { id: 'ex_mount_nova', exitNo: 'EXIT 64', label: 'MOUNT NOVA SUMMIT OVERLOOK',      route: 'I-105 N',  x: 0,     z: -7800, axis: 'z', rampDir: 1,  panelIdx: 0 },
+  { id: 'ex_redwood_np', exitNo: 'EXIT 71', label: 'REDWOOD CREST NATIONAL PARK',     route: 'HWY 18 W', x: -5800, z: -7800, axis: 'x', rampDir: 1,  panelIdx: 1 },
+  { id: 'ex_emerald_np', exitNo: 'EXIT 77', label: 'EMERALD CANYON NATIONAL PARK',    route: 'HWY 18 E', x: 5800,  z: -7800, axis: 'x', rampDir: 1,  panelIdx: 3 },
+  { id: 'ex_mesa',       exitNo: 'EXIT 84', label: 'MESA SPRINGS VILLAGE',            route: 'I-95 W',   x: -7600, z: 0,     axis: 'x', rampDir: -1, panelIdx: 1 },
+  { id: 'ex_harbor_cov', exitNo: 'EXIT 92', label: 'HARBOR COVE VILLAGE · COAST',     route: 'SR-1 S',   x: -3800, z: 2200,  axis: 'x', rampDir: 1,  panelIdx: 2 },
+];
+
+export interface VillageZone {
+  id: string;
+  name: string;
+  subtitle: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  biome: 'coastal' | 'alpine' | 'valley' | 'desert';
+}
+
+export const VILLAGE_ZONES: readonly VillageZone[] = [
+  { id: 'harbor_cove',  name: 'HARBOR COVE VILLAGE',  subtitle: 'Coastal Fishing Village & Lighthouse', cx: -3800, cz: 2850,  rx: 260, rz: 220, biome: 'coastal' },
+  { id: 'pinecrest',    name: 'PINECREST VILLAGE',    subtitle: 'Alpine Timber Town',                   cx: -4600, cz: -4400, rx: 280, rz: 240, biome: 'alpine' },
+  { id: 'willowbrook',  name: 'WILLOWBROOK VILLAGE',  subtitle: 'Valley Farmstead Town',                cx: 4600,  cz: -4200, rx: 280, rz: 240, biome: 'valley' },
+  { id: 'mesa_springs', name: 'MESA SPRINGS VILLAGE', subtitle: 'Red-Rock Desert Oasis Town',           cx: -7600, cz: -620,  rx: 270, rz: 230, biome: 'desert' },
+];
+
+export interface NationalParkZone {
+  id: string;
+  name: string;
+  subtitle: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  visitorX: number;
+  visitorZ: number;
+  biome: 'redwood' | 'canyon';
+}
+
+export const NATIONAL_PARKS: readonly NationalParkZone[] = [
+  {
+    id: 'redwood_np',
+    name: 'REDWOOD CREST NATIONAL PARK',
+    subtitle: 'Ancient Giant Sequoias & Forest Trails',
+    cx: -6400, cz: -7200, rx: 2400, rz: 1900,
+    visitorX: -5800, visitorZ: -7460,
+    biome: 'redwood',
+  },
+  {
+    id: 'emerald_np',
+    name: 'EMERALD CANYON NATIONAL PARK',
+    subtitle: 'Sandstone Mesas, Stone Arch & Alpine Lake',
+    cx: 6400, cz: -6800, rx: 2400, rz: 1900,
+    visitorX: 5800, visitorZ: -7440,
+    biome: 'canyon',
+  },
+];
+
+export const CAMPSITE_ZONE = {
+  id: 'forest_campsite',
+  name: 'WHISPERING PINES CAMPSITE',
+  cx: -2450,
+  cz: -5850,
+  r: 240,
+} as const;
+
+export const MOUNT_NOVA = {
+  id: 'mount_nova_peak',
+  name: 'MOUNT NOVA ALPINE PEAK',
+  cx: 420,
+  cz: -8700,
+  rx: 2650,
+  rz: 2150,
+  peakHeight: 340,
+  overlookX: 340,
+  overlookZ: -7920,
+} as const;
+
+export const MILITARY_BASE = {
+  id: 'fort_nova',
+  name: 'FORT NOVA MILITARY BASE',
+  x0: DECK.MILITARY.x0,
+  x1: DECK.MILITARY.x1,
+  z0: DECK.MILITARY.z0,
+  z1: DECK.MILITARY.z1,
+  cx: (DECK.MILITARY.x0 + DECK.MILITARY.x1) / 2,
+  cz: (DECK.MILITARY.z0 + DECK.MILITARY.z1) / 2,
+  gateX: DECK.MILITARY.gateX,
+  gateZ: DECK.MILITARY.gateZ,
+} as const;
 
 export interface SuburbanZone {
   id: string;
@@ -80,9 +222,9 @@ export interface SuburbanZone {
 }
 
 export const SUBURBAN_ZONES: SuburbanZone[] = [
-  { id: 'north_palms', name: 'NORTH PALMS SUBURBS', x0: -520, x1: 520, z0: -1240, z1: -760 },
-  { id: 'palmetto_heights', name: 'PALMETTO HEIGHTS SUBURBS', x0: -1240, x1: -760, z0: -520, z1: 420 },
-  { id: 'bayview_suburbs', name: 'BAYVIEW HEIGHTS SUBURBS', x0: 760, x1: 1180, z0: 60, z1: 480 },
+  { id: 'north_palms', name: 'NORTH PALMS COASTAL HILLS', x0: -520, x1: 520, z0: -1240, z1: -760 },
+  { id: 'palmetto_heights', name: 'PALMETTO BAY SUBURBS', x0: -1240, x1: -760, z0: -520, z1: 420 },
+  { id: 'bayview_suburbs', name: 'BAYVIEW MARINA ESTATES', x0: 760, x1: 1180, z0: 60, z1: 480 },
 ];
 
 export interface RuralGasStationDef {
@@ -95,11 +237,11 @@ export interface RuralGasStationDef {
 
 export const RURAL_GAS_STATIONS: RuralGasStationDef[] = [
   { id: 'gas_north_exp', name: 'NORTH RIDGE FUEL & DINER', x: 76, z: -1850, yaw: -Math.PI / 2 },
-  { id: 'gas_west_dunes', name: 'GOLDEN DUNES GAS & MART', x: -1750, z: -76, yaw: 0 },
-  { id: 'gas_east_coast', name: 'BAYSIDE TRUCK STOP', x: 2450, z: 76, yaw: Math.PI },
-  { id: 'gas_nw_belt', name: 'PINECREST HIGHWAY GAS', x: -1650, z: -2924, yaw: Math.PI },
-  { id: 'gas_west_belt', name: 'CANYON ROUTE 66 FUEL', x: -2924, z: -1450, yaw: -Math.PI / 2 },
-  { id: 'gas_east_belt', name: 'HARBOR BELTWAY GAS', x: 2924, z: -1550, yaw: Math.PI / 2 },
+  { id: 'gas_west_dunes', name: 'GOLDEN DUNES GAS & MART', x: -2450, z: -76, yaw: 0 },
+  { id: 'gas_east_coast', name: 'BAYSIDE TRUCK STOP', x: 3850, z: 76, yaw: Math.PI },
+  { id: 'gas_nw_belt', name: 'PINECREST HIGHWAY GAS', x: -3250, z: -5124, yaw: Math.PI },
+  { id: 'gas_west_belt', name: 'CANYON ROUTE 95 FUEL', x: -5124, z: -2250, yaw: -Math.PI / 2 },
+  { id: 'gas_east_belt', name: 'HARBOR BELTWAY GAS', x: 5124, z: -2450, yaw: Math.PI / 2 },
 ];
 
 export function isInSuburbanZone(x: number, z: number, pad = 0): SuburbanZone | null {
@@ -107,6 +249,31 @@ export function isInSuburbanZone(x: number, z: number, pad = 0): SuburbanZone | 
     if (x >= s.x0 - pad && x <= s.x1 + pad && z >= s.z0 - pad && z <= s.z1 + pad) return s;
   }
   return null;
+}
+
+export function villageAt(x: number, z: number, pad = 0): VillageZone | null {
+  for (const v of VILLAGE_ZONES) {
+    if (Math.abs(x - v.cx) <= v.rx + pad && Math.abs(z - v.cz) <= v.rz + pad) return v;
+  }
+  return null;
+}
+
+export function nationalParkAt(x: number, z: number): NationalParkZone | null {
+  for (const np of NATIONAL_PARKS) {
+    const nx = (x - np.cx) / np.rx;
+    const nz = (z - np.cz) / np.rz;
+    if (nx * nx + nz * nz <= 1.0) return np;
+  }
+  return null;
+}
+
+export function isInMilitaryBase(x: number, z: number, pad = 0): boolean {
+  const m = MILITARY_BASE;
+  return x >= m.x0 - pad && x <= m.x1 + pad && z >= m.z0 - pad && z <= m.z1 + pad;
+}
+
+export function isInCampsite(x: number, z: number, pad = 0): boolean {
+  return Math.hypot(x - CAMPSITE_ZONE.cx, z - CAMPSITE_ZONE.cz) <= CAMPSITE_ZONE.r + pad;
 }
 
 export function nearestRuralGasStation(x: number, z: number): { station: RuralGasStationDef; dist: number } {
@@ -121,7 +288,6 @@ export function nearestRuralGasStation(x: number, z: number): { station: RuralGa
   }
   return { station: best, dist: bestD };
 }
-
 
 /** Returns true if (x, z) lies on one of the outer ground-level expressways. */
 export function isOnOuterHighway(x: number, z: number, pad = 0): boolean {
@@ -177,15 +343,12 @@ export function deckHeight(x: number, z: number, curY = 0): number {
     cands.push(H * clampVal((z - DECK.RAMP_S.z0) / (DECK.RAMP_S.z1 - DECK.RAMP_S.z0), 0, 1));
   }
   // Outer highway interchange ramps descending cleanly from the inner ring onto the N/W/E expressways
-  // North expressway descent: z from -652 down to -790
   if (Math.abs(x - 0) <= w + 2 && z >= -790 && z <= -652) {
-    cands.push(H * clampVal((z - -790) / ( -652 - -790), 0, 1));
+    cands.push(H * clampVal((z - -790) / (-652 - -790), 0, 1));
   }
-  // West expressway descent: x from -652 down to -790
   if (Math.abs(z - 0) <= w + 2 && x >= -790 && x <= -652) {
     cands.push(H * clampVal((x - -790) / (-652 - -790), 0, 1));
   }
-  // East expressway descent: x from 652 down to 790
   if (Math.abs(z - 0) <= w + 2 && x >= 652 && x <= 790) {
     cands.push(H * clampVal((790 - x) / (790 - 652), 0, 1));
   }
@@ -193,7 +356,6 @@ export function deckHeight(x: number, z: number, curY = 0): number {
   if (Math.abs(x - BRIDGE.x) <= w && z >= BRIDGE.z0 && z <= BRIDGE.z1) {
     if (z <= BRIDGE.z1 - 150) cands.push(H);
     else {
-      // smooth descent onto island at z = 1890..2040
       const t = clampVal((BRIDGE.z1 - z) / 150, 0, 1);
       cands.push(1.8 + (H - 1.8) * t);
     }
@@ -205,7 +367,7 @@ export function deckHeight(x: number, z: number, curY = 0): number {
   return best > 0 ? best : 0;
 }
 
-// ------------------------------------------------------------------ 10km natural rugged coastline, beaches, forests & hills
+// ------------------------------------------------------------------ 15-mile natural rugged coastline, beaches, forests & hills
 
 export interface BeachZone {
   id: string;
@@ -248,33 +410,36 @@ export interface CoastalIslet {
 }
 
 export const COASTAL_ISLETS: readonly CoastalIslet[] = [
-  { id: 'pelican_key', name: 'PELICAN KEY', cx: 1080, cz: 1960, r: 165, peakY: 9.5 },
-  { id: 'palm_cay', name: 'PALM CAY', cx: -480, cz: 2180, r: 135, peakY: 7.2 },
+  { id: 'pelican_key', name: 'PELICAN KEY', cx: 1080, cz: 1960, r: 175, peakY: 11.5 },
+  { id: 'palm_cay', name: 'PALM CAY', cx: -480, cz: 2180, r: 145, peakY: 8.2 },
+  { id: 'beacon_atoll', name: 'BEACON ATOLL', cx: 2860, cz: 2680, r: 195, peakY: 14.0 },
 ];
 
 export const BEACH_ZONES: readonly BeachZone[] = [
   { id: 'ocean_beach', name: 'OCEAN BEACH BOARDWALK', cx: -40, cz: 568, rx: 640, rz: 58, style: 'boardwalk' },
-  { id: 'sunset_cove', name: 'SUNSET COVE BEACH', cx: -1120, cz: 2150, rx: 460, rz: 540, style: 'cove' },
-  { id: 'emerald_cove', name: 'EMERALD COVE BEACH', cx: 1580, cz: 590, rx: 720, rz: 155, style: 'lagoon' },
-  { id: 'coral_point', name: 'CORAL POINT BEACH', cx: 3060, cz: 1420, rx: 620, rz: 290, style: 'headland' },
+  { id: 'sunset_cove', name: 'SUNSET COVE BEACH', cx: -1450, cz: 2250, rx: 520, rz: 620, style: 'cove' },
+  { id: 'emerald_cove', name: 'EMERALD COVE BEACH', cx: 3680, cz: 640, rx: 880, rz: 195, style: 'lagoon' },
+  { id: 'coral_point', name: 'CORAL POINT BEACH', cx: 5280, cz: 1620, rx: 720, rz: 340, style: 'headland' },
   { id: 'nova_keys_beach', name: 'NOVA KEYS WHITE SANDS', cx: 300, cz: 2740, rx: 380, rz: 155, style: 'island' },
   { id: 'pelican_beach', name: 'PELICAN KEY COVE', cx: 1080, cz: 1960, rx: 170, rz: 170, style: 'island' },
+  { id: 'harbor_cove_beach', name: 'HARBOR COVE SANDS', cx: -3920, cz: 3420, rx: 540, rz: 220, style: 'cove' },
 ];
 
 export const FOREST_ZONES: readonly ForestZone[] = [
-  { id: 'whispering_pines', name: 'WHISPERING PINES FOREST', cx: -1720, cz: -2280, rx: 1080, rz: 960, biome: 'pine', density: 1.0 },
-  { id: 'redwood_ridge', name: 'REDWOOD RIDGE NATIONAL FOREST', cx: 1520, cz: -2340, rx: 1240, rz: 1020, biome: 'redwood', density: 1.05 },
-  { id: 'emerald_woodland', name: 'EMERALD HILLS WOODLAND', cx: 2380, cz: -960, rx: 940, rz: 450, biome: 'oak', density: 0.9 },
-  { id: 'palm_hammock', name: 'PALM HAMMOCK COASTAL RESERVE', cx: 3020, cz: 620, rx: 620, rz: 520, biome: 'palm', density: 0.85 },
-  { id: 'pinecrest_woods', name: 'PINECREST FOOTHILLS WOODS', cx: -1780, cz: -920, rx: 620, rz: 430, biome: 'pine', density: 0.85 },
+  { id: 'whispering_pines', name: 'WHISPERING PINES FOREST', cx: -2450, cz: -5650, rx: 1850, rz: 1350, biome: 'pine', density: 1.05 },
+  { id: 'redwood_ridge', name: 'REDWOOD CREST ANCIENT GROVE', cx: -6400, cz: -7200, rx: 2250, rz: 1780, biome: 'redwood', density: 1.15 },
+  { id: 'alpine_timberline', name: 'MOUNT NOVA PINE TIMBERLINE', cx: 1680, cz: -5400, rx: 1650, rz: 1220, biome: 'pine', density: 0.98 },
+  { id: 'emerald_woodland', name: 'EMERALD HILLS WOODLAND', cx: 4250, cz: -2250, rx: 1220, rz: 780, biome: 'oak', density: 0.92 },
+  { id: 'palm_hammock', name: 'PALM HAMMOCK COASTAL RESERVE', cx: 4720, cz: 820, rx: 780, rz: 580, biome: 'palm', density: 0.85 },
+  { id: 'pinecrest_woods', name: 'PINECREST FOOTHILLS WOODS', cx: -3200, cz: -2600, rx: 1120, rz: 760, biome: 'pine', density: 0.9 },
 ];
 
 export const HILL_ZONES: readonly HillZone[] = [
-  { id: 'mount_nova', name: 'MOUNT NOVA RIDGE', cx: -1240, cz: -3620, rx: 1450, rz: 920, peakHeight: 68 },
-  { id: 'north_ridge', name: 'NORTH RIDGE HIGHLANDS', cx: 1280, cz: -3580, rx: 1520, rz: 960, peakHeight: 64 },
-  { id: 'emerald_bluffs', name: 'EMERALD COASTAL BLUFFS', cx: 3420, cz: -1480, rx: 980, rz: 940, peakHeight: 48 },
-  { id: 'redrock_mesas', name: 'REDROCK CANYON MESAS', cx: -3520, cz: -1180, rx: 980, rz: 1080, peakHeight: 42 },
-  { id: 'coral_overlook', name: 'CORAL POINT OVERLOOK', cx: 3180, cz: 820, rx: 560, rz: 460, peakHeight: 26 },
+  { id: 'west_foothills', name: 'WESTERN COASTAL RANGE', cx: -3400, cz: -6600, rx: 1900, rz: 1350, peakHeight: 92 },
+  { id: 'emerald_canyon_mesas', name: 'EMERALD CANYON MESAS', cx: 6650, cz: -6700, rx: 2100, rz: 1550, peakHeight: 112 },
+  { id: 'east_bluffs', name: 'EMERALD COASTAL BLUFFS', cx: 5220, cz: -2550, rx: 1150, rz: 980, peakHeight: 54 },
+  { id: 'redrock_mesas', name: 'REDROCK CANYON MESAS', cx: -7800, cz: -2950, rx: 1850, rz: 1420, peakHeight: 78 },
+  { id: 'coral_overlook', name: 'CORAL POINT OVERLOOK', cx: 5180, cz: 1020, rx: 680, rz: 520, peakHeight: 34 },
 ];
 
 export type FarmCropKind = 'wheat' | 'corn' | 'vineyard' | 'alfalfa';
@@ -291,20 +456,20 @@ export interface FarmZone {
 }
 
 export const FARM_ZONES: readonly FarmZone[] = [
-  { id: 'redbarn_valley', name: 'REDBARN VALLEY FARMS', cx: -760, cz: -1820, rx: 340, rz: 260, crop: 'wheat', barnOffset: [-58, -44] },
-  { id: 'suncrest_orchards', name: 'SUNCREST ORCHARDS & DAIRY', cx: 760, cz: -1760, rx: 350, rz: 260, crop: 'corn', barnOffset: [54, -46] },
-  { id: 'emerald_vineyards', name: 'EMERALD CREEK VINEYARDS', cx: 2320, cz: 340, rx: 320, rz: 220, crop: 'vineyard', barnOffset: [-52, -38] },
-  { id: 'golden_harvest', name: 'GOLDEN HARVEST RANCH', cx: -1480, cz: -1420, rx: 310, rz: 240, crop: 'wheat', barnOffset: [48, -40] },
-  { id: 'highland_homestead', name: 'HIGHLAND HOMESTEAD FARMS', cx: 2360, cz: -1780, rx: 320, rz: 240, crop: 'alfalfa', barnOffset: [-54, 42] },
+  { id: 'redbarn_valley', name: 'REDBARN VALLEY FARMS', cx: -860, cz: -1950, rx: 360, rz: 270, crop: 'wheat', barnOffset: [-58, -44] },
+  { id: 'suncrest_orchards', name: 'SUNCREST ORCHARDS & DAIRY', cx: 880, cz: -1920, rx: 370, rz: 270, crop: 'corn', barnOffset: [54, -46] },
+  { id: 'emerald_vineyards', name: 'EMERALD CREEK VINEYARDS', cx: 3820, cz: -1480, rx: 340, rz: 240, crop: 'vineyard', barnOffset: [-52, -38] },
+  { id: 'golden_harvest', name: 'GOLDEN HARVEST RANCH', cx: -2150, cz: -1620, rx: 330, rz: 250, crop: 'wheat', barnOffset: [48, -40] },
+  { id: 'highland_homestead', name: 'WILLOWBROOK HOMESTEAD FARMS', cx: 3650, cz: -3850, rx: 340, rz: 250, crop: 'alfalfa', barnOffset: [-54, 42] },
 ];
 
 /** Deterministic smooth 2D trigonometric fractal noise in [-1, 1] for organic jagged coastlines & ridges. */
 function coastFbm(u: number, seed = 0): number {
   return (
-    Math.sin(u * 0.00145 + seed) * 0.52 +
-    Math.sin(u * 0.0037 - seed * 1.7 + 1.1) * 0.28 +
-    Math.cos(u * 0.0089 + seed * 0.6) * 0.14 +
-    Math.sin(u * 0.0195 - seed * 2.1) * 0.06
+    Math.sin(u * 0.00095 + seed) * 0.52 +
+    Math.sin(u * 0.0026 - seed * 1.7 + 1.1) * 0.28 +
+    Math.cos(u * 0.0065 + seed * 0.6) * 0.14 +
+    Math.sin(u * 0.0145 - seed * 2.1) * 0.06
   );
 }
 
@@ -318,57 +483,59 @@ export function islandRadiusAt(baseR: number, angle: number, seed = 0): number {
 }
 
 /**
- * Organic southern coastline Z coordinate at world X — replaces a ruler-straight shoreline
- * with natural coves, bays, rocky headlands, and peninsulas while keeping downtown Ocean Beach flush.
+ * Sweeping natural coastal-city shoreline Z coordinate at world X across the 15-mile coast:
+ * - Downtown San Nova hugs a crescent golden bay (z ≈ 612)
+ * - West: Sweeps around Sunset Cove Bay into the Harbor Cove & Golden Dunes Peninsula
+ * - East: Curves past San Nova International Airport Peninsula, Coral Point Headland, and Fort Nova Coastal Base!
  */
 export function coastlineZAt(x: number): number {
-  // Downtown Ocean Beach crescent stays right around z = 612 (curving gently at edges)
+  // Downtown Ocean Beach crescent stays right around z = 612
   if (x >= -640 && x <= 560) {
     const gentle = Math.sin((x + 60) * 0.0042) * 6 + Math.cos(x * 0.011) * 3;
     return 612 + gentle;
   }
-  // West: Sunset Cove Bay sweeps south into the rugged Golden Dunes Peninsula
+  // West: Sweeping Sunset Cove Bay -> Harbor Cove Village Peninsula -> Pacific Coast cliffs
   if (x < -640) {
-    const t = smoothVal(-640, -1420, x);
-    const peninsulaBase = lerpVal(612, 3920, t);
-    // Natural jagged western coves & coastal promontories
-    const sunsetCoveIndent = -Math.exp(-Math.pow((x + 1140) / 310, 2)) * 540;
-    const rugged = coastFbm(x, 0.7) * 420 * smoothVal(-640, -1100, x);
-    return peninsulaBase + sunsetCoveIndent + rugged;
+    const t = smoothVal(-640, -2400, x);
+    const peninsulaBase = lerpVal(612, 4680, t);
+    const sunsetCoveIndent = -Math.exp(-Math.pow((x + 1480) / 480, 2)) * 680;
+    const harborCoveBay = -Math.exp(-Math.pow((x + 3880) / 520, 2)) * 1020;
+    const farWestSweep = smoothVal(-6800, -10600, x) * -1400;
+    const rugged = coastFbm(x, 0.7) * 520 * smoothVal(-640, -1350, x);
+    return peninsulaBase + sunsetCoveIndent + harborCoveBay + farWestSweep + rugged;
   }
-  // East: Emerald Cove Lagoon -> Coral Point Peninsula -> Driftwood Bay
-  const emeraldBay = -Math.exp(-Math.pow((x - 1560) / 480, 2)) * 125;
-  const coralPeninsula = Math.exp(-Math.pow((x - 3080) / 560, 2)) * 1120;
-  const eastFade = smoothVal(560, 1050, x);
-  const rugged = coastFbm(x, 2.3) * 245 * eastFade;
-  return 616 + emeraldBay + coralPeninsula + rugged;
+  // East: Airport Bayfront -> Emerald Cove Lagoon -> Coral Point Headland -> Fort Nova Military Peninsula
+  const airportShelf = Math.exp(-Math.pow((x - 2100) / 740, 2)) * 220;
+  const emeraldBay = -Math.exp(-Math.pow((x - 3500) / 520, 2)) * 310;
+  const coralPeninsula = Math.exp(-Math.pow((x - 5260) / 680, 2)) * 1280;
+  const fortNovaShelf = Math.exp(-Math.pow((x - 7500) / 1450, 2)) * 580;
+  const eastFade = smoothVal(560, 1200, x);
+  const rugged = coastFbm(x, 2.3) * 290 * eastFade;
+  return 624 + airportShelf + emeraldBay + coralPeninsula + fortNovaShelf + rugged;
 }
 
-/** True if (x, z) is beyond the rugged natural ocean perimeter of the 10 km San Nova peninsula. */
+/** True if (x, z) is beyond the rugged natural ocean perimeter of the 15-mile San Nova coastal landmass. */
 export function isOuterPerimeterOcean(x: number, z: number): boolean {
-  // Rugged western ocean edge (carved cliffs & sandy bays along x ~ -4520)
-  const westEdge = -4540 + coastFbm(z, 3.1) * 290;
+  const westEdge = -10950 + coastFbm(z, 3.1) * 480;
   if (x < westEdge) return true;
-  // Rugged eastern ocean edge (coastal headland cliffs & coves along x ~ +4520)
-  const eastEdge = 4540 + coastFbm(z, 5.2) * 310;
+  const eastEdge = 10950 + coastFbm(z, 5.2) * 510;
   if (x > eastEdge) return true;
-  // Rugged northern fjord / sea cliff edge (z ~ -4580, keeping highway end at -4650 clear near x=0)
-  const northEdge = -4580 + coastFbm(x, 1.9) * 240;
-  if (z < -4760) return true;
-  if (z < northEdge && Math.abs(x) > 160) return true;
+  const northEdge = -11150 + coastFbm(x, 1.9) * 380;
+  if (z < -11480) return true;
+  if (z < northEdge && Math.abs(x) > 220) return true;
   return false;
 }
 
 /** True if (x, z) is in the open ocean bay or rugged perimeter sea (non-land water). */
 export function isOceanAt(x: number, z: number): boolean {
-  // Nova Keys Resort Island (organic sculpted island shore)
+  // Nova Keys Resort Island
   const isl = DECK.ISLAND;
   const dxI = x - isl.cx;
   const dzI = z - isl.cz;
   const di = Math.hypot(dxI, dzI);
   if (di < islandRadiusAt(isl.r, Math.atan2(dzI, dxI), 0.4)) return false;
 
-  // Offshore natural coastal islets (Pelican Key & Palm Cay)
+  // Offshore coastal islets
   for (let i = 0; i < COASTAL_ISLETS.length; i++) {
     const it = COASTAL_ISLETS[i];
     const dx = x - it.cx;
@@ -392,7 +559,6 @@ export function forestAt(x: number, z: number): ForestZone | null {
     if (r2 > 1.75) continue;
     const ang = Math.atan2(nz, nx);
     const seed = 1.3 + i * 2.17;
-    // Multi-frequency angular peninsulas + 2D spatial noise so forest borders look natural, never oval
     const lobes =
       Math.sin(ang * 3 + seed) * 0.16 +
       Math.cos(ang * 5 - seed * 1.3) * 0.11 +
@@ -433,7 +599,6 @@ export function farmCropFieldAt(x: number, z: number): { farm: FarmZone; plot: '
   if (!f) return null;
   const lx = x - f.cx;
   const lz = z - f.cz;
-  // Central dirt farm lane & barn yard stay clear of crop stalks
   if (Math.abs(lx) < 11 || Math.abs(lz) < 11) {
     return { farm: f, plot: 'lane', plotIndex: 0 };
   }
@@ -442,7 +607,6 @@ export function farmCropFieldAt(x: number, z: number): { farm: FarmZone; plot: '
   if (Math.abs(bdx) < 42 && Math.abs(bdz) < 34) {
     return { farm: f, plot: 'yard', plotIndex: 0 };
   }
-  // Divide farm into 4 distinct patchwork quadrants (3 tilled/planted crop plots + 1 grassy livestock pasture)
   const qx = lx >= 0 ? 1 : 0;
   const qz = lz >= 0 ? 1 : 0;
   const plotIndex = qz * 2 + qx;
@@ -453,9 +617,9 @@ export function farmCropFieldAt(x: number, z: number): { farm: FarmZone; plot: '
   return { farm: f, plot: 'crop', plotIndex };
 }
 
-/** Smooth continuous procedural terrain height for the 10km x 10km map. Core city is 0. */
+/** Smooth continuous procedural terrain height for the 15 mi x 15 mi coastal region. Core city is 0. */
 export function terrainHeightAt(x: number, z: number): number {
-  // Core city + inner beach strip stays flat at 0 so all buildings/roads/missions sit flush
+  // Core coastal city + beachfront stays flat at 0 so all buildings/roads/missions sit flush
   if (Math.abs(x) <= 720 && z >= -720 && z <= 610) return 0;
 
   // Nova Keys Island (southern ocean causeway destination)
@@ -486,24 +650,32 @@ export function terrainHeightAt(x: number, z: number): number {
 
   if (isOceanAt(x, z)) return -1.2;
 
-  // Smooth transition away from the flat city core
+  // Smooth transition away from the flat coastal city core
   const dxCore = Math.max(0, Math.abs(x) - 720);
   const dzCore = z < -720 ? -720 - z : z > 610 ? z - 610 : 0;
-  const coreFade = smoothVal(0, 260, Math.hypot(dxCore, dzCore));
+  const coreFade = smoothVal(0, 280, Math.hypot(dxCore, dzCore));
 
-  // Flatten smoothly along all outer expressways & interchanges so terrain triangles never clip road shoulders
+  // Flatten smoothly along all outer expressways & interchanges
   const hwDist = distToOuterHighway(x, z);
-  const hwFlatten = smoothVal(70, 155, hwDist);
+  const hwFlatten = smoothVal(65, 165, hwDist);
 
-  // Flatten cleanly under San Nova International Airport + taxiway connector to East Expressway
+  // Flatten cleanly under San Nova International Airport (all 3 runways + terminal + connector)
   const ap = DECK.AIRPORT;
-  const apDx = x < ap.x0 - 40 ? ap.x0 - 40 - x : x > ap.x1 + 40 ? x - (ap.x1 + 40) : 0;
-  const apDz = z < ap.z0 - 40 ? ap.z0 - 40 - z : z > ap.z1 + 120 ? z - (ap.z1 + 120) : 0;
+  const apDx = x < ap.x0 - 50 ? ap.x0 - 50 - x : x > ap.x1 + 50 ? x - (ap.x1 + 50) : 0;
+  const apDz = z < ap.z0 - 50 ? ap.z0 - 50 - z : z > ap.z1 + 140 ? z - (ap.z1 + 140) : 0;
   const apDist = Math.hypot(apDx, apDz);
   if (apDist <= 0.1) return 0;
-  const apFlatten = smoothVal(0, 140, apDist);
+  const apFlatten = smoothVal(0, 180, apDist);
 
-  // Flatten cleanly under all 3 suburban neighborhoods (zero floating houses/roads)
+  // Flatten cleanly under Fort Nova Military Base (twin runways, hangars, barracks & checkpoint)
+  const mb = MILITARY_BASE;
+  const mbDx = x < mb.x0 - 60 ? mb.x0 - 60 - x : x > mb.x1 + 60 ? x - (mb.x1 + 60) : 0;
+  const mbDz = z < mb.z0 - 60 ? mb.z0 - 60 - z : z > mb.z1 + 60 ? z - (mb.z1 + 60) : 0;
+  const mbDist = Math.hypot(mbDx, mbDz);
+  if (mbDist <= 0.1) return 0;
+  const mbFlatten = smoothVal(0, 220, mbDist);
+
+  // Flatten cleanly under all 3 coastal suburban neighborhoods
   let subDist = 1e9;
   for (const s of SUBURBAN_ZONES) {
     const sx = x < s.x0 - 20 ? s.x0 - 20 - x : x > s.x1 + 20 ? x - (s.x1 + 20) : 0;
@@ -512,107 +684,148 @@ export function terrainHeightAt(x: number, z: number): number {
     if (d < subDist) subDist = d;
   }
   if (subDist <= 0.1) return 0;
-  const subFlatten = smoothVal(0, 95, subDist);
+  const subFlatten = smoothVal(0, 100, subDist);
 
-  // Flatten cleanly under all 6 rural highway gas stations / truck stops
+  // Flatten cleanly under all 4 small villages
+  let vilDist = 1e9;
+  for (const v of VILLAGE_ZONES) {
+    const vx = Math.max(0, Math.abs(x - v.cx) - (v.rx + 25));
+    const vz = Math.max(0, Math.abs(z - v.cz) - (v.rz + 25));
+    const d = Math.hypot(vx, vz);
+    if (d < vilDist) vilDist = d;
+  }
+  if (vilDist <= 0.1) return 0;
+  const vilFlatten = smoothVal(0, 140, vilDist);
+
+  // Flatten cleanly under Whispering Pines Forest Campsite & National Park Visitor Plazas
+  const campDist = Math.max(0, Math.hypot(x - CAMPSITE_ZONE.cx, z - CAMPSITE_ZONE.cz) - (CAMPSITE_ZONE.r - 20));
+  const campFlatten = 0.12 + 0.88 * smoothVal(0, 140, campDist);
+  let parkCenterDist = 1e9;
+  for (const np of NATIONAL_PARKS) {
+    const d = Math.hypot(x - np.visitorX, z - np.visitorZ);
+    if (d < parkCenterDist) parkCenterDist = d;
+  }
+  const parkPlazaFlatten = smoothVal(75, 195, parkCenterDist);
+
+  // Flatten cleanly under rural highway gas stations / truck stops
   const gasNear = nearestRuralGasStation(x, z);
   if (gasNear.dist <= 64) return 0;
   const gasFlatten = smoothVal(64, 145, gasNear.dist);
 
-  // Flatten around outer satellite landmarks (Desert Oasis Motel, North Observatory, Outer Hubs)
+  // Flatten around outer satellite landmarks
   const landmarkDist = Math.min(
-    Math.hypot(x - -2200, z - 1200), // Golden Dunes Oasis
-    Math.hypot(x - 0, z - -3400),    // North Ridge Observatory
-    Math.hypot(x - 0, z - -3000),    // North Ridge Interchange
-    Math.hypot(x - -3000, z - 0),    // West Dunes Hub
-    Math.hypot(x - 3000, z - 0),     // East Harbor Hub
+    Math.hypot(x - -2200, z - 1200),
+    Math.hypot(x - 0, z - -3400),
+    Math.hypot(x - 0, z - -5200),
+    Math.hypot(x - -5200, z - 0),
+    Math.hypot(x - 5200, z - 0),
   );
-  const lmFlatten = smoothVal(90, 210, landmarkDist);
+  const lmFlatten = smoothVal(95, 220, landmarkDist);
 
-  // Base biome undulation with organic undulating desert-to-meadow transitions
-  const desertWestEdge = -880 + coastFbm(z, 4.1) * 160;
+  // Base biome undulation
+  const desertWestEdge = -1120 + coastFbm(z, 4.1) * 240;
   let h = 0;
-  if (x < desertWestEdge) {
-    // Golden Dunes & Western Desert: wind-swept rolling dunes + Redrock foothills
-    const d1 = Math.sin(x * 0.0052 + z * 0.0029) * 7.2;
-    const d2 = Math.cos(x * 0.0108 - z * 0.0072) * 3.5;
-    const d3 = Math.sin((x + z) * 0.021) * 1.25;
-    h = Math.max(0.25, 6.8 + d1 + d2 + d3);
+  if (x < desertWestEdge && z > -3400) {
+    // Golden Dunes & Western Red-Rock Foothills
+    const d1 = Math.sin(x * 0.0042 + z * 0.0024) * 8.4;
+    const d2 = Math.cos(x * 0.0094 - z * 0.0064) * 3.9;
+    const d3 = Math.sin((x + z) * 0.019) * 1.4;
+    h = Math.max(0.25, 7.6 + d1 + d2 + d3);
   } else if (z < -740) {
-    // Northern San Nova Hills & Alpine Forest Valleys
-    const n1 = Math.sin(x * 0.0031 + 0.4) * Math.cos(z * 0.0036) * 19;
-    const n2 = Math.sin(x * 0.0076 + z * 0.0062) * 8.2;
-    const ridgeNoise = Math.abs(Math.sin(x * 0.0022 - z * 0.0028)) * 11;
-    const rise = smoothVal(-880, -4150, z) * 28;
-    h = Math.max(0, 6.2 + n1 + n2 + ridgeNoise + rise);
+    // Northern San Nova Hills, National Parks & Alpine Highlands
+    const n1 = Math.sin(x * 0.0024 + 0.4) * Math.cos(z * 0.0028) * 14;
+    const n2 = Math.sin(x * 0.0064 + z * 0.0052) * 7.5;
+    const ridgeNoise = Math.abs(Math.sin(x * 0.0018 - z * 0.0023)) * 12;
+    const rise = smoothVal(-900, -7800, z) * 48;
+    h = Math.max(0, 21.5 + n1 + n2 + ridgeNoise + rise);
   } else {
     // Eastern Coastal Hills, Emerald Bluffs & Coral Point Headland
-    const e1 = Math.sin(x * 0.0042 + z * 0.0038) * 10.5;
-    const e2 = Math.cos(x * 0.0088 - z * 0.0064) * 4.4;
-    h = Math.max(0, 5.2 + e1 + e2);
+    const e1 = Math.sin(x * 0.0036 + z * 0.0032) * 11.5;
+    const e2 = Math.cos(x * 0.0078 - z * 0.0056) * 4.8;
+    h = Math.max(0, 5.4 + e1 + e2);
   }
 
-  // Subtle countryside micro-undulation & ridge crags so rural hills & forests feel sculpted, never bland
+  // Countryside micro-undulation
   const microRoll =
-    Math.sin(x * 0.017 + z * 0.013) * 0.95 +
-    Math.cos(x * 0.031 - z * 0.027) * 0.42;
+    Math.sin(x * 0.015 + z * 0.012) * 1.05 +
+    Math.cos(x * 0.028 - z * 0.024) * 0.45;
   h = Math.max(0, h + microRoll);
 
-  // Gently level agricultural farmstead valleys so barns, silos, fences & crop rows rest naturally on soft rolling fields
+  // Gently level agricultural farmstead valleys
   let farmFlatten = 1.0;
   for (let i = 0; i < FARM_ZONES.length; i++) {
     const fm = FARM_ZONES[i];
     const fx = Math.max(0, Math.abs(x - fm.cx) - (fm.rx - 30));
     const fz = Math.max(0, Math.abs(z - fm.cz) - (fm.rz - 30));
     const fd = Math.hypot(fx, fz);
-    if (fd < 140) {
-      const k = 0.24 + 0.76 * smoothVal(0, 140, fd);
+    if (fd < 150) {
+      const k = 0.24 + 0.76 * smoothVal(0, 150, fd);
       if (k < farmFlatten) farmFlatten = k;
     }
   }
   h *= farmFlatten;
 
-  // Sculpted Named Mountain Ridges & Coastal Hills (ridged Gaussian domes + micro-strata)
+  // Sculpted Named Mountain Ridges & Coastal Hills
   for (const hz of HILL_ZONES) {
     const nx = (x - hz.cx) / hz.rx;
     const nz = (z - hz.cz) / hz.rz;
     const r2 = nx * nx + nz * nz;
     if (r2 < 1.35) {
       const dome = Math.exp(-r2 * 2.15);
-      const ridgeCrest = 0.78 + 0.22 * (1 - Math.abs(Math.sin(x * 0.0045 - z * 0.0039)));
+      const ridgeCrest = 0.78 + 0.22 * (1 - Math.abs(Math.sin(x * 0.0038 - z * 0.0032)));
       h += hz.peakHeight * dome * ridgeCrest;
     }
   }
 
-  // Natural tapering down toward every rugged coastline & beach cove (creates natural beaches + coastal cliffs)
+  // MASSIVE MOUNT NOVA ALPINE MASSIF (340m+ snow-capped peak with twin dramatic ridges!)
+  {
+    const m = MOUNT_NOVA;
+    const nx = (x - m.cx) / m.rx;
+    const nz = (z - m.cz) / m.rz;
+    const r2 = nx * nx + nz * nz;
+    if (r2 < 1.85) {
+      const mainPeak = Math.exp(-r2 * 2.35);
+      // Secondary dramatic west shoulder peak & east glacial ridge
+      const s1x = (x - (m.cx - 880)) / (m.rx * 0.56);
+      const s1z = (z - (m.cz + 380)) / (m.rz * 0.54);
+      const shoulder1 = Math.exp(-(s1x * s1x + s1z * s1z) * 2.6) * 0.56;
+      const s2x = (x - (m.cx + 960)) / (m.rx * 0.52);
+      const s2z = (z - (m.cz - 240)) / (m.rz * 0.52);
+      const shoulder2 = Math.exp(-(s2x * s2x + s2z * s2z) * 2.6) * 0.62;
+      const crag = 0.84 + 0.16 * (1 - Math.abs(Math.sin(x * 0.0029 + z * 0.0023))) + Math.cos(x * 0.0072 - z * 0.0061) * 0.04;
+      h += m.peakHeight * (mainPeak + shoulder1 * 0.45 + shoulder2 * 0.48) * crag;
+    }
+  }
+
+  // Natural tapering down toward every rugged coastline & beach cove
   const coastZ = coastlineZAt(x);
   const distToSouthCoast = coastZ - z;
-  if (distToSouthCoast < 210) {
-    const beachSlope = smoothVal(0, 195, Math.max(0, distToSouthCoast));
+  if (distToSouthCoast < 230) {
+    const beachSlope = smoothVal(0, 210, Math.max(0, distToSouthCoast));
     h *= beachSlope;
   }
   // Steep dramatic coastal bluffs along west/east/north perimeter edges tapering into ocean
-  const westEdgeDist = x - (-4540 + coastFbm(z, 3.1) * 290);
-  const eastEdgeDist = (4540 + coastFbm(z, 5.2) * 310) - x;
-  const northEdgeDist = z - (-4580 + coastFbm(x, 1.9) * 240);
-  const edgeDist = Math.min(westEdgeDist, eastEdgeDist, Math.abs(x) > 160 ? northEdgeDist : 999);
-  if (edgeDist < 220) {
-    h *= smoothVal(0, 180, Math.max(0, edgeDist));
+  const westEdgeDist = x - (-10950 + coastFbm(z, 3.1) * 480);
+  const eastEdgeDist = (10950 + coastFbm(z, 5.2) * 510) - x;
+  const northEdgeDist = z - (-11150 + coastFbm(x, 1.9) * 380);
+  const edgeDist = Math.min(westEdgeDist, eastEdgeDist, Math.abs(x) > 220 ? northEdgeDist : 999);
+  if (edgeDist < 260) {
+    h *= smoothVal(0, 210, Math.max(0, edgeDist));
   }
 
-  return h * coreFade * hwFlatten * lmFlatten * apFlatten * subFlatten * gasFlatten;
+  return h * coreFade * hwFlatten * lmFlatten * apFlatten * mbFlatten * subFlatten * vilFlatten * gasFlatten * campFlatten * parkPlazaFlatten;
 }
 
-/** Surface normal approximation from terrainHeightAt (for vehicle pitch/roll on dunes/hills). */
+/** Surface normal approximation from terrainHeightAt (for vehicle pitch/roll on dunes/hills/mountains). */
 export function terrainSlopeAt(x: number, z: number): { nx: number; ny: number; nz: number } {
   const e = 2.0;
   const hL = terrainHeightAt(x - e, z);
   const hR = terrainHeightAt(x + e, z);
   const hD = terrainHeightAt(x, z - e);
   const hU = terrainHeightAt(x, z + e);
-  let nx = hL - hR;
-  let ny = 2 * e;
-  let nz = hD - hU;
+  const nx = hL - hR;
+  const ny = 2 * e;
+  const nz = hD - hU;
   const len = Math.hypot(nx, ny, nz) || 1;
   return { nx: nx / len, ny: ny / len, nz: nz / len };
 }
@@ -624,6 +837,7 @@ export function surfaceAt(x: number, z: number, curY = 0): SurfaceType {
   if (isOnOuterHighway(x, z, 1)) return 'highway';
   const ap = DECK.AIRPORT;
   if (x >= ap.x0 && x <= ap.x1 && z >= ap.z0 && z <= ap.z1) return 'road';
+  if (isInMilitaryBase(x, z, 0)) return 'road';
   if (z > 606 && z <= CORE_PIER_END && Math.abs(x - CORE_PIER_X) < 5) return 'pier';
   if (isOceanAt(x, z)) return 'water';
   // Core city blocks & streets
@@ -640,10 +854,16 @@ export function surfaceAt(x: number, z: number, curY = 0): SurfaceType {
     }
     return 'sidewalk';
   }
+  // Small village paved main streets
+  const vil = villageAt(x, z);
+  if (vil) {
+    if (Math.abs(x - vil.cx) < 11 || Math.abs(z - vil.cz) < 11) return 'road';
+    return 'sidewalk';
+  }
   // Rural highway gas station paved aprons
   const gasNear = nearestRuralGasStation(x, z);
   if (gasNear.dist <= 46) return 'road';
-  // Suburban neighborhoods (paved avenues + residential lawns/sidewalks)
+  // Suburban neighborhoods
   const sub = isInSuburbanZone(x, z);
   if (sub) {
     const lx = ((x - sub.x0) % 100 + 100) % 100;
@@ -669,27 +889,30 @@ export function surfaceAt(x: number, z: number, curY = 0): SurfaceType {
     const r = islandRadiusAt(it.r, Math.atan2(dz, dx), 1.7 + i * 2.1);
     if (d < r) return d > r - 28 ? 'wet_sand' : d > r - 76 ? 'sand' : 'grass';
   }
-  // Dynamic natural sandy shoreline band along EVERY southern cove & beach (Ocean Beach, Sunset Cove, Emerald Cove, Coral Point)
+  // Dynamic natural sandy shoreline band along EVERY southern cove & beach
   const coastZ = coastlineZAt(x);
   const shoreDist = coastZ - z;
   if (x >= -640 && x <= 560 && z >= 522 && z <= coastZ + 4) {
     return z >= 596 ? 'wet_sand' : 'sand';
   }
-  if (shoreDist >= -2 && shoreDist <= 135) {
-    return shoreDist <= 28 ? 'wet_sand' : 'sand';
+  if (shoreDist >= -2 && shoreDist <= 145) {
+    return shoreDist <= 30 ? 'wet_sand' : 'sand';
   }
-  // Western sandy perimeter bays & Vast Western Golden Dunes (organic undulating boundary)
-  const desertWestEdge = -880 + coastFbm(z, 4.1) * 190;
-  const desertNorthEdge = -520 + coastFbm(x, 2.7) * 250;
+  // Fertile agricultural farmstead pastures & fields override surrounding desert/scrub
+  const farmPlot = farmCropFieldAt(x, z);
+  if (farmPlot) {
+    return farmPlot.plot === 'pasture' ? 'grass' : 'dirt';
+  }
+  // Western Golden Dunes & Desert Mesas
+  const desertWestEdge = -1120 + coastFbm(z, 4.1) * 240;
+  const desertNorthEdge = -2800 + coastFbm(x, 2.7) * 320;
   if (x < desertWestEdge) {
-    if (shoreDist < 180) return 'wet_sand';
-    // Northern Whispering Pines & Pinecrest Foothills are lush forest grass/dirt, south is Golden Dunes
-    if (z < desertNorthEdge) return terrainHeightAt(x, z) > 26 ? 'dirt' : 'grass';
+    if (shoreDist < 190) return 'wet_sand';
+    if (z < desertNorthEdge) return terrainHeightAt(x, z) > 45 ? 'dirt' : 'grass';
     return 'sand';
   }
-  // Northern & Eastern Highlands / Rocky Mountain Peaks
   const h = terrainHeightAt(x, z);
-  if (h > 28) return 'dirt';
+  if (h > 48) return 'dirt';
   return 'grass';
 }
 
@@ -698,7 +921,7 @@ export function sandFactorAt(x: number, z: number, curY = 0): number {
   const s = surfaceAt(x, z, curY);
   if (s === 'wet_sand') return 0.4;
   if (s === 'sand') {
-    const duneDepth = x < -950 && z > -480 ? clampVal(0.8 + Math.abs(Math.sin(x * 0.013 + z * 0.011)) * 0.2, 0.8, 1.0) : 0.72;
+    const duneDepth = x < -1150 && z > -2600 ? clampVal(0.8 + Math.abs(Math.sin(x * 0.013 + z * 0.011)) * 0.2, 0.8, 1.0) : 0.72;
     return duneDepth;
   }
   return 0;
@@ -709,19 +932,29 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
     if (Math.abs(x - DECK.BRIDGE.x) <= 24 && z > DECK.BRIDGE.z0) return 'OCEAN CAUSEWAY BRIDGE';
     return 'INNER RING EXPRESSWAY';
   }
-  // Check rural gas stations & suburbs before broad regional fallbacks
+  if (isInMilitaryBase(x, z, 30)) return MILITARY_BASE.name;
+  if (isInCampsite(x, z, 40)) return CAMPSITE_ZONE.name;
+  const vil = villageAt(x, z, 45);
+  if (vil) return vil.name;
+  // Mount Nova high-altitude massif
+  const mnDist = Math.hypot((x - MOUNT_NOVA.cx) / MOUNT_NOVA.rx, (z - MOUNT_NOVA.cz) / MOUNT_NOVA.rz);
+  if (mnDist < 0.78 && terrainHeightAt(x, z) > 65) return MOUNT_NOVA.name;
+  const np = nationalParkAt(x, z);
+  if (np && !isOnOuterHighway(x, z, 2)) return np.name;
   const gasNear = nearestRuralGasStation(x, z);
   if (gasNear.dist <= 65) return gasNear.station.name;
   const sub = isInSuburbanZone(x, z, 10);
   if (sub && !isOnOuterHighway(x, z, 2)) return sub.name;
   if (isOnOuterHighway(x, z, 2)) {
-    if (Math.abs(x) > 2900 || Math.abs(z) > 2900) return 'SAN NOVA OUTER BELTWAY';
-    if (x < -700) return 'GOLDEN DUNES EXPRESSWAY';
-    if (z < -700) return 'NORTH RIDGE HIGHWAY';
-    return 'EAST COAST EXPRESSWAY';
+    for (const h of OUTER_HIGHWAYS) {
+      const hw = h.halfW + 3;
+      if (h.axis === 'x' && Math.abs(z - h.fixed) <= hw && x >= h.a0 && x <= h.a1) return h.name;
+      if (h.axis === 'z' && Math.abs(x - h.fixed) <= hw && z >= h.a0 && z <= h.a1) return h.name;
+    }
+    return 'SAN NOVA INTERSTATE';
   }
   const ap = DECK.AIRPORT;
-  if (x >= ap.x0 - 30 && x <= ap.x1 + 30 && z >= ap.z0 - 30 && z <= ap.z1 + 50) return 'SAN NOVA INTL AIRPORT';
+  if (x >= ap.x0 - 40 && x <= ap.x1 + 40 && z >= ap.z0 - 40 && z <= ap.z1 + 50) return 'SAN NOVA INTL AIRPORT';
   const isl = DECK.ISLAND;
   if (Math.hypot(x - isl.cx, z - isl.cz) < isl.r + 30) return 'NOVA KEYS RESORT ISLAND';
   for (const it of COASTAL_ISLETS) {
@@ -733,24 +966,22 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
   if (fm && !isOceanAt(x, z)) return fm.name;
   const f = forestAt(x, z);
   if (f && !isOceanAt(x, z)) return f.name;
-  if (x < -740 && z >= -480) return z > 1200 ? 'SOUTH GOLDEN DUNES' : 'WEST GOLDEN DUNES';
-  if (z < -740) return 'NORTH SAN NOVA HILLS';
-  if (x > 740) return 'EMERALD COAST & HILLS';
+  if (x < -1050 && z >= -2600) return z > 1400 ? 'SOUTH COASTAL DUNES' : 'WEST GOLDEN DUNES';
+  if (z < -740) return 'SAN NOVA NORTHERN HIGHLANDS';
+  if (x > 740) return 'EMERALD COAST & PENINSULA';
   if (z >= 360 && x <= 220) return 'OCEAN BEACH ART DECO';
-  if (z >= 320 && x > 220) return 'VICE MARINA & PORT';
+  if (z >= 320 && x > 220) return 'VICE MARINA & DEEPWATER PORT';
   if (Math.abs(x) < 200 && Math.abs(z) < 200) return 'DOWNTOWN FINANCIAL CORE';
   if (x <= -170 && z >= -180 && z < 360) return 'LITTLE HAVANA · CALLE NOVA';
   if (x >= 170 && z < 160 && z > -360) return 'WYNWOOD ARTS DISTRICT';
-  if (z <= -220) return 'LEONIDA STRIP PLAZA';
+  if (z <= -220) return 'COASTAL HILLS MIDTOWN';
   return 'SAN NOVA METRO';
 }
 
 export function groundHeightAt(x: number, z: number, curY = 0): number {
   const dh = deckHeight(x, z, curY);
   if (dh > 0) return dh;
-  // Pier deck
   if (z > 606 && z <= CORE_PIER_END && Math.abs(x - CORE_PIER_X) < 5) return 0.45;
-  // Core city blocks
   const ax = x + CORE_HALF;
   const az = z + CORE_HALF;
   const bi = Math.floor(ax / CORE_P);
@@ -761,11 +992,9 @@ export function groundHeightAt(x: number, z: number, curY = 0): number {
     if (Math.abs(x - cx) < CORE_BLOCK_HALF && Math.abs(z - cz) < CORE_BLOCK_HALF) return CORE_SIDEWALK_Y;
     return 0;
   }
-  // Outer sidewalk ring around core city
   const inside = Math.abs(x) <= CORE_HALF + 16 && z >= -CORE_HALF - 16 && z <= CORE_HALF + 16;
   const core = Math.abs(x) < CORE_HALF + 10 && z > -CORE_HALF - 10 && z < CORE_HALF + 10;
   if (inside && !core) return CORE_SIDEWALK_Y;
-  // Outer highway slight crown above terrain
   const th = terrainHeightAt(x, z);
   if (isOnOuterHighway(x, z, 0)) return Math.max(0.12, th + 0.12);
   return Math.max(0, th);

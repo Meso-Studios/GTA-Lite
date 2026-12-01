@@ -1,6 +1,6 @@
-// Elevated ring highway, 10km cross-map expressway & beltway network, cable-stayed ocean causeway, and heavy infrastructure.
+// Elevated ring highway, 15-mile cross-map expressway & beltway network, exits, billboards, cable-stayed ocean causeway, and heavy infrastructure.
 import * as THREE from 'three';
-import { DECK, OUTER_HIGHWAYS, terrainHeightAt } from './config';
+import { DECK, HIGHWAY_EXITS, OUTER_HIGHWAYS, terrainHeightAt } from './config';
 import { box, cyl, finish, flat, sign } from './geo';
 import type { BCtx } from './buildings';
 
@@ -194,10 +194,10 @@ function bridge(c: BCtx) {
   gantrySign(c, 'z', x0, H, z0 + 40, W, 2);
 }
 
-/** Builds the 10km x 10km outer expressway & beltway highway network (low draw call, terrain-conforming). */
+/** Builds the 15-mile outer expressway & beltway highway network (low draw call, terrain-conforming). */
 function buildOuterHighways(c: BCtx) {
   for (const hw of OUTER_HIGHWAYS) {
-    const segLen = 220;
+    const segLen = 420;
     const total = hw.a1 - hw.a0;
     const count = Math.max(1, Math.ceil(total / segLen));
     const hwW = hw.halfW * 2;
@@ -214,13 +214,11 @@ function buildOuterHighways(c: BCtx) {
       // Road asphalt ribbon
       if (hw.axis === 'x') {
         c.b.add('road', flat(s0, hw.fixed - hw.halfW, s1, hw.fixed + hw.halfW, y, (px, pz) => [(pz - hw.fixed + hw.halfW) / hwW, px / 14]), ch);
-        // concrete shoulders & jersey barriers
         for (const side of [-1, 1]) {
           const bz = hw.fixed + side * (hw.halfW + 0.4);
           c.b.add('prop', box(sl, 0.85, 0.55, sm, y - 0.15, bz, 0xa8adb2), ch);
           c.b.add('propMetal', box(sl, 0.14, 0.12, sm, y + 0.52, bz, STEEL), ch);
         }
-        // central divider
         c.b.add('prop', box(sl, 0.55, 0.42, sm, y - 0.05, hw.fixed, 0xb5b9be), ch);
       } else {
         c.b.add('road', flat(hw.fixed - hw.halfW, s0, hw.fixed + hw.halfW, s1, y, (px, pz) => [(px - hw.fixed + hw.halfW) / hwW, pz / 14]), ch);
@@ -257,13 +255,92 @@ function buildOuterHighways(c: BCtx) {
     });
   }
 
-  // Interchange highway gantries
-  gantrySign(c, 'z', 0, 0.14, -920, 28, 0);
-  gantrySign(c, 'z', 0, 0.14, -2840, 28, 0);
-  gantrySign(c, 'x', -920, 0.14, 0, 28, 1);
-  gantrySign(c, 'x', -2840, 0.14, 0, 28, 1);
-  gantrySign(c, 'x', 920, 0.14, 0, 28, 3);
-  gantrySign(c, 'x', -1400, 0.14, 560, 24, 1);
+  buildHighwayExits(c);
+  buildHighwayBillboards(c);
+}
+
+/** Builds all 13 numbered Interstate Highway Exits: paved off-ramp spurs, chevron bollards & overhead green exit gantries. */
+function buildHighwayExits(c: BCtx) {
+  for (const ex of HIGHWAY_EXITS) {
+    const ch = c.chunk(ex.x, ex.z);
+    const y = Math.max(0.12, terrainHeightAt(ex.x, ex.z) + 0.15);
+    // Overhead green interstate exit gantry 42m ahead of the off-ramp spur
+    const gx = ex.axis === 'x' ? ex.x - 42 : ex.x;
+    const gz = ex.axis === 'z' ? ex.z + 42 : ex.z;
+    gantrySign(c, ex.axis, gx, y, gz, 30, ex.panelIdx);
+
+    // Paved off-ramp apron branching smoothly off the expressway shoulder
+    if (ex.axis === 'x') {
+      const zStart = ex.z + ex.rampDir * 15;
+      const zEnd = ex.z + ex.rampDir * 78;
+      const z0 = Math.min(zStart, zEnd), z1 = Math.max(zStart, zEnd);
+      c.b.add('road', flat(ex.x - 14, z0, ex.x + 14, z1, y + 0.01, (px, pz) => [(px - (ex.x - 14)) / 28, pz / 12]), ch);
+      // Striped yellow/black gore chevron posts marking the exit split
+      for (let k = 0; k < 4; k++) {
+        c.b.add('prop', box(0.28, 1.3, 0.28, ex.x - 15.5 + k * 2.2, y, ex.z + ex.rampDir * (16 + k * 3.2), 0xfbbf24), ch);
+      }
+      c.mapRects.push({ x0: ex.x - 15, z0, x1: ex.x + 15, z1, c: '#7d889c' });
+    } else {
+      const xStart = ex.x + ex.rampDir * 15;
+      const xEnd = ex.x + ex.rampDir * 78;
+      const x0 = Math.min(xStart, xEnd), x1 = Math.max(xStart, xEnd);
+      c.b.add('road', flat(x0, ex.z - 14, x1, ex.z + 14, y + 0.01, (px, pz) => [(pz - (ex.z - 14)) / 28, px / 12]), ch);
+      for (let k = 0; k < 4; k++) {
+        c.b.add('prop', box(0.28, 1.3, 0.28, ex.x + ex.rampDir * (16 + k * 3.2), y, ex.z - 15.5 + k * 2.2, 0xfbbf24), ch);
+      }
+      c.mapRects.push({ x0, z0: ex.z - 15, x1, z1: ex.z + 15, c: '#7d889c' });
+    }
+  }
+}
+
+/** Builds grounded steel double-sided roadside Highway Billboards along all expressways and ring approaches. */
+function buildHighwayBillboards(c: BCtx) {
+  const spots: [number, number, number, number][] = [
+    // Inner Ring & Airport Corridor (I-95 East)
+    [980, -34, 0, 0], [1820, 34, Math.PI, 1], [3480, -34, 0, 2], [4520, 34, Math.PI, 3],
+    [5720, -34, 0, 4], [7480, 34, Math.PI, 5], [9100, -34, 0, 1],
+    // West Coastal Freeway (I-95 West)
+    [-980, -34, 0, 2], [-1850, 34, Math.PI, 3], [-3200, -34, 0, 4], [-4400, 34, Math.PI, 5],
+    [-6200, -34, 0, 0], [-8600, 34, Math.PI, 2],
+    // Alpine North Freeway (I-105 North)
+    [34, -1080, -Math.PI / 2, 1], [-34, -2200, Math.PI / 2, 4], [34, -3950, -Math.PI / 2, 0],
+    [-34, -6100, Math.PI / 2, 3], [34, -7150, -Math.PI / 2, 5],
+    // Northern & Side I-405 Beltway
+    [-1600, -5236, 0, 2], [1850, -5164, Math.PI, 0], [-3600, -5236, 0, 5], [3600, -5164, Math.PI, 1],
+    [-5236, -2400, Math.PI / 2, 3], [5236, -2200, -Math.PI / 2, 4],
+    // National Parks Scenic Hwy 18 & Pacific Coast Route 1
+    [-3400, -7834, 0, 1], [3400, -7834, 0, 2], [-2200, 2234, Math.PI, 4], [-5400, 2166, 0, 0],
+    // Near Core Downtown Ring Approaches
+    [-560, -674, 0, 3], [480, -674, 0, 5], [-674, 240, Math.PI / 2, 1], [674, -220, -Math.PI / 2, 2],
+  ];
+
+  for (const [bx, bz, yaw, adIdx] of spots) {
+    const ch = c.chunk(bx, bz);
+    const gy = Math.max(0.02, terrainHeightAt(bx, bz));
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const tx = (lx: number, lz: number) => bx + lx * cosY - lz * sinY;
+    const tz = (lx: number, lz: number) => bz + lx * sinY + lz * cosY;
+
+    // Grounded concrete footing + twin steel support columns
+    c.b.add('prop', box(9.2, 1.4, 2.2, bx, gy - 0.85, bz, 0x888d94, yaw), ch);
+    for (const sx of [-3.6, 3.6]) {
+      c.b.add('propMetal', cyl(0.38, 0.46, 13.5, tx(sx, 0), gy - 0.2, tz(sx, 0), 0x4b535c, 8), ch);
+    }
+    // Steel frame housing + catwalk + floodlight bar
+    c.b.add('propMetal', box(15.6, 5.8, 0.85, bx, gy + 11.4, bz, 0x262c34, yaw), ch);
+    c.b.add('propMetal', box(15.8, 0.16, 1.9, bx, gy + 11.15, bz, 0x5c646e, yaw), ch);
+    for (const lx of [-5.2, 0, 5.2]) {
+      c.b.add('emit', box(0.85, 0.18, 0.25, tx(lx, 1.05), gy + 17.35, tz(lx, 1.05), 0xfff0c8, yaw), ch);
+      c.b.add('emit', box(0.85, 0.18, 0.25, tx(lx, -1.05), gy + 17.35, tz(lx, -1.05), 0xfff0c8, yaw), ch);
+    }
+    // Double-sided billboard artwork from ad atlas
+    const col = adIdx % 3;
+    const row = Math.floor(adIdx / 3) % 2;
+    const uv: [number, number, number, number] = [col / 3, row / 2, 1 / 3, 0.5];
+    c.b.add('ad', sign(14.8, 5.1, tx(0, 0.48), gy + 14.3, tz(0, 0.48), yaw, uv), ch);
+    c.b.add('ad', sign(14.8, 5.1, tx(0, -0.48), gy + 14.3, tz(0, -0.48), yaw + Math.PI, uv), ch);
+    c.world.addBox(bx - 4.4, bx + 4.4, bz - 1.4, bz + 1.4, gy + 17.5);
+  }
 }
 
 /** decorative heavy infrastructure inside / around the city */

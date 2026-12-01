@@ -18,6 +18,7 @@ import { microtextures } from './microtextures';
 
 export type VehicleType =
   | 'sedan' | 'sports' | 'suv' | 'pickup' | 'taxi' | 'police' | 'van'
+  | 'ebike' | 'motorcycle' | 'cruiser_moto'
   | 'prop_plane' | 'jet' | 'seaplane' | 'jumbo_jet';
 
 export interface VehicleSpec {
@@ -35,6 +36,7 @@ export interface VehicleSpec {
   seat: [number, number, number];
   radius: number;
   isAircraft?: boolean;
+  isTwoWheeler?: boolean;
   flight?: AircraftSpec;
 }
 
@@ -46,6 +48,9 @@ export const SPECS: Record<VehicleType, VehicleSpec> = {
   taxi: { name: 'Metro Cab', L: 4.7, W: 1.85, wheelR: 0.34, wheelBase: 2.8, maxSpeed: 39, accel: 11, grip: 7, mass: 1450, hp: 110, steer: 0.56, seat: [0.42, 0.7, 0.2], radius: 0.95 },
   police: { name: 'Patrol Cruiser', L: 4.8, W: 1.9, wheelR: 0.35, wheelBase: 2.85, maxSpeed: 50, accel: 14.5, grip: 8, mass: 1700, hp: 140, steer: 0.55, seat: [0.42, 0.7, 0.2], radius: 0.96 },
   van: { name: 'Hauler Van', L: 5.2, W: 2.0, wheelR: 0.38, wheelBase: 3.2, maxSpeed: 33, accel: 8, grip: 5.5, mass: 2800, hp: 170, steer: 0.5, seat: [0.46, 1.2, 1.5], radius: 1.02 },
+  ebike: { name: 'Volt City E-Bike', L: 1.92, W: 0.72, wheelR: 0.34, wheelBase: 1.24, maxSpeed: 24.5, accel: 14.5, grip: 9.4, mass: 115, hp: 58, steer: 0.66, seat: [0, 0.96, -0.14], radius: 0.48, isTwoWheeler: true },
+  cruiser_moto: { name: 'Leonida Iron Cruiser', L: 2.34, W: 0.86, wheelR: 0.33, wheelBase: 1.56, maxSpeed: 54, accel: 19.5, grip: 9.6, mass: 280, hp: 78, steer: 0.62, seat: [0, 0.82, -0.22], radius: 0.54, isTwoWheeler: true },
+  motorcycle: { name: 'Apex RR-1000 Superbike', L: 2.18, W: 0.82, wheelR: 0.33, wheelBase: 1.44, maxSpeed: 74, accel: 26.0, grip: 10.6, mass: 215, hp: 72, steer: 0.64, seat: [0, 0.86, -0.18], radius: 0.52, isTwoWheeler: true },
   prop_plane: {
     name: 'Dodo Classic', L: 8.6, W: 11.4, wheelR: 0.36, wheelBase: 3.4, maxSpeed: 76, accel: 22, grip: 5, mass: 1650, hp: 140, steer: 0.45, seat: [0, 1.25, 0.4], radius: 2.4,
     isAircraft: true,
@@ -545,9 +550,163 @@ function buildAircraft(type: 'prop_plane' | 'jet' | 'seaplane' | 'jumbo_jet', pa
   return model;
 }
 
+function bikeWheelGeo(radius: number, tireW: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const tire = new THREE.TorusGeometry(radius * 0.78, Math.max(0.045, tireW * 0.45), 10, 22);
+  tire.rotateY(Math.PI / 2);
+  parts.push(finish(tire, 0x16181c));
+  const rim = new THREE.TorusGeometry(radius * 0.62, 0.022, 8, 18);
+  rim.rotateY(Math.PI / 2);
+  parts.push(finish(rim, 0xcfd6df));
+  const hub = cyl(radius * 0.18, radius * 0.18, tireW * 0.9, 0, 0, 0, 0x38404a, 10);
+  hub.rotateZ(Math.PI / 2);
+  parts.push(hub);
+  for (let i = 0; i < 6; i++) {
+    const spk = box(0.018, radius * 1.18, 0.022, 0, 0, 0, 0xbec7d2);
+    spk.rotateX((i / 6) * Math.PI);
+    parts.push(spk);
+  }
+  return mergeGeometries(parts, false)!;
+}
+
+function buildTwoWheeler(type: 'ebike' | 'motorcycle' | 'cruiser_moto', paint: number): VehicleModel {
+  const sp = SPECS[type];
+  const g = new THREE.Group();
+  const tilt = new THREE.Group();
+  g.add(tilt);
+
+  const isEbike = type === 'ebike';
+  const isCruiser = type === 'cruiser_moto';
+  const body: THREE.BufferGeometry[] = [];
+  const trim: THREE.BufferGeometry[] = [];
+  const glassGeo: THREE.BufferGeometry[] = [];
+  const white = 0xffffff;
+  const frontZ = sp.wheelBase * 0.5;
+  const rearZ = -sp.wheelBase * 0.5;
+  const wr = sp.wheelR;
+
+  if (isEbike) {
+    // Sleek urban commuter e-bike tubular diamond frame + integrated downtube battery
+    body.push(box(0.08, 0.09, 0.86, 0, 0.68, -0.02, white, 0, 0.34)); // down-tube w/ battery pack
+    body.push(box(0.06, 0.06, 0.72, 0, 0.88, 0.06, white, 0, -0.10)); // top tube
+    body.push(box(0.06, 0.54, 0.06, 0, 0.62, -0.22, white, 0, 0.16)); // seat tube
+    body.push(box(0.08, 0.05, 0.58, 0, 0.64, -0.48, white, 0, -0.45)); // rear stays
+    // Front & rear fenders + rear cargo rack
+    body.push(box(0.10, 0.04, 0.44, 0, wr * 2.08, rearZ + 0.06, white));
+    trim.push(box(0.18, 0.04, 0.46, 0, 0.78, rearZ + 0.04, 0x1a1e24));
+    // Crankset, pedals, chainstay & rear hub motor
+    trim.push(cyl(0.11, 0.11, 0.06, 0, 0.36, -0.16, 0x262b32, 12));
+    trim.push(box(0.24, 0.04, 0.05, 0, 0.36, -0.16, 0x2e343c));
+    // Padded ergonomic saddle
+    trim.push(box(0.18, 0.07, 0.28, 0, 0.94, -0.22, 0x181a1e));
+    // Front fork, stem & commuter handlebars
+    trim.push(box(0.14, 0.66, 0.05, 0, 0.68, frontZ - 0.10, 0x22262e, 0, -0.24));
+    trim.push(box(0.64, 0.04, 0.04, 0, 1.04, frontZ - 0.22, 0x1e2228));
+    // Subtle translucent acrylic battery badge
+    glassGeo.push(finish(box(0.09, 0.05, 0.24, 0, 0.70, 0.04, 0x38bdf8, 0, 0.34), white));
+  } else if (isCruiser) {
+    // Classic V-twin Chrome Cruiser: long raked fork, teardrop fuel tank, low stitched saddle, dual chrome pipes
+    body.push(box(0.36, 0.24, 0.62, 0, 0.86, 0.14, white)); // teardrop fuel tank
+    body.push(box(0.22, 0.08, 0.56, 0, 0.66, rearZ + 0.08, white)); // deep rear fender
+    body.push(box(0.18, 0.07, 0.48, 0, 0.64, frontZ - 0.06, white)); // front fender
+    // V-twin engine block + cooling fins + chrome side covers
+    trim.push(box(0.36, 0.38, 0.52, 0, 0.48, -0.02, 0x22262c));
+    trim.push(box(0.42, 0.20, 0.36, 0, 0.46, 0.02, 0xcad2dc));
+    // Twin swept chrome exhaust pipes along lower sides
+    for (const s of [-1, 1]) {
+      const pipe = cyl(0.042, 0.048, 1.18, 0, 0, 0, 0xd4dce6, 10);
+      pipe.rotateX(Math.PI / 2);
+      pipe.translate(s * 0.24, 0.34, -0.32);
+      trim.push(pipe);
+    }
+    // Low sculpted cruiser saddle + passenger pillion + sissy bar
+    trim.push(box(0.34, 0.10, 0.56, 0, 0.74, -0.34, 0x1a1412));
+    trim.push(box(0.24, 0.34, 0.05, 0, 0.92, -0.68, 0xc8d0da));
+    // Raked telescopic chrome forks + wide swept cruiser handlebars
+    for (const s of [-0.11, 0.11]) {
+      trim.push(box(0.05, 0.78, 0.05, s, 0.70, frontZ - 0.16, 0xd4dce6, 0, -0.40));
+    }
+    trim.push(box(0.82, 0.045, 0.05, 0, 1.08, frontZ - 0.38, 0xd0d8e2));
+    glassGeo.push(finish(box(0.38, 0.28, 0.04, 0, 1.12, frontZ - 0.32, 0xcce8ff, 0, -0.28), white));
+  } else {
+    // Apex RR-1000 Superbike: aggressive aero front fairing, sculpted tank, underbelly cowl, high tail, tinted windscreen
+    body.push(box(0.42, 0.46, 0.76, 0, 0.76, frontZ - 0.24, white)); // aero nose fairing
+    body.push(box(0.38, 0.26, 0.62, 0, 0.88, 0.06, white)); // sculpted race fuel tank
+    body.push(box(0.36, 0.22, 0.82, 0, 0.36, -0.02, white)); // lower aero bellypan
+    body.push(box(0.28, 0.16, 0.64, 0, 0.90, rearZ + 0.06, white, 0, -0.22)); // upswept race tail
+    // Exposed aluminum twin-spar frame, engine, swingarm, clip-on bars, titanium exhaust
+    trim.push(box(0.36, 0.34, 0.68, 0, 0.56, -0.04, 0x20242b));
+    trim.push(box(0.26, 0.10, 0.58, 0, 0.40, rearZ + 0.26, 0x626b78));
+    trim.push(box(0.28, 0.08, 0.42, 0, 0.82, -0.24, 0x16181c)); // sport saddle
+    for (const s of [-0.11, 0.11]) {
+      trim.push(box(0.05, 0.66, 0.05, s, 0.66, frontZ - 0.12, 0xd8a836, 0, -0.28)); // gold USD forks
+    }
+    trim.push(box(0.66, 0.045, 0.05, 0, 0.96, frontZ - 0.30, 0x1a1e24));
+    const ex = cyl(0.055, 0.065, 0.68, 0, 0, 0, 0x8b95a2, 10);
+    ex.rotateX(Math.PI / 2 - 0.24);
+    ex.translate(0.24, 0.52, -0.44);
+    trim.push(ex);
+    // Smoked aero bubble windscreen
+    glassGeo.push(finish(box(0.34, 0.26, 0.34, 0, 1.06, frontZ - 0.28, 0x142230, 0, -0.58), white));
+  }
+
+  const bodyMesh = new THREE.Mesh(mergeGeometries(body, false)!, paintMat(paint));
+  bodyMesh.castShadow = true;
+  tilt.add(bodyMesh);
+  const glass = new THREE.Mesh(mergeGeometries(glassGeo, false)!, glassMat);
+  glass.castShadow = false;
+  tilt.add(glass);
+  const trimMesh = new THREE.Mesh(mergeGeometries(trim, false)!, trimMat);
+  trimMesh.castShadow = true;
+  tilt.add(trimMesh);
+
+  // LED Headlight & Crimson Taillight
+  const headY = isEbike ? 0.96 : isCruiser ? 0.90 : 0.86;
+  const headMesh = new THREE.Mesh(box(isEbike ? 0.10 : 0.24, 0.11, 0.06, 0, headY, frontZ + 0.02, white), headMat);
+  const tail = new THREE.Mesh(box(isEbike ? 0.10 : 0.22, 0.08, 0.06, 0, headY - 0.04, rearZ - 0.18, white), tailDim);
+  tilt.add(headMesh, tail);
+
+  // Two sculpted inline wheels parented to tiltGroup so the whole bike + wheels bank realistically into turns!
+  const wheels: VehicleModel['wheels'] = [];
+  const wg = bikeWheelGeo(wr, isEbike ? 0.075 : isCruiser ? 0.15 : 0.16);
+  for (const [wz, fr] of [[frontZ, true], [rearZ, false]] as [number, boolean][]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, wr, wz);
+    const spin = new THREE.Group();
+    const m = new THREE.Mesh(wg, wheelMat);
+    m.castShadow = true;
+    spin.add(m);
+    pivot.add(spin);
+    tilt.add(pivot);
+    wheels.push({ pivot, spin, front: fr, mesh: m, glbWheel: null });
+  }
+
+  // Ground contact shadow + road headlight beam
+  const vShadow = new THREE.Mesh(new THREE.PlaneGeometry(sp.W * 1.4, sp.L * 1.1), getVehicleShadowMat());
+  vShadow.rotation.x = -Math.PI / 2;
+  vShadow.position.set(0, 0.032, 0);
+  vShadow.renderOrder = 1;
+  g.add(vShadow);
+
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 12), beamMaterial);
+  beam.rotation.x = -Math.PI / 2;
+  beam.position.set(0, 0.06, sp.L / 2 + 5.5);
+  beam.visible = false;
+  g.add(beam);
+
+  return {
+    group: g, body: bodyMesh, glass, wheels, tail, beam, bar: null, driver: null,
+    parts: [bodyMesh, trimMesh, glass], dented: false, paint, tiltGroup: tilt,
+    glbShell: null, vehicleType: type, glbModeUsed: isGlbWorldMode(), glbSource: 'two_wheeler',
+  };
+}
+
 export function buildVehicle(type: VehicleType, paint: number, allowHeroSite = false): VehicleModel {
   if (type === 'prop_plane' || type === 'jet' || type === 'seaplane' || type === 'jumbo_jet') {
     return buildAircraft(type, paint);
+  }
+  if (type === 'ebike' || type === 'motorcycle' || type === 'cruiser_moto') {
+    return buildTwoWheeler(type, paint);
   }
   const sp = SPECS[type];
   const pf = PROF[PMAP[type]];
@@ -744,6 +903,7 @@ export function upgradeVehicleToGlb(
   allowHeroSite = true,
 ): boolean {
   const sp = SPECS[type];
+  if (sp.isTwoWheeler) return false;
   const wantHero = hdGlbMode && allowHeroSite;
   const desiredSrc = sp.isAircraft
     ? desiredAircraftGlbSource(type, hdGlbMode)

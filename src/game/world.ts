@@ -16,8 +16,8 @@ export interface Collider {
 }
 
 const CELL = 32;
-// Supports -16km..+16km cleanly without key collisions (including off-map interiors at +6400)
-const key = (cx: number, cz: number) => (cx + 1024) * 4096 + (cz + 1024);
+// Supports -65km..+65km cleanly without key collisions (15x15 mile world ±12000 + off-map interiors at +16400)
+const key = (cx: number, cz: number) => (cx + 2048) * 8192 + (cz + 2048);
 
 export interface PushOut {
   x: number;
@@ -81,6 +81,14 @@ export class World {
             'display_car',
             'guardrail',
             'tree',
+            'gantry',
+            'pillar',
+            'windmill',
+            'haybale',
+            'tractor',
+            'lifeguard',
+            'fence',
+            'livestock',
           ])
         : null;
     for (let iter = 0; iter < 2; iter++) {
@@ -91,13 +99,20 @@ export class World {
           for (let i = 0; i < arr.length; i++) {
             const c = arr[i];
             if (airborne) {
-              // Airborne planes only collide with genuine tall solid structures (buildings/towers/pylons)
-              if (c.h <= Math.max(4.5, y + 0.45) || c.minY > y + 2.4) continue;
+              // Airborne aircraft ONLY collide with genuine massive solid buildings/towers
+              // (footprint >= 7.5m x 7.5m and height >= 12m), never thin poles, antennas, cranes, or highway decks.
+              if (c.type !== 0) continue;
+              const bw = c.maxX - c.minX;
+              const bd = c.maxZ - c.minZ;
+              if (bw < 7.5 || bd < 7.5 || c.h < 12) continue;
+              if (c.h <= y + 1.2 || c.minY > y + 2.8) continue;
               if (c.tag && AIRBORNE_SKIP_TAGS!.has(c.tag)) continue;
+              // Inset footprint slightly so flying close past facades never snags invisible padding
+              if (x + r < c.minX + 1.1 || x - r > c.maxX - 1.1 || z + r < c.minZ + 1.1 || z - r > c.maxZ - 1.1) continue;
             } else {
               if (c.h <= y + 0.05 || c.minY > y + 1.65) continue;
+              if (x + r < c.minX || x - r > c.maxX || z + r < c.minZ || z - r > c.maxZ) continue;
             }
-            if (x + r < c.minX || x - r > c.maxX || z + r < c.minZ || z - r > c.maxZ) continue;
             if (c.type === 1) {
               const dx = x - c.x, dz = z - c.z;
               const rr = r + c.r;

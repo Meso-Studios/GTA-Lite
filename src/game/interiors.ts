@@ -30,7 +30,9 @@ export type IndoorNpcRole =
   | 'nurse'
   | 'patient'
   | 'chef'
-  | 'attendant';
+  | 'attendant'
+  | 'family_parent'
+  | 'family_kid';
 
 export interface IndoorNpcSpot {
   x: number;
@@ -90,11 +92,11 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intFloorWood', floorTint: 0xdcc6a8, wallCol: 0xf3f5f7, ceilCol: 0xfafbfc,
     beamMat: 'propMetal', beamCol: 0x626b75, warmTint: 0xf6f9ff, shadeCol: 0x3b4d63,
   },
-  // Luxury Boutique Hotel Floor (Reference Photo 1: Slatted Oak Suite 401 + En-Suite Bath + Suite 402 + Corridor)
+  // Multi-Story Apartment Building (4 Floors: 1F Lobby + 2F/3F Suites w/ Walk-Out Balconies + 4F Accessible Rooftop Terrace, Stairwell + Elevator!)
   apartment: {
-    w: 24, d: 20, h: 3.45, mezzY: 2.55, mezzDepth: 0, stairSide: 'right',
-    hasEscalator: false, hasBasement: true, basementSide: 'right', basementZ0: -7.6,
-    floorMat: 'intFloorWood', floorTint: 0xd8c3a5, wallCol: 0xf5f2ec, ceilCol: 0xfdfcfa,
+    w: 24, d: 20, h: 15.8, mezzY: 3.61, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intFloorWood', floorTint: 0xd8c3a5, wallCol: 0xf5f2ec, ceilCol: 0xbae6fd,
     beamMat: 'intWood', beamCol: 0x8a6847, warmTint: 0xfff1dc, shadeCol: 0xd6c8b4,
   },
   // Bright Modern San Nova PD Precinct (Public Lobby + Squad Room + Enclosed Holding Cells + Basement Armory)
@@ -146,7 +148,41 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intMarble', floorTint: 0xf7f8fa, wallCol: 0xf6f8fa, ceilCol: 0xfcfdfe,
     beamMat: 'propMetal', beamCol: 0x3b4450, warmTint: 0xf8fbff, shadeCol: 0x243448,
   },
+  // 750-Foot Cathedral of Commerce (6 Navigable Floors: 1F-2F Mall Concourse, 3F-4F Corporate Meeting Suites, 5F Sky Apartments & Balconies, 6F Penthouse Observatory, Elevator + Long 6-Floor Stairwell)
+  cathedral: {
+    w: 32, d: 26, h: 22.8, mezzY: 3.81, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intMarble', floorTint: 0xf5f3ee, wallCol: 0xf2f5f9, ceilCol: 0xf8fbff,
+    beamMat: 'propMetal', beamCol: 0x334155, warmTint: 0xf8fbff, shadeCol: 0x38bdf8,
+  },
+  // 3-Story Furnished Suburban Family Home (1F Living + Dining + Kitchen, 2F Master & Kids Bedrooms, 3F Attic Study Loft + Family Members)
+  house: {
+    w: 20, d: 18, h: 10.6, mezzY: 3.41, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intFloorWood', floorTint: 0xdeb88a, wallCol: 0xf8f3ea, ceilCol: 0xfdfbf7,
+    beamMat: 'intWood', beamCol: 0x7c5434, warmTint: 0xfff2dc, shadeCol: 0xc89254,
+  },
+  // FreshMart 24/7 Grocery Supermarket (Stocked Aisles, Produce Market, Glass Beverage Coolers, Deli Counter & Checkout Lanes)
+  grocery: {
+    w: 26, d: 20, h: 4.4, mezzY: 2.8, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0xf3f5f7, wallCol: 0xf6f8f5, ceilCol: 0xfcfdfc,
+    beamMat: 'propMetal', beamCol: 0x4b5563, warmTint: 0xf9fff8, shadeCol: 0x16a34a,
+  },
+  // San Nova Cycles & Moto Showroom (Elevated E-Bike, Cruiser & Superbike Display Pedestals, Gear Wall & Service Counter)
+  bikeshop: {
+    w: 26, d: 20, h: 4.8, mezzY: 2.9, mezzDepth: 0, stairSide: 'left',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0xe6eaef, wallCol: 0xf0f3f7, ceilCol: 0xf8fafc,
+    beamMat: 'propMetal', beamCol: 0x262f3b, warmTint: 0xf5f9ff, shadeCol: 0xf97316,
+  },
 };
+
+export interface RoomElevatorSpec {
+  x: number;
+  z: number;
+  floors: { floor: number; label: string; y: number }[];
+}
 
 export interface Room {
   id: number;
@@ -157,6 +193,10 @@ export interface Room {
   w: number;
   d: number;
   h: number;
+  totalFloors: number;
+  floorHeight: number;
+  floorLabels?: string[];
+  elevatorPos?: RoomElevatorSpec;
   spawn: { x: number; z: number; yaw: number };
   exit: { x: number; z: number; yaw: number };
   exits: InteriorExitSpec[];
@@ -179,13 +219,13 @@ export function buildInteriors(c: BCtx): Room[] {
   const kinds: Door['kind'][] = [
     'shop', 'diner', 'office', 'apartment', 'bank',
     'police', 'hospital', 'gun', 'garage', 'parking',
-    'casino', 'dealership',
+    'casino', 'dealership', 'cathedral', 'house', 'grocery', 'bikeshop',
   ];
   let idx = 0;
   for (const kind of kinds) {
     for (let variant = 0; variant < 2; variant++) {
-      const cx = 6400 + (idx % 6) * 60;
-      const cz = 6400 + Math.floor(idx / 6) * 60;
+      const cx = 16400 + (idx % 6) * 60;
+      const cz = 16400 + Math.floor(idx / 6) * 60;
       rooms.push(buildRoom(c, kind, cx, cz, idx, variant));
       idx++;
     }
@@ -966,6 +1006,141 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
 
   let vaultPos: { x: number; z: number } | undefined;
   let tellerPos: { x: number; z: number } | undefined;
+  let elevatorPos: RoomElevatorSpec | undefined;
+  let totalFloors = spec.mezzDepth > 0 || kind === 'hospital' ? 2 : 1;
+  let floorHeight = spec.mezzDepth > 0 ? Math.max(2.6, MEZZ_Y - FLOOR_Y) : 3.4;
+  let floorLabels: string[] | undefined;
+
+  // Reusable multi-story stacked slab, continuous switchback stairwell & glass elevator core builder
+  const buildMultiStoryCore = (
+    numFloors: number,
+    flH: number,
+    stairX0: number,
+    hasElevator: boolean,
+    labels: string[],
+    slabMat: 'intMarble' | 'intFloorWood' | 'intTile',
+    slabTint: number,
+  ) => {
+    totalFloors = numFloors;
+    floorHeight = flH;
+    floorLabels = labels;
+    const stairRightX = RW / 2 - 0.25;
+    const stairMidX = (stairX0 + stairRightX) / 2;
+    const laneGap = 0.24;
+    const laneA0 = stairX0 + 0.15;
+    const laneA1 = stairMidX - laneGap / 2;
+    const laneB0 = stairMidX + laneGap / 2;
+    const laneB1 = stairRightX - 0.12;
+    const fz0 = -Math.min(5.6, RD * 0.24);
+    const fz1 = Math.min(5.6, RD * 0.24);
+
+    // 1. Stacked Floor Slabs (Floors 2..numFloors) with clean stairwell shaft cutout on the East wing
+    for (let fl = 2; fl <= numFloors; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * flH;
+      const isRoof = kind === 'apartment' && fl === numFloors;
+      const mat = isRoof ? 'intTile' : slabMat;
+      const tint = isRoof ? 0xd8dce2 : slabTint;
+      // Main floor plate (x: -RW/2+0.22 .. stairX0)
+      const mainW = stairX0 - (-RW / 2 + 0.22);
+      const mainCx = (-RW / 2 + 0.22 + stairX0) / 2;
+      B('intWood', mainW, 0.22, RD - 0.44, mainCx, fy - 0.22, 0, 0x4b5563);
+      c.b.add(
+        mat,
+        flat(cx - RW / 2 + 0.22, cz - RD / 2 + 0.22, cx + stairX0, cz + RD / 2 - 0.22, fy, (x, z) => [(x - cx) / 2.4, (z - cz) / 2.4], tint),
+        ch,
+      );
+      mezzList.push({ x0: cx - RW / 2 + 0.22, x1: cx + stairX0 + 0.12, z0: cz - RD / 2 + 0.22, z1: cz + RD / 2 - 0.22, y: fy });
+
+      // North & South stairwell landings bridging stairwell flights straight into the floor plate
+      const landW = stairRightX - stairX0;
+      const landCx = (stairX0 + stairRightX) / 2;
+      const northD = fz0 - (-RD / 2 + 0.24);
+      const northCz = (-RD / 2 + 0.24 + fz0) / 2;
+      B('prop', landW, 0.22, northD, landCx, fy - 0.22, northCz, 0x64748b);
+      c.b.add('intTile', flat(cx + stairX0, cz - RD / 2 + 0.24, cx + stairRightX, cz + fz0, fy, (x, z) => [(x - cx) / 2, (z - cz) / 2], 0xe2e8f0), ch);
+      mezzList.push({ x0: cx + stairX0 - 0.1, x1: cx + stairRightX, z0: cz - RD / 2 + 0.24, z1: cz + fz0 + 0.15, y: fy });
+
+      const southD = RD / 2 - 0.24 - fz1;
+      const southCz = (fz1 + RD / 2 - 0.24) / 2;
+      B('prop', landW, 0.22, southD, landCx, fy - 0.22, southCz, 0x64748b);
+      c.b.add('intTile', flat(cx + stairX0, cz + fz1, cx + stairRightX, cz + RD / 2 - 0.24, fy, (x, z) => [(x - cx) / 2, (z - cz) / 2], 0xe2e8f0), ch);
+      mezzList.push({ x0: cx + stairX0 - 0.1, x1: cx + stairRightX, z0: cz + fz1 - 0.15, z1: cz + RD / 2 - 0.24, y: fy });
+
+      // Safety glass/steel guardrail along the inner stairwell opening on upper floors
+      B('glass', 0.05, 0.94, fz1 - fz0, stairX0, fy + 0.04, 0, 0xbae6fd);
+      B('propMetal', 0.09, 0.06, fz1 - fz0 + 0.1, stairX0, fy + 0.98, 0, 0x334155);
+      P(0.14, 1.0, fz1 - fz0, stairX0, fy, 0);
+
+      // Glowing floor plaque & stairwell overhead light
+      B('propMetal', 0.12, 0.52, 1.2, stairRightX - 0.08, fy + 1.65, fz0 - 1.1, 0x1e293b);
+      B('emit', 0.06, 0.16, 0.85, stairRightX - 0.14, fy + 1.82, fz0 - 1.1, fl === numFloors ? 0xfacc15 : 0x38bdf8);
+    }
+
+    // 2. Continuous Switchback Walkable Stairwell Flights (1F -> 2F -> ... -> numFloors!)
+    const stepsPerFlight = 15;
+    for (let fl = 1; fl < numFloors; fl++) {
+      const y0 = FLOOR_Y + (fl - 1) * flH;
+      const y1 = FLOOR_Y + fl * flH;
+      const goingNorth = fl % 2 === 1; // Odd floors climb South->North on inner lane; even floors climb North->South on outer lane
+      const lx0 = goingNorth ? laneA0 : laneB0;
+      const lx1 = goingNorth ? laneA1 : laneB1;
+      const lcx = (lx0 + lx1) / 2;
+      const lw = lx1 - lx0;
+      const stepD = (fz1 - fz0) / stepsPerFlight;
+      const stepH = (y1 - y0) / stepsPerFlight;
+      const treadCol = kind === 'house' ? 0x8b623e : 0x94a3b8;
+      const treadMat = kind === 'house' ? 'intWood' : 'propMetal';
+      for (let i = 0; i < stepsPerFlight; i++) {
+        const tz = goingNorth ? fz1 - stepD * (i + 0.5) : fz0 + stepD * (i + 0.5);
+        const th = stepH * (i + 1);
+        B(treadMat, lw, Math.min(0.28, th + 0.14), stepD + 0.05, lcx, y0 + th - Math.min(0.28, th + 0.14), tz, treadCol);
+      }
+      // Sloped steel handrails along stair flight
+      const runZ = fz1 - fz0;
+      const slopeLen = Math.hypot(runZ, flH);
+      const pitch = Math.atan2(flH, runZ) * (goingNorth ? 1 : -1);
+      for (const rx of [lx0 + 0.04, lx1 - 0.04]) {
+        c.b.add(
+          'propMetal',
+          finish(new THREE.BoxGeometry(0.06, 0.06, slopeLen), 0x334155, {
+            x: cx + rx, y: (y0 + y1) / 2 + 0.92, z: cz + (fz0 + fz1) / 2, rx: pitch,
+          }),
+          ch,
+        );
+      }
+      stairsList.push({
+        x0: cx + lx0,
+        x1: cx + lx1,
+        z0: cz + fz0,
+        z1: cz + fz1,
+        y0,
+        y1,
+        axis: 'z',
+        dir: goingNorth ? -1 : 1,
+      });
+    }
+
+    // 3. Working Glass & Brushed-Steel Elevator Bank on North Wall
+    if (hasElevator) {
+      const elX = -1.8;
+      const elZ = -RD / 2 + 0.65;
+      const floors: { floor: number; label: string; y: number }[] = [];
+      for (let fl = 1; fl <= numFloors; fl++) {
+        const fy = FLOOR_Y + (fl - 1) * flH;
+        floors.push({ floor: fl, label: labels[fl - 1] ?? `Floor ${fl}`, y: fy });
+        // Twin brushed-steel elevator doors + illuminated call button panel & digital floor indicator
+        B('propMetal', 2.4, 2.38, 0.18, elX, fy, elZ, 0x94a3b8);
+        B('propMetal', 0.05, 2.35, 0.22, elX, fy, elZ + 0.04, 0x334155);
+        B('propMetal', 2.65, 0.16, 0.26, elX, fy + 2.38, elZ, 0x475569);
+        B('emit', 0.72, 0.22, 0.06, elX, fy + 2.62, elZ + 0.08, 0x38bdf8);
+        // Illuminated button console beside elevator door
+        B('propMetal', 0.28, 0.62, 0.08, elX + 1.52, fy + 1.05, elZ + 0.06, 0x1e293b);
+        B('emit', 0.12, 0.12, 0.05, elX + 1.52, fy + 1.38, elZ + 0.10, 0x22c55e);
+        B('emit', 0.12, 0.12, 0.05, elX + 1.52, fy + 1.20, elZ + 0.10, 0xfacc15);
+      }
+      elevatorPos = { x: cx + elX, z: cz + elZ + 1.55, floors };
+    }
+  };
 
   // =========================================================================
   // BESPOKE ARCHITECTURAL FLOORPLANS FOR EVERY SINGLE BUILDING KIND
@@ -1212,160 +1387,500 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     }
   } else if (kind === 'apartment') {
     // -----------------------------------------------------------------------
-    // LUXURY HOTEL FLOOR & SUITES — MODELED DIRECTLY ON REFERENCE PHOTO 1
-    // Central Hotel Corridor (x: -2.0 .. +2.0) + Elevator Lobby + Room Doors 401/402
-    // West Wing (x: -11.8 .. -2.0): Suite 401 (Master Bedroom w/ Vertical Oak Slat Headboard Wall,
-    //   Backlit Warm Glow, Dual Matte-Black Rod Pendant Milk-Glass Globes, King Platform Bed w/
-    //   Crisp White Duvet + 6 Pillows, Floor-to-Ceiling White Multi-Pane French Balcony Doors,
-    //   Pleated Grey Curtains & Sheers, Warm Pelmet Cove, Sunlit Floor Light-Bars, Oak Chair,
-    //   Marble Console + Enclosed En-Suite Marble Bathroom w/ Walk-in Glass Shower!)
-    // East Wing (x: +2.0 .. +11.8): Suite 402 (Corner Lounge + Second Bedroom Suite) + Basement Stairs
+    // MULTI-STORY APARTMENT BUILDING (4 FLOORS: LOBBY + BALCONY SUITES + ACCESSIBLE ROOFTOP!)
+    // Connected by BOTH a full walkable 4-story stairwell AND a working elevator with floor buttons!
     // -----------------------------------------------------------------------
+    const FL_H = 3.35;
+    buildMultiStoryCore(
+      4,
+      FL_H,
+      6.6,
+      true,
+      ['1F · Main Lobby & Mailroom', '2F · Balcony Apartments', '3F · Upper Balcony Suites', '4F · Rooftop Terrace'],
+      'intFloorWood',
+      0xd8c3a5,
+    );
 
-    // Central Hotel Corridor with warm woven runner & recessed ceiling downlights
-    addFloorFinish('carpet', -2.0, -RD / 2 + 0.3, 2.0, RD / 2 - 0.3, 0x847e76, 1.8);
-    addFloorFinish('carpet2', -1.25, -RD / 2 + 0.8, 1.25, RD / 2 - 1.2, 0x625c55, 1.6, FLOOR_Y + 0.015);
-    for (const lz of [-6.8, -2.2, 2.4, 7.0]) {
-      addLedTroffer(0, lz, RH, 0.65, 0.65, 0xfff3de);
+    // === 1F: APARTMENT LOBBY, CONCIERGE & BRASS MAILROOM ===
+    addFloorFinish('intMarble', -11.7, -9.7, 6.4, 9.7, 0xf2eee6, 2.0, FLOOR_Y + 0.015);
+    addCurtainWallX(-11.2, -1.5, RD / 2 - 0.22, FLOOR_Y + 0.25, FLOOR_Y + 2.85, -1);
+    addCurtainWallX(1.5, 6.2, RD / 2 - 0.22, FLOOR_Y + 0.25, FLOOR_Y + 2.85, -1);
+    addLedTroffer(-6.0, 2.4, FLOOR_Y + FL_H - 0.22, 1.6, 0.55, 0xfff5e4);
+    addLedTroffer(1.2, 2.4, FLOOR_Y + FL_H - 0.22, 1.6, 0.55, 0xfff5e4);
+    addLedTroffer(-2.0, -5.2, FLOOR_Y + FL_H - 0.22, 1.6, 0.55, 0xfff5e4);
+    // Concierge desk & brass apartment mailbox bank
+    B('intWood', 3.8, 1.05, 0.92, -6.2, FLOOR_Y, -3.2, 0x6b4e34);
+    B('intMarble', 3.9, 0.06, 0.98, -6.2, FLOOR_Y + 1.05, -3.2, 0xf6f3ec);
+    P(3.9, 1.1, 1.0, -6.2, FLOOR_Y, -3.2);
+    B('propMetal', 0.24, 1.85, 4.8, -11.55, FLOOR_Y + 0.45, -1.8, 0xb89648); // Brass tenant mailboxes
+    addSofa(-7.4, 5.2, 0, 0x486278, 2.4, FLOOR_Y);
+    B('intMarble', 1.3, 0.42, 0.72, -7.4, FLOOR_Y, 6.6, 0xf4f0e8);
+    addPlant(-10.4, 7.6, FLOOR_Y);
+    addPlant(5.2, 7.6, FLOOR_Y);
+    npcSpots.push({ x: cx - 6.2, z: cz - 4.2, y: FLOOR_Y, yaw: 0, role: 'clerk' });
+    npcSpots.push({ x: cx - 7.4, z: cz + 5.6, y: FLOOR_Y, yaw: 0, role: 'seated' });
+    npcSpots.push({ x: cx + 2.4, z: cz + 3.2, y: FLOOR_Y, yaw: -0.8, role: 'customer' });
+
+    // === 2F & 3F: RESIDENTIAL APARTMENT SUITES WITH WALK-OUT BALCONIES ===
+    for (let fl = 2; fl <= 3; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fy + FL_H - 0.24;
+      addFloorFinish('carpet', -11.6, -5.2, -1.6, 6.8, fl === 2 ? 0xa8a29a : 0x9aa4ae, 1.6, fy + 0.015);
+      // Apartment suite partition wall with framed door
+      addWallZ(-1.6, -5.4, 6.8, ceilY, 0xf5f2ec, {
+        doorZ: 1.8, doorW: 1.04, doorId: `apt_f${fl}_suite`, doorStyle: 'wood', openDir: -1, baseY: fy,
+      });
+      // Walk-out South Apartment Balcony (z: +6.8 .. +9.7) with sliding glass wall & panoramic view!
+      addWallX(-11.6, 6.4, 6.8, ceilY, 0xf2f4f7, {
+        doorX: -5.4, doorW: 1.65, doorId: `apt_f${fl}_balcony`, doorStyle: 'glass', openDir: 1, glassUpper: true, baseY: fy,
+      });
+      addFloorFinish('intTile', -11.6, 6.85, 6.3, 9.7, 0xd4d0c8, 1.5, fy + 0.015);
+      addCurtainWallX(-11.4, 6.2, RD / 2 - 0.22, fy + 1.02, ceilY - 0.05, -1);
+      B('glass', 17.6, 0.96, 0.06, -2.6, fy + 0.04, RD / 2 - 0.34, 0xaedcf2);
+      B('propMetal', 17.6, 0.07, 0.10, -2.6, fy + 1.0, RD / 2 - 0.34, 0x334155);
+      // Balcony bistro table & chairs
+      addModernChair(-8.2, 8.2, 0.6, 0xc89a64, 0x4b5563, fy);
+      addModernChair(-6.2, 8.2, -0.6, 0xc89a64, 0x4b5563, fy);
+      B('propMetal', 0.72, 0.68, 0.72, -7.2, fy, 8.4, 0x475569);
+      addPlant(-10.6, 8.6, fy);
+      addPlant(4.8, 8.6, fy);
+
+      // Furnished bedroom + kitchen/lounge inside suite
+      B('carpet2', 2.0, 0.36, 2.0, -9.8, fy + 0.08, -1.8, fl === 2 ? 0x6e7b88 : 0x7c5a4a);
+      B('prop', 1.94, 0.18, 1.94, -9.8, fy + 0.40, -1.8, 0xfafaf8);
+      P(2.05, 0.65, 2.05, -9.8, fy, -1.8);
+      addSofa(-5.8, 3.8, Math.PI, fl === 2 ? 0x3b5870 : 0x6b4c3b, 2.2, fy);
+      B('intWood', 1.2, 0.42, 0.66, -5.8, fy, 2.2, 0x8a6442);
+      B('intWood', 3.2, 0.88, 0.72, 2.6, fy, -3.6, 0x7c5b3e); // Kitchenette counter
+      B('intMarble', 3.28, 0.06, 0.78, 2.6, fy + 0.88, -3.6, 0xf4f0e8);
+      addLedTroffer(-6.8, 1.2, ceilY, 1.4, 0.5, 0xfff6e6);
+      addLedTroffer(2.2, 1.2, ceilY, 1.4, 0.5, 0xfff6e6);
+      npcSpots.push({ x: cx - 5.8, z: cz + 3.4, y: fy, yaw: Math.PI, role: 'seated' });
+      npcSpots.push({ x: cx + 2.4, z: cz + 2.2, y: fy, yaw: -0.6, role: 'customer' });
     }
-    // Stainless-steel Hotel Elevator Bank at north end of corridor
-    B('propMetal', 1.65, 2.22, 0.14, 0, FLOOR_Y, -RD / 2 + 0.28, 0xb8c0c8);
-    B('propMetal', 0.04, 2.20, 0.16, 0, FLOOR_Y, -RD / 2 + 0.30, 0x4c545c);
-    B('propMetal', 1.85, 0.14, 0.18, 0, FLOOR_Y + 2.22, -RD / 2 + 0.28, 0x767e88);
-    B('emit', 0.42, 0.14, 0.05, 0, FLOOR_Y + 2.48, -RD / 2 + 0.24, 0xffe49c); // Floor indicator 4F
 
-    // Full floor-to-ceiling Hotel Corridor Walls with Suite Doors (401 West, 402 East)
-    addWallZ(-2.0, -RD / 2 + 0.2, RD / 2 - 0.2, RH, 0xf2eee6, {
-      doorZ: 4.4, doorW: 1.06, doorId: 'hotel_suite_401', doorStyle: 'wood', openDir: -1, trimCol: 0x6a4f38,
-    });
-    addWallZ(2.0, -RD / 2 + 0.2, RD / 2 - 0.2, RH, 0xf2eee6, {
-      doorZ: 4.4, doorW: 1.06, doorId: 'hotel_suite_402', doorStyle: 'wood', openDir: 1, trimCol: 0x6a4f38,
-    });
-
-    // === SUITE 401 (WEST WING — EXACT REFERENCE PHOTO 1!) ===
-    // Textured warm-grey woven hotel bedroom carpet (x: -11.8 .. -2.0, z: -2.6 .. +9.8)
-    addFloorFinish('carpet', -11.8, -2.6, -2.05, 9.75, 0xa8a49e, 1.4, FLOOR_Y + 0.015);
-    // Crisp sunlit diagonal light-bars cast across the hotel carpet from the French balcony doors (Ref Photo 1!)
-    for (let sb = 0; sb < 3; sb++) {
-      B('emit', 2.4, 0.008, 0.58, -8.8 + sb * 0.4, FLOOR_Y + 0.019, 1.4 + sb * 0.95, 0xf6f3ec, -0.35);
-    }
-
-    // SUITE 401 FULL-HEIGHT EN-SUITE BATHROOM PARTITION (z = -2.6)
-    addWallX(-11.8, -2.0, -2.6, RH, 0xf5f2ec, {
-      doorX: -4.2, doorW: 0.98, doorId: 'suite_401_bath', doorStyle: 'wood', openDir: -1, trimCol: 0x7c5e42,
-    });
-
-    // ICONIC VERTICAL SLATTED OAK HEADBOARD ACCENT WALL along West Wall (x = -11.72, z = -2.4 .. +4.8 — EXACT REF PHOTO 1!)
-    // Warm golden ambient cove glow sheet directly behind oak slats
-    B('emit', 0.03, RH - FLOOR_Y - 0.18, 6.8, -11.74, FLOOR_Y + 0.08, 1.2, 0xffd699);
-    // 28 individually modeled floor-to-ceiling vertical oak slats!
-    for (let s = 0; s < 28; s++) {
-      const sz = -2.2 + s * 0.245;
-      B('intWood', 0.07, RH - FLOOR_Y - 0.06, 0.095, -11.66, FLOOR_Y, sz, s % 2 === 0 ? 0x9c7652 : 0x8a6442);
-    }
-
-    // KING PLATFORM BED (2.08m × 2.04m, human-scaled 0.56m mattress top — EXACT REF PHOTO 1!)
-    const bedX = -10.52;
-    const bedZ = 1.2;
-    // 4 dark cylindrical legs grounded cleanly on carpet
-    for (const [lx, lz] of [[-0.92, -0.88], [0.92, -0.88], [-0.92, 0.88], [0.92, 0.88]]) {
-      G('propMetal', cyl(0.035, 0.03, 0.14, bedX + lx, FLOOR_Y, bedZ + lz, 0x222428, 8));
-    }
-    // Upholstered warm-grey divan base + padded headboard + plush white duvet
-    B('carpet2', 2.06, 0.26, 2.02, bedX, FLOOR_Y + 0.14, bedZ, 0xa89f96);
-    B('carpet2', 0.14, 1.18, 2.12, -11.55, FLOOR_Y + 0.14, bedZ, 0xb8aea2); // Upholstered headboard
-    B('prop', 2.04, 0.22, 2.00, bedX + 0.02, FLOOR_Y + 0.38, bedZ, 0xfafaf8); // Crisp white mattress & duvet
-    B('prop', 1.65, 0.06, 2.04, bedX + 0.22, FLOOR_Y + 0.56, bedZ, 0xf4f4f2); // Soft duvet fold
-    // 6 layered hotel pillows (2 large back white euro pillows + 2 white pillows + 2 pale slate-blue accent cushions!)
-    for (const pz of [-0.52, 0.52]) {
-      B('prop', 0.22, 0.44, 0.78, -11.32, FLOOR_Y + 0.58, bedZ + pz, 0xf8f8f6, 0.14);
-      B('prop', 0.20, 0.36, 0.68, -11.10, FLOOR_Y + 0.58, bedZ + pz, 0xffffff, 0.18);
-      B('carpet2', 0.16, 0.26, 0.46, -10.90, FLOOR_Y + 0.58, bedZ + pz, 0xa4b4c4, 0.22); // Pale blue-grey bolster cushions!
-    }
-    P(2.14, 0.72, 2.08, bedX, FLOOR_Y, bedZ);
-
-    // DUAL BEDSIDE DARK-WOOD/BRASS NIGHTSTANDS + SUSPENDED MATTE-BLACK ROD MILK-GLASS GLOBE PENDANTS (REF PHOTO 1!)
-    for (const nz of [-0.28, 2.68]) {
-      // Brass open-frame base + dark espresso drawer box
-      for (const [lx, lz] of [[-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24], [0.24, 0.24]]) {
-        B('propMetal', 0.025, 0.36, 0.025, -11.24 + lx, FLOOR_Y, nz + lz, 0xa88652);
+    // === 4F: ACCESSIBLE OPEN-AIR ROOFTOP TERRACE! ===
+    const roofY = FLOOR_Y + 3 * FL_H;
+    // Open sky-blue daylight perimeter vistas wrapping the entire rooftop!
+    addCurtainWallX(-11.6, 11.6, RD / 2 - 0.22, roofY + 1.1, RH - 0.15, -1);
+    addCurtainWallX(-11.6, 11.6, -RD / 2 + 0.22, roofY + 1.1, RH - 0.15, 1);
+    addCurtainWallZ(-RW / 2 + 0.22, -9.6, 9.6, roofY + 1.1, RH - 0.15, 1);
+    // Concrete parapet walls + glass windbreak railing
+    B('prop', 23.4, 1.1, 0.28, 0, roofY, RD / 2 - 0.34, 0xd4d0c8);
+    B('prop', 0.28, 1.1, 19.4, -RW / 2 + 0.34, roofY, 0, 0xd4d0c8);
+    // Rooftop timber pergola, lounge sofas, wooden deck, rooftop bar & potted trees
+    addFloorFinish('intFloorWood', -10.4, -4.6, 4.6, 7.6, 0xb88b5a, 2.2, roofY + 0.018);
+    for (const px of [-9.4, -1.8]) {
+      for (const pz of [-2.4, 4.6]) {
+        B('intWood', 0.22, 2.85, 0.22, px, roofY, pz, 0x6b4a2e);
       }
-      B('intWood', 0.54, 0.20, 0.54, -11.24, FLOOR_Y + 0.36, nz, 0x26201c);
-      // Wall switch plate + matte-black ceiling drop rod + glowing frosted milk-glass globe lamp!
-      B('prop', 0.03, 0.10, 0.24, -11.60, FLOOR_Y + 0.68, nz, 0x8a745c);
-      addGlobePendant(-11.20, nz, RH, FLOOR_Y + 0.96, 0x1a1c20, 0xfff0cc);
-      addLight(-10.6, FLOOR_Y + 1.45, nz);
     }
+    for (let s = 0; s < 8; s++) {
+      B('intWood', 7.8, 0.12, 0.18, -5.6, roofY + 2.85, -2.4 + s * 1.0, 0x7c5838);
+    }
+    B('emit', 7.2, 0.06, 0.06, -5.6, roofY + 2.75, 1.1, 0xffe4a0); // Warm string lights
+    addSofa(-6.8, 2.2, Math.PI / 2, 0xe2dcd0, 2.6, roofY);
+    addSofa(-3.6, 2.2, -Math.PI / 2, 0xe2dcd0, 2.6, roofY);
+    B('intWood', 1.4, 0.44, 0.9, -5.2, roofY, 2.2, 0x6e4e34);
+    B('propMetal', 2.4, 1.15, 1.4, 2.6, roofY, -6.2, 0x94a3b8); // Rooftop HVAC unit
+    addPlant(-10.2, 7.8, roofY);
+    addPlant(4.6, 7.8, roofY);
+    addPlant(-10.2, -6.8, roofY);
+    npcSpots.push({ x: cx - 5.2, z: cz + 4.4, y: roofY, yaw: Math.PI, role: 'customer' });
+    npcSpots.push({ x: cx + 1.8, z: cz + 4.8, y: roofY, yaw: -1.1, role: 'customer' });
+  } else if (kind === 'cathedral') {
+    // -----------------------------------------------------------------------
+    // THE CATHEDRAL OF COMMERCE (750 FT) — 6 NAVIGABLE STACKED FLOORS!
+    // 1F: Grand Mall Concourse & Boutiques
+    // 2F: Upper Mall Stores & Food Court Atrium
+    // 3F: Corporate Company Meeting Rooms & Conference Suites
+    // 4F: Executive Boardrooms & War Rooms
+    // 5F: Sky Apartment Suites & Walk-Out Balconies
+    // 6F: 750-Foot Penthouse Suites, Balconies & Panoramic Observatory
+    // Connected by BOTH a working 6-Floor Glass Elevator AND a Very Long 6-Floor Walkable Stairwell!
+    // -----------------------------------------------------------------------
+    const FL_H = 3.55;
+    buildMultiStoryCore(
+      6,
+      FL_H,
+      9.8,
+      true,
+      [
+        '1F · Grand Mall Concourse',
+        '2F · Upper Mall & Food Court',
+        '3F · Corporate Meeting Rooms',
+        '4F · Executive Boardrooms',
+        '5F · Sky Apartments & Balconies',
+        '6F · 750ft Penthouse & Observatory',
+      ],
+      'intMarble',
+      0xf4f1ea,
+    );
 
-    // FLOOR-TO-CEILING WHITE MULTI-PANE FRENCH BALCONY DOORS + SHEERS + GREY DRAPERY + WARM PELMET COVE (REF PHOTO 1!)
-    const winZ = 9.72;
-    // Warm indirect cove glow strip tucked inside the curtain pelmet
-    B('emit', 6.4, 0.14, 0.12, -6.9, RH - 0.18, winZ - 0.14, 0xffd9a4);
-    B('intCeil', 6.8, 0.22, 0.28, -6.9, RH - 0.22, winZ - 0.32, 0xf7f5f0); // White ceiling pelmet soffit
-    // Bright daylight city balcony backdrop + white 3-panel French doors with muntin grid!
-    B('emit', 5.2, RH - FLOOR_Y - 0.24, 0.04, -6.9, FLOOR_Y + 0.06, winZ + 0.02, 0xe8f3fc);
-    B('glass', 5.2, RH - FLOOR_Y - 0.24, 0.03, -6.9, FLOOR_Y + 0.06, winZ - 0.04, 0xc2dceb);
-    for (const mx of [-9.5, -7.78, -6.02, -4.3]) {
-      B('prop', 0.11, RH - FLOOR_Y - 0.22, 0.10, mx, FLOOR_Y + 0.06, winZ - 0.05, 0xf8f8f6);
-    }
-    for (let gy = 0; gy < 6; gy++) {
-      B('prop', 5.2, 0.04, 0.06, -6.9, FLOOR_Y + 0.38 + gy * 0.44, winZ - 0.06, 0xf8f8f6);
-    }
-    for (let gx = 0; gx < 10; gx++) {
-      B('prop', 0.035, RH - FLOOR_Y - 0.28, 0.05, -9.2 + gx * 0.51, FLOOR_Y + 0.08, winZ - 0.06, 0xf8f8f6);
-    }
-    // Tall floor-to-ceiling pleated grey curtains + inner white sheer panels framing both sides!
-    for (const side of [-1, 1]) {
-      const drX = -6.9 + side * 3.15;
-      for (let fold = 0; fold < 4; fold++) {
-        G('carpet2', cyl(0.11, 0.13, RH - FLOOR_Y - 0.14, drX - side * fold * 0.18, FLOOR_Y, winZ - 0.22, 0xb8b8b6, 10));
+    // === 1F & 2F: MULTI-STORE INDOOR SHOPPING MALL ===
+    for (let fl = 1; fl <= 2; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fy + FL_H - 0.24;
+      addCurtainWallX(-15.2, -1.6, RD / 2 - 0.22, fy + 0.2, ceilY - 0.1, -1);
+      addCurtainWallX(1.6, 9.4, RD / 2 - 0.22, fy + 0.2, ceilY - 0.1, -1);
+      addLedTroffer(-10.2, 2.0, ceilY, 2.0, 0.6, 0xf8fbff);
+      addLedTroffer(-2.0, 2.0, ceilY, 2.0, 0.6, 0xf8fbff);
+      addLedTroffer(5.2, 2.0, ceilY, 2.0, 0.6, 0xf8fbff);
+      addLedTroffer(-6.0, -6.2, ceilY, 2.0, 0.6, 0xf8fbff);
+
+      // 4 Distinct Glass-Fronted Mall Stores lining West & North concourses
+      const storeFronts: [number, number, string, number][] = fl === 1
+        ? [
+            [-11.8, 5.2, 'PONSONBYS LUXURY', 0xd4af37],
+            [-11.8, -3.2, 'IFRUIT TECH HUB', 0x38bdf8],
+            [4.4, -7.8, 'VANGELICO JEWELERS', 0xfacc15],
+            [4.4, 5.2, 'BEAN MACHINE CAFE', 0x22c55e],
+          ]
+        : [
+            [-11.8, 5.2, 'NOVA ATHLETICS', 0xf97316],
+            [-11.8, -3.2, 'FRESHMART EXPRESS', 0x22c55e],
+            [4.4, -7.8, 'SKYLINE BOOKSTORE', 0x60a5fa],
+            [4.4, 5.2, 'MALL FOOD COURT', 0xf43f5e],
+          ];
+
+      for (const [sx, sz, _title, accent] of storeFronts) {
+        // Storefront display counter, glowing fascia sign bar & stocked display tables
+        B('intWood', 4.6, 1.02, 0.88, sx, fy, sz, 0x334155);
+        B('intMarble', 4.7, 0.06, 0.94, sx, fy + 1.02, sz, 0xf8fafc);
+        B('emit', 4.4, 0.14, 0.08, sx, fy + 2.55, sz, accent);
+        B('glass', 4.4, 0.56, 0.78, sx, fy + 1.08, sz, 0xbae6fd);
+        P(4.7, 1.4, 0.96, sx, fy, sz);
+        npcSpots.push({ x: cx + sx, z: cz + sz - 0.95, y: fy, yaw: 0, role: 'clerk' });
       }
-      B('prop', 0.38, RH - FLOOR_Y - 0.14, 0.05, -6.9 + side * 2.48, FLOOR_Y, winZ - 0.18, 0xfafaf8); // Sheer veil
+      // Central Mall Fountain / Atrium Directory Kiosk & Seating
+      G('intMarble', cyl(2.2, 2.4, 0.65, -2.2, fy, 1.2, 0xe8e4dc, 18));
+      G('water', cyl(1.85, 1.85, 0.06, -2.2, fy + 0.64, 1.2, 0x38bdf8, 16));
+      P(4.6, 0.8, 4.6, -2.2, fy, 1.2);
+      addPlant(-7.2, 8.8, fy);
+      addPlant(3.2, 8.8, fy);
+      npcSpots.push({ x: cx - 5.8, z: cz + 1.6, y: fy, yaw: 0.7, role: 'customer' });
+      npcSpots.push({ x: cx + 2.2, z: cz + 0.8, y: fy, yaw: -1.1, role: 'customer' });
+      npcSpots.push({ x: cx - 2.4, z: cz + 6.4, y: fy, yaw: Math.PI, role: 'guard' });
     }
 
-    // Natural oak curved accent chair + white marble-top console dresser in Suite 401 (Ref Photo 1!)
-    addModernChair(-4.2, 7.6, -2.5, 0xc8a47c, 0x825d3c);
-    B('intWood', 1.85, 0.78, 0.52, -7.0, FLOOR_Y, -2.18, 0x8c6848);
-    B('intMarble', 1.90, 0.05, 0.56, -7.0, FLOOR_Y + 0.78, -2.18, 0xf8f6f2);
-    B('propMetal', 1.32, 0.76, 0.05, -7.0, FLOOR_Y + 1.25, -2.46, 0x1e2228); // Wall-mounted smart TV
-    P(1.9, 0.85, 0.58, -7.0, FLOOR_Y, -2.18);
-    addLedTroffer(-6.8, 3.2, RH, 1.1, 0.5, 0xfff8ee);
-    addLedTroffer(-6.8, 7.2, RH, 1.1, 0.5, 0xfff8ee);
+    // === 3F & 4F: CORPORATE COMPANY MEETING ROOMS & EXECUTIVE BOARDROOMS ===
+    for (let fl = 3; fl <= 4; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fy + FL_H - 0.24;
+      addFloorFinish('carpet', -15.6, -12.4, 9.6, 12.4, fl === 3 ? 0x475569 : 0x3b4d63, 1.8, fy + 0.015);
+      addCurtainWallZ(-RW / 2 + 0.22, -10.5, 10.5, fy + 0.3, ceilY - 0.1, 1);
+      addCurtainWallX(-14.5, 8.8, RD / 2 - 0.22, fy + 0.3, ceilY - 0.1, -1);
 
-    // EN-SUITE MARBLE BATHROOM FOR SUITE 401 (x: -11.8 .. -2.0, z: -9.8 .. -2.6)
-    addFloorFinish('intMarble', -11.7, -9.7, -2.1, -2.65, 0xf4f2ee, 1.8, FLOOR_Y + 0.015);
-    addLedTroffer(-6.8, -6.2, RH, 1.2, 0.48, 0xf8fbff);
-    // Double marble vanity + backlit vanity mirror
-    B('intWood', 2.4, 0.82, 0.58, -6.8, FLOOR_Y, -9.35, 0x7c5d40);
-    B('intMarble', 2.46, 0.06, 0.62, -6.8, FLOOR_Y + 0.82, -9.35, 0xfaf8f5);
-    B('emit', 2.15, 0.96, 0.04, -6.8, FLOOR_Y + 1.15, -9.68, 0xeef6fc);
-    B('glass', 2.08, 0.88, 0.03, -6.8, FLOOR_Y + 1.19, -9.64, 0xc8dce8);
-    // Walk-in glass rain shower (west corner) + porcelain toilet (east corner)
-    B('intTile', 2.2, 0.06, 2.2, -10.5, FLOOR_Y + 0.02, -8.5, 0xe8ecf0);
-    B('glass', 0.04, 2.15, 2.2, -9.4, FLOOR_Y + 0.06, -8.5, 0xc2dce8);
-    B('propMetal', 0.04, 0.04, 0.42, -11.4, FLOOR_Y + 2.18, -8.5, 0xc8d0d8);
-    G('propMetal', cyl(0.14, 0.14, 0.03, -11.15, FLOOR_Y + 2.14, -8.5, 0xd4dce4, 12)); // Rain showerhead
-    B('prop', 0.44, 0.42, 0.56, -3.2, FLOOR_Y, -9.2, 0xfafaf8);
-    B('prop', 0.46, 0.42, 0.22, -3.2, FLOOR_Y + 0.42, -9.45, 0xfafaf8);
+      // 2 Glass-Walled Corporate Meeting Rooms along the West Panoramic Curtain Wall
+      for (const [rz0, rz1, doorZ, idSuf] of [[-11.2, -1.0, -5.8, 'A'], [1.0, 11.2, 6.2, 'B']] as [number, number, number, string][]) {
+        const midZ = (rz0 + rz1) / 2;
+        addWallZ(-3.2, rz0, rz1, ceilY, 0xe2e8f0, {
+          doorZ, doorW: 1.18, doorId: `cathedral_f${fl}_meet_${idSuf}`, doorStyle: 'glass', openDir: 1, glassUpper: true, baseY: fy,
+        });
+        addWallX(-15.6, -3.2, rz0, ceilY, 0xe2e8f0, { glassUpper: true, baseY: fy });
+        addWallX(-15.6, -3.2, rz1, ceilY, 0xe2e8f0, { glassUpper: true, baseY: fy });
 
-    // === SUITE 402 (EAST WING — DELUXE LOUNGE & CORNER BEDROOM) ===
-    addFloorFinish('carpet', 2.05, -2.6, 11.75, 9.75, 0xb2aba0, 1.5, FLOOR_Y + 0.015);
-    addWallX(2.0, 8.8, -2.6, RH, 0xf5f2ec, { doorX: 4.4, doorW: 0.98, doorId: 'suite_402_bed', doorStyle: 'wood', openDir: -1, trimCol: 0x7c5e42 });
-    addCurtainWallX(3.2, 10.6, 9.72, FLOOR_Y + 0.12, RH - 0.18, -1);
-    addSofa(6.8, 5.2, Math.PI, 0x5c7482, 2.2);
-    B('intWood', 1.25, 0.42, 0.68, 6.8, FLOOR_Y, 3.6, 0x8a6442);
-    addModernChair(9.2, 3.6, -1.6, 0xc89862, 0x6e4e32);
-    addPlant(10.8, 8.6);
-    addLedTroffer(6.8, 4.4, RH, 1.2, 0.5, 0xfff6e6);
-    addLedTroffer(5.8, -6.2, RH, 1.2, 0.5, 0xfff6e6);
-    // Second suite queen bed in back room
-    B('carpet2', 1.8, 0.36, 2.0, 5.6, FLOOR_Y + 0.10, -7.8, 0x8e867c);
-    B('prop', 1.76, 0.18, 1.96, 5.6, FLOOR_Y + 0.42, -7.8, 0xfafaf8);
-    P(1.85, 0.65, 2.05, 5.6, FLOOR_Y, -7.8);
+        // Long Executive Conference Table + 8 Chairs + Wall Presentation Display
+        B('intWood', 2.4, 0.76, 6.2, -9.4, fy, midZ, fl === 3 ? 0x6e4e34 : 0x3b2c20);
+        B('propMetal', 2.48, 0.05, 6.28, -9.4, fy + 0.76, midZ, 0x94a3b8);
+        P(2.5, 0.85, 6.3, -9.4, fy, midZ);
+        for (let ci = 0; ci < 3; ci++) {
+          const czChair = midZ - 2.0 + ci * 2.0;
+          addModernChair(-11.2, czChair, Math.PI / 2, 0x1e293b, 0x475569, fy);
+          addModernChair(-7.6, czChair, -Math.PI / 2, 0x1e293b, 0x475569, fy);
+        }
+        // Giant glowing company presentation screen on north meeting wall
+        B('propMetal', 3.6, 1.85, 0.10, -9.4, fy + 1.05, rz0 + 0.24, 0x181c22);
+        B('emit', 3.38, 1.64, 0.06, -9.4, fy + 1.16, rz0 + 0.30, fl === 3 ? 0x7dd3fc : 0x86efac);
+        addLedTroffer(-9.4, midZ, ceilY, 2.2, 0.6, 0xf8fbff);
+        npcSpots.push({ x: cx - 11.2, z: cz + midZ, y: fy, yaw: Math.PI / 2, role: 'seated' });
+        npcSpots.push({ x: cx - 7.6, z: cz + midZ - 1.8, y: fy, yaw: -Math.PI / 2, role: 'seated' });
+      }
+      // East Reception & Company Breakout Lounge
+      B('intMarble', 4.4, 1.02, 0.88, 3.8, fy, -4.4, 0xf4f1ea);
+      P(4.5, 1.08, 0.95, 3.8, fy, -4.4);
+      addSofa(4.2, 5.6, Math.PI, 0x334155, 2.6, fy);
+      addLedTroffer(3.6, 1.2, ceilY, 1.8, 0.55, 0xf8fbff);
+      npcSpots.push({ x: cx + 3.8, z: cz - 5.4, y: fy, yaw: 0, role: 'clerk' });
+    }
 
-    npcSpots.push({ x: cx - 5.8, z: cz + 4.4, yaw: -1.2, role: 'customer' });
-    npcSpots.push({ x: cx + 6.8, z: cz + 5.2, yaw: Math.PI, role: 'seated' });
-    npcSpots.push({ x: cx + 0.4, z: cz + 2.6, yaw: 0, role: 'attendant' });
+    // === 5F & 6F: SKY APARTMENTS, PENTHOUSE & 750-FOOT OBSERVATORY BALCONIES ===
+    for (let fl = 5; fl <= 6; fl++) {
+      const fy = FLOOR_Y + (fl - 1) * FL_H;
+      const ceilY = fl === 6 ? RH - 0.2 : fy + FL_H - 0.24;
+      addFloorFinish('intFloorWood', -15.6, -12.4, 9.6, 8.6, 0xd8b88c, 2.2, fy + 0.015);
+      // Walk-out Panoramic Sky Balcony along full South & West perimeter (750ft skyline views!)
+      addFloorFinish('intTile', -15.6, 8.65, 9.6, 12.6, 0xcbd5e1, 1.6, fy + 0.016);
+      addWallX(-15.6, 9.6, 8.6, ceilY, 0xf1f5f9, {
+        doorX: -4.2, doorW: 2.0, doorId: `cathedral_f${fl}_balcony`, doorStyle: 'glass', openDir: 1, glassUpper: true, baseY: fy,
+      });
+      addCurtainWallX(-15.4, 9.4, RD / 2 - 0.22, fy + 1.05, ceilY - 0.1, -1);
+      addCurtainWallZ(-RW / 2 + 0.22, -11.5, 11.5, fy + 0.25, ceilY - 0.1, 1);
+      B('glass', 24.8, 1.02, 0.08, -3.0, fy + 0.04, RD / 2 - 0.34, 0xaedcf2);
+      B('propMetal', 24.8, 0.08, 0.12, -3.0, fy + 1.06, RD / 2 - 0.34, 0x1e293b);
+      // Sky balcony seating
+      for (const bx of [-11.5, -5.5, 2.5]) {
+        addModernChair(bx, 10.6, Math.PI, 0xd4a373, 0x334155, fy);
+        addPlant(bx + 2.2, 11.4, fy);
+      }
+
+      if (fl === 5) {
+        // 5F: 2 Luxury Sky Apartment Rooms
+        addWallZ(-3.2, -12.2, 8.6, ceilY, 0xf5f2ec, {
+          doorZ: 1.5, doorW: 1.08, doorId: 'cathedral_f5_apt', doorStyle: 'wood', openDir: -1, baseY: fy,
+        });
+        // West Sky Apt: King bed + lounge + marble island
+        B('carpet2', 2.1, 0.38, 2.1, -11.8, fy + 0.08, -6.2, 0x5c6b7c);
+        B('prop', 2.04, 0.20, 2.04, -11.8, fy + 0.42, -6.2, 0xfafaf8);
+        P(2.15, 0.7, 2.15, -11.8, fy, -6.2);
+        addSofa(-9.6, 3.2, 0, 0x3b5870, 2.4, fy);
+        B('intMarble', 1.4, 0.44, 0.76, -9.6, fy, 4.8, 0xf4f0e8);
+        // East Sky Apt: Dining + Bedroom
+        B('carpet2', 2.0, 0.36, 2.0, 4.2, fy + 0.08, -6.2, 0x7c5c48);
+        B('prop', 1.94, 0.18, 1.94, 4.2, fy + 0.40, -6.2, 0xfafaf8);
+        P(2.05, 0.65, 2.05, 4.2, fy, -6.2);
+        addSofa(3.6, 3.2, Math.PI, 0x6b5b4c, 2.4, fy);
+        addLedTroffer(-9.6, 0.2, ceilY, 1.8, 0.55, 0xfff6e6);
+        addLedTroffer(3.6, 0.2, ceilY, 1.8, 0.55, 0xfff6e6);
+        npcSpots.push({ x: cx - 9.6, z: cz + 3.6, y: fy, yaw: 0, role: 'seated' });
+        npcSpots.push({ x: cx + 3.6, z: cz + 2.8, y: fy, yaw: Math.PI, role: 'customer' });
+      } else {
+        // 6F: Grand 750-Foot Penthouse Observatory & Champagne Lounge
+        addHaloChandelier(-6.0, 1.2, ceilY, ceilY - 0.85, 2.3);
+        addHaloChandelier(3.2, 1.2, ceilY, ceilY - 0.85, 2.1);
+        B('intMarble', 6.4, 1.05, 1.0, -7.8, fy, -5.8, 0xf8f5ee);
+        B('emit', 6.2, 0.10, 0.10, -7.8, fy + 1.05, -5.25, 0xffe082);
+        P(6.5, 1.12, 1.05, -7.8, fy, -5.8);
+        addSofa(-7.8, 3.4, 0, 0x1e293b, 3.2, fy);
+        addSofa(2.8, 3.4, 0, 0x7c2d36, 2.8, fy);
+        B('intMarble', 1.8, 0.46, 0.95, -7.8, fy, 5.2, 0xf4f0e8);
+        B('intMarble', 1.6, 0.46, 0.88, 2.8, fy, 5.2, 0xf4f0e8);
+        // Brass panoramic telescope pedestals on the 750ft observatory deck
+        for (const tx of [-9.0, 0.5]) {
+          G('propMetal', cyl(0.06, 0.14, 1.32, tx, fy, 11.4, 0xd4af37, 10));
+          B('propMetal', 0.18, 0.18, 0.72, tx, fy + 1.32, 11.5, 0xb89648);
+        }
+        npcSpots.push({ x: cx - 7.8, z: cz - 6.8, y: fy, yaw: 0, role: 'server' });
+        npcSpots.push({ x: cx - 7.8, z: cz + 3.8, y: fy, yaw: 0, role: 'seated' });
+        npcSpots.push({ x: cx + 2.8, z: cz + 3.8, y: fy, yaw: 0, role: 'seated' });
+        npcSpots.push({ x: cx - 4.2, z: cz + 10.2, y: fy, yaw: 0, role: 'customer' });
+      }
+    }
+  } else if (kind === 'house') {
+    // -----------------------------------------------------------------------
+    // 3-STORY FURNISHED FAMILY HOUSE (1F Living + Dining + Kitchen, 2F Master & Kids Bedrooms, 3F Attic Study Loft + Family Members!)
+    // -----------------------------------------------------------------------
+    const FL_H = 3.15;
+    buildMultiStoryCore(
+      3,
+      FL_H,
+      5.2,
+      false,
+      ['1F · Living, Dining & Kitchen', '2F · Family Bedrooms & Bath', '3F · Attic Loft & Study'],
+      'intFloorWood',
+      0xdcb686,
+    );
+
+    // === 1F: SUNLIT LIVING ROOM, FAMILY DINING ROOM & KITCHEN ===
+    const f1Ceil = FLOOR_Y + FL_H - 0.24;
+    addCurtainWallX(-9.2, -1.6, RD / 2 - 0.22, FLOOR_Y + 0.55, f1Ceil - 0.18, -1);
+    addCurtainWallX(1.6, 4.8, RD / 2 - 0.22, FLOOR_Y + 0.55, f1Ceil - 0.18, -1);
+    addCurtainWallZ(-RW / 2 + 0.22, -4.5, 5.2, FLOOR_Y + 0.55, f1Ceil - 0.18, 1);
+    // Warm woven Living Room rug (West) + L-shaped family sectional + TV console + bookshelf
+    addFloorFinish('carpet', -9.2, 0.2, -1.4, 7.6, 0xc2b29c, 1.6, FLOOR_Y + 0.015);
+    addSofa(-5.8, 2.2, 0, 0x4b657a, 2.8, FLOOR_Y);
+    addSofa(-8.2, 4.6, Math.PI / 2, 0x4b657a, 2.2, FLOOR_Y);
+    B('intWood', 1.45, 0.44, 0.82, -5.4, FLOOR_Y, 4.4, 0x7c5434); // Oak coffee table
+    B('intWood', 2.4, 0.56, 0.52, -5.4, FLOOR_Y, 7.2, 0x5c3e26); // TV media console
+    B('propMetal', 1.65, 0.94, 0.06, -5.4, FLOOR_Y + 0.62, 7.25, 0x181c22); // Smart TV
+    B('emit', 1.54, 0.84, 0.04, -5.4, FLOOR_Y + 0.67, 7.20, 0x7dd3fc);
+    P(2.5, 1.3, 0.6, -5.4, FLOOR_Y, 7.2);
+    // Family Dining Room (East-front): Large 6-seat oak dining table + chairs + warm globe pendant!
+    B('intWood', 2.6, 0.76, 1.35, 1.4, FLOOR_Y, 3.6, 0x825a38);
+    P(2.7, 0.82, 1.42, 1.4, FLOOR_Y, 3.6);
+    for (const dx of [-0.85, 0, 0.85]) {
+      addModernChair(1.4 + dx, 2.45, 0, 0xb88b5a, 0x5c3e26, FLOOR_Y);
+      addModernChair(1.4 + dx, 4.75, Math.PI, 0xb88b5a, 0x5c3e26, FLOOR_Y);
+    }
+    addGlobePendant(1.4, 3.6, f1Ceil, FLOOR_Y + 2.1, 0x7c5c32, 0xfff0cc);
+    addLedTroffer(-5.4, 3.8, f1Ceil, 1.3, 0.48, 0xfff4e0);
+    // Family Kitchen (North-back): Tile floor, granite kitchen island, cabinets, fridge & stove
+    addFloorFinish('intTile', -9.4, -8.6, 4.8, -1.6, 0xeae6dc, 1.4, FLOOR_Y + 0.015);
+    B('intWood', 8.4, 0.90, 0.82, -2.4, FLOOR_Y, -8.2, 0x6b4b32);
+    B('intMarble', 8.5, 0.06, 0.88, -2.4, FLOOR_Y + 0.90, -8.2, 0xf6f3ec);
+    B('propMetal', 1.05, 2.05, 0.88, -8.2, FLOOR_Y, -8.1, 0xcad2da); // Stainless family fridge
+    B('intWood', 3.4, 0.92, 1.08, -2.2, FLOOR_Y, -4.6, 0x7c5838); // Kitchen island
+    B('intMarble', 3.55, 0.06, 1.18, -2.2, FLOOR_Y + 0.92, -4.6, 0xf8f6f0);
+    P(3.6, 1.0, 1.2, -2.2, FLOOR_Y, -4.6);
+    addLedTroffer(-2.4, -5.2, f1Ceil, 1.6, 0.5, 0xfff8ee);
+    addPlant(-9.0, 7.6, FLOOR_Y);
+    // Family members hanging out in Living Room, Dining Room & Kitchen!
+    npcSpots.push({ x: cx - 2.2, z: cz - 6.1, y: FLOOR_Y, yaw: 0, role: 'family_parent' });
+    npcSpots.push({ x: cx + 1.4, z: cz + 2.45, y: FLOOR_Y, yaw: 0, role: 'family_parent' });
+    npcSpots.push({ x: cx - 5.6, z: cz + 2.6, y: FLOOR_Y, yaw: 0, role: 'family_kid' });
+
+    // === 2F: MASTER BEDROOM, KIDS' BEDROOM & BATHROOM ===
+    const f2Y = FLOOR_Y + FL_H;
+    const f2Ceil = f2Y + FL_H - 0.24;
+    addFloorFinish('carpet', -9.6, -8.4, 4.8, 8.4, 0xb8afa4, 1.6, f2Y + 0.015);
+    addWallZ(-1.6, -8.6, 8.6, f2Ceil, 0xf6f2ea, {
+      doorZ: -3.2, doorW: 1.02, doorId: 'house_f2_master', doorStyle: 'wood', openDir: -1, baseY: f2Y,
+    });
+    addWallX(-9.6, -1.6, 1.4, f2Ceil, 0xf6f2ea, {
+      doorX: -4.2, doorW: 0.96, doorId: 'house_f2_bath', doorStyle: 'wood', openDir: 1, baseY: f2Y,
+    });
+    // Master Bedroom (North-West)
+    B('carpet2', 2.0, 0.36, 2.0, -7.8, f2Y + 0.08, -5.2, 0x5c6f82);
+    B('prop', 1.94, 0.18, 1.94, -7.8, f2Y + 0.40, -5.2, 0xfafaf8);
+    P(2.05, 0.65, 2.05, -7.8, f2Y, -5.2);
+    B('intWood', 1.6, 0.82, 0.56, -4.8, f2Y, -8.1, 0x7c5434);
+    // Kids' Bedroom (East) — twin beds + study desk
+    B('carpet2', 1.15, 0.34, 1.95, 2.4, f2Y + 0.08, -6.2, 0x3b82f6);
+    B('prop', 1.10, 0.16, 1.90, 2.4, f2Y + 0.38, -6.2, 0xf8fafc);
+    B('carpet2', 1.15, 0.34, 1.95, 2.4, f2Y + 0.08, 4.4, 0xec4899);
+    B('prop', 1.10, 0.16, 1.90, 2.4, f2Y + 0.38, 4.4, 0xf8fafc);
+    B('intWood', 1.5, 0.74, 0.72, 2.6, f2Y, -1.0, 0x9c7248);
+    addModernChair(1.4, -1.0, Math.PI / 2, 0x2563eb, 0x475569, f2Y);
+    // Family Bathroom (South-West)
+    addFloorFinish('intTile', -9.4, 1.5, -1.7, 8.4, 0xe8edf2, 1.4, f2Y + 0.016);
+    B('prop', 1.85, 0.56, 0.86, -8.2, f2Y, 7.4, 0xfafaf8); // Bathtub
+    B('intWood', 1.8, 0.82, 0.56, -5.2, f2Y, 8.1, 0x7c5838);
+    B('emit', 1.5, 0.78, 0.04, -5.2, f2Y + 1.15, 8.42, 0xeef6fc);
+    addLedTroffer(-5.8, -4.2, f2Ceil, 1.2, 0.45, 0xfff6e6);
+    addLedTroffer(1.8, 0.2, f2Ceil, 1.2, 0.45, 0xfff6e6);
+    npcSpots.push({ x: cx + 1.0, z: cz - 1.0, y: f2Y, yaw: Math.PI / 2, role: 'family_kid' });
+
+    // === 3F: ATTIC FAMILY GAME & STUDY LOFT ===
+    const f3Y = FLOOR_Y + 2 * FL_H;
+    addFloorFinish('carpet', -9.4, -8.2, 4.8, 8.2, 0x9aa4ae, 1.6, f3Y + 0.015);
+    addSofa(-5.6, 2.2, 0, 0x6b4c3b, 2.4, f3Y);
+    B('intWood', 2.2, 0.76, 0.92, -6.2, f3Y, -5.4, 0x7c5434); // Study desk
+    B('emit', 0.62, 0.36, 0.04, -6.2, f3Y + 0.96, -5.55, 0x7dd3fc);
+    addModernChair(-6.2, -4.4, Math.PI, 0x334155, 0x475569, f3Y);
+    B('intWood', 3.4, 1.9, 0.44, 0.8, f3Y, -8.2, 0x6e4e34); // Bookcase
+    addLedTroffer(-3.2, 0.0, RH - 0.1, 1.6, 0.52, 0xfff6e6);
+    npcSpots.push({ x: cx - 5.6, z: cz + 2.6, y: f3Y, yaw: 0, role: 'family_kid' });
+  } else if (kind === 'grocery') {
+    // -----------------------------------------------------------------------
+    // FRESHMART 24/7 GROCERY SUPERMARKET — STOCKED AISLES, PRODUCE, COOLERS & CHECKOUT
+    // -----------------------------------------------------------------------
+    addCurtainWallX(-RW / 2 + 0.8, -1.6, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.5, -1);
+    addCurtainWallX(1.6, RW / 2 - 0.8, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.5, -1);
+    for (const [lx, lz] of [[-7.6, 4.6], [0, 4.6], [7.6, 4.6], [-7.6, -2.4], [0, -2.4], [7.6, -2.4]]) {
+      addLedTroffer(lx, lz, RH, 1.85, 0.52, 0xfafffa);
+    }
+
+    // 4 Stocked Supermarket Gondola Aisles filled with colorful grocery goods
+    const packCols = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6, 0xeab308, 0xa855f7, 0xf97316, 0x14b8a6];
+    for (let ai = 0; ai < 4; ai++) {
+      const ax = -7.2 + ai * 4.4;
+      B('propMetal', 0.86, 1.92, 7.6, ax, FLOOR_Y, -1.2, 0xf1f5f9);
+      P(0.96, 1.95, 7.7, ax, FLOOR_Y, -1.2);
+      // 3 stacked shelf tiers with colorful food boxes on both sides
+      for (let tier = 0; tier < 3; tier++) {
+        const ty = FLOOR_Y + 0.36 + tier * 0.52;
+        for (let b = 0; b < 7; b++) {
+          const bz = -4.3 + b * 1.04;
+          const col = packCols[(ai * 5 + tier * 3 + b) % packCols.length];
+          B('prop', 0.96, 0.34, 0.72, ax, ty, bz, col);
+        }
+      }
+      // Overhead aisle marker blade
+      B('prop', 0.85, 0.28, 0.14, ax, FLOOR_Y + 2.38, 2.4, 0x15803d);
+    }
+
+    // Fresh Produce Display Islands near the front-east entrance (crates of fruit & greens!)
+    for (const [px, pz, produceCol] of [[9.2, 3.6, 0x22c55e], [9.2, 0.2, 0xf97316], [9.2, -3.2, 0xef4444]] as [number, number, number][]) {
+      B('intWood', 2.4, 0.84, 2.2, px, FLOOR_Y, pz, 0x8a6442);
+      B('prop', 2.1, 0.26, 1.9, px, FLOOR_Y + 0.84, pz, produceCol);
+      P(2.45, 1.0, 2.25, px, FLOOR_Y, pz);
+    }
+
+    // Rear-Wall Illuminated Glass Chilled Beverage & Dairy Coolers (z = -9.2)
+    for (let cIdx = 0; cIdx < 6; cIdx++) {
+      const kx = -9.5 + cIdx * 3.8;
+      B('propMetal', 3.4, 2.45, 0.78, kx, FLOOR_Y, -RD / 2 + 0.62, 0xe2e8f0);
+      B('emit', 3.05, 1.85, 0.08, kx, FLOOR_Y + 0.42, -RD / 2 + 1.02, 0xe0f7ff);
+      B('glass', 3.12, 1.92, 0.05, kx, FLOOR_Y + 0.40, -RD / 2 + 1.06, 0xbae6fd);
+      P(3.45, 2.5, 0.85, kx, FLOOR_Y, -RD / 2 + 0.62);
+    }
+
+    // Deli & Bakery Counter on West Wall + 3 Express Checkout Conveyor Lanes near South Entrance
+    B('intMarble', 1.1, 1.04, 6.2, -RW / 2 + 0.88, FLOOR_Y, -0.8, 0xf8f6f0);
+    B('glass', 0.85, 0.56, 5.8, -RW / 2 + 1.02, FLOOR_Y + 1.04, -0.8, 0xbae6fd);
+    P(1.2, 1.5, 6.3, -RW / 2 + 0.88, FLOOR_Y, -0.8);
+    for (let lane = 0; lane < 3; lane++) {
+      const lx = -6.8 + lane * 4.2;
+      B('propMetal', 1.15, 0.92, 2.6, lx, FLOOR_Y, 6.2, 0x16a34a);
+      B('prop', 0.65, 0.06, 2.2, lx, FLOOR_Y + 0.92, 6.2, 0x1e293b); // Conveyor belt
+      B('emit', 0.42, 0.28, 0.05, lx + 0.25, FLOOR_Y + 1.18, 5.4, 0x86efac);
+      P(1.2, 1.05, 2.7, lx, FLOOR_Y, 6.2);
+      npcSpots.push({ x: cx + lx - 0.95, z: cz + 6.0, y: FLOOR_Y, yaw: Math.PI / 2, role: 'clerk' });
+    }
+    tellerPos = { x: cx - 2.6, z: cz + 5.8 };
+    npcSpots.push({ x: cx - 5.0, z: cz - 1.2, y: FLOOR_Y, yaw: 0.4, role: 'customer' });
+    npcSpots.push({ x: cx + 3.8, z: cz + 1.4, y: FLOOR_Y, yaw: -0.9, role: 'customer' });
+    npcSpots.push({ x: cx + 7.2, z: cz + 2.2, y: FLOOR_Y, yaw: 1.4, role: 'customer' });
+  } else if (kind === 'bikeshop') {
+    // -----------------------------------------------------------------------
+    // SAN NOVA CYCLES & MOTO SHOWROOM — E-BIKES, CRUISER MOTORCYCLES & SUPERBIKES!
+    // -----------------------------------------------------------------------
+    addCurtainWallX(-RW / 2 + 0.8, -1.6, RD / 2 - 0.22, FLOOR_Y + 0.25, RH - 0.4, -1);
+    addCurtainWallX(1.6, RW / 2 - 0.8, RD / 2 - 0.22, FLOOR_Y + 0.25, RH - 0.4, -1);
+    addHaloChandelier(-6.2, 1.8, RH, RH - 0.55, 1.9);
+    addHaloChandelier(0.0, 1.8, RH, RH - 0.55, 1.9);
+    addHaloChandelier(6.2, 1.8, RH, RH - 0.55, 1.9);
+    for (const [lx, lz] of [[-7.2, -5.2], [0, -5.2], [7.2, -5.2]]) {
+      addLedTroffer(lx, lz, RH, 1.75, 0.52, 0xf8fbff);
+    }
+
+    // 4 Illuminated Display Pedestals showcasing sculpted 3D E-Bikes & Motorcycles
+    const bikes: [number, number, number, number, 'ebike' | 'cruiser' | 'superbike'][] = [
+      [-8.4, 2.6, 0.35, 0x22c55e, 'ebike'],
+      [-2.8, 2.6, 0.15, 0x38bdf8, 'ebike'],
+      [2.8, 2.6, -0.15, 0x1e293b, 'cruiser'],
+      [8.4, 2.6, -0.35, 0xef4444, 'superbike'],
+    ];
+    for (const [bx, bz, yaw, col, style] of bikes) {
+      G('propMetal', cyl(1.75, 1.85, 0.20, bx, FLOOR_Y, bz, 0x262f3b, 20));
+      G('emit', cyl(1.80, 1.80, 0.04, bx, FLOOR_Y + 0.19, bz, style === 'ebike' ? 0x22c55e : 0xf97316, 20));
+      const by = FLOOR_Y + 0.20;
+      const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+      const pt = (lx: number, lz: number): [number, number] => [bx + lx * cosY + lz * sinY, bz - lx * sinY + lz * cosY];
+      // Front & rear inline wheels
+      for (const wz of [-0.68, 0.68]) {
+        const [wx, wzz] = pt(0, wz);
+        const wheel = cyl(0.32, 0.32, style === 'ebike' ? 0.10 : 0.18, 0, 0, 0, 0x181a1e, 14);
+        wheel.rotateZ(Math.PI / 2);
+        wheel.rotateY(yaw);
+        wheel.translate(wx, by + 0.32, wzz);
+        G('prop', wheel);
+      }
+      // Sculpted frame / fairing, saddle, handlebars & glowing LED headlight
+      B('propMetal', style === 'ebike' ? 0.16 : 0.42, style === 'superbike' ? 0.48 : 0.34, 1.38, bx, by + 0.44, bz, col, yaw);
+      const [hbX, hbZ] = pt(0, 0.52);
+      B('propMetal', 0.72, 0.05, 0.06, hbX, by + 1.02, hbZ, 0xd4dbe2, yaw);
+      const [hlX, hlZ] = pt(0, 0.88);
+      B('emit', 0.20, 0.12, 0.08, hlX, by + 0.82, hlZ, 0xf0f9ff, yaw);
+      P(2.4, 1.35, 2.4, bx, FLOOR_Y, bz);
+    }
+
+    // Riding Gear & Helmet Display Wall (West Wall) + Sales & Test-Ride Counter (North Wall)
+    for (let hi = 0; hi < 5; hi++) {
+      const hz = -5.6 + hi * 2.4;
+      B('propMetal', 0.48, 2.1, 1.8, -RW / 2 + 0.48, FLOOR_Y, hz, 0x1e293b);
+      G('prop', sph(0.18, -RW / 2 + 0.62, FLOOR_Y + 1.48, hz - 0.4, hi % 2 === 0 ? 0xef4444 : 0x38bdf8, 1, 1, 1, 10));
+      G('prop', sph(0.18, -RW / 2 + 0.62, FLOOR_Y + 1.48, hz + 0.4, hi % 2 === 0 ? 0xfacc15 : 0x22c55e, 1, 1, 1, 10));
+    }
+    B('propMetal', 6.4, 1.04, 0.94, 0, FLOOR_Y, -5.8, 0x1e293b);
+    B('intMarble', 6.5, 0.06, 1.02, 0, FLOOR_Y + 1.04, -5.8, 0xf8fafc);
+    B('emit', 6.2, 0.10, 0.08, 0, FLOOR_Y + 0.92, -5.3, 0xf97316);
+    B('emit', 0.54, 0.32, 0.04, -1.2, FLOOR_Y + 1.2, -5.75, 0xbae6fd);
+    P(6.5, 1.1, 1.0, 0, FLOOR_Y, -5.8);
+    tellerPos = { x: cx, z: cz - 4.6 };
+    npcSpots.push({ x: cx, z: cz - 6.8, y: FLOOR_Y, yaw: 0, role: 'clerk' });
+    npcSpots.push({ x: cx - 5.2, z: cz + 5.8, y: FLOOR_Y, yaw: 0.4, role: 'customer' });
+    npcSpots.push({ x: cx + 5.4, z: cz + 5.6, y: FLOOR_Y, yaw: -0.5, role: 'customer' });
   } else if (kind === 'diner') {
     // -----------------------------------------------------------------------
     // BRIGHT SUNLIT MODERN RESTAURANT / BISTRO + ENCLOSED COMMERCIAL KITCHEN
@@ -1943,6 +2458,10 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     w: RW,
     d: RD,
     h: RH,
+    totalFloors,
+    floorHeight,
+    floorLabels,
+    elevatorPos,
     spawn: { x: cx, z: cz + RD / 2 - 2.35, yaw: Math.PI },
     exit: { x: cx, z: cz + RD / 2 - 1.35, yaw: Math.PI },
     exits: exitsList,

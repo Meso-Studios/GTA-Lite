@@ -1,24 +1,33 @@
-// 10km x 10km Minimap, Google Maps-style Zoomable Explorer (Default / Terrain / Satellite),
+// 15 mi x 15 mi (24km x 24km) Minimap, Google Maps-style Zoomable Explorer (Default / Terrain / Satellite),
 // and GPS route rendering backed by crisp rugged-coastline offscreen raster layers.
 import {
+  AIRPORT_RUNWAYS,
   BEACH_ZONES,
+  CAMPSITE_ZONE,
   COASTAL_ISLETS,
   DECK,
   FARM_ZONES,
   FOREST_ZONES,
   HALF,
+  HIGHWAY_EXITS,
   HILL_ZONES,
+  MILITARY_BASE,
+  MOUNT_NOVA,
+  NATIONAL_PARKS,
   NB,
   OUTER_HIGHWAYS,
   P,
   RURAL_GAS_STATIONS,
   SUBURBAN_ZONES,
+  VILLAGE_ZONES,
   WORLD_HALF,
   beachAt,
   farmAt,
   farmCropFieldAt,
   forestAt,
+  isInMilitaryBase,
   isOceanAt,
+  nationalParkAt,
   roadLine,
   surfaceAt,
   terrainHeightAt,
@@ -116,14 +125,24 @@ function renderTerrainPixels(
       const bz = beachAt(wx, wz);
       const farm = farmAt(wx, wz);
       const farmPlot = farm ? farmCropFieldAt(wx, wz)?.plot ?? null : null;
+      const np = nationalParkAt(wx, wz);
+      const inMil = isInMilitaryBase(wx, wz, 0);
 
       let r = 242, g = 239, b = 233;
 
       if (style === 'default') {
-        if (bz || surf === 'sand' || surf === 'wet_sand') {
+        if (inMil) {
+          r = 216; g = 220; b = 212;
+        } else if (h > 215) {
+          r = 248; g = 250; b = 254; // Snow-capped Mount Nova summit
+        } else if (bz || surf === 'sand' || surf === 'wet_sand') {
           r = bz ? 248 : 244;
           g = bz ? 236 : 228;
           b = bz ? 200 : 194;
+        } else if (np?.biome === 'canyon') {
+          r = 238; g = 208; b = 182;
+        } else if (np?.biome === 'redwood') {
+          r = 160; g = 208; b = 162;
         } else if (farmPlot === 'crop') {
           r = farm?.crop === 'wheat' ? 244 : farm?.crop === 'corn' ? 228 : farm?.crop === 'vineyard' ? 208 : 216;
           g = farm?.crop === 'wheat' ? 232 : farm?.crop === 'corn' ? 234 : farm?.crop === 'vineyard' ? 230 : 234;
@@ -136,23 +155,30 @@ function renderTerrainPixels(
           r = fz.biome === 'redwood' ? 168 : 184;
           g = fz.biome === 'redwood' ? 214 : 226;
           b = fz.biome === 'redwood' ? 168 : 182;
-        } else if (h > 20) {
-          const t = Math.min(1, (h - 20) / 45);
-          r = Math.round(234 - t * 18);
-          g = Math.round(236 - t * 18);
-          b = Math.round(226 - t * 16);
+        } else if (h > 24) {
+          const t = Math.min(1, (h - 24) / 150);
+          r = Math.round(234 - t * 28);
+          g = Math.round(236 - t * 30);
+          b = Math.round(226 - t * 24);
         } else {
           r = 242; g = 240; b = 234;
         }
       } else if (style === 'terrain') {
-        // Directional hillshade from NW sun
-        const hx = terrainHeightAt(wx + 24, wz) - h;
-        const hz = terrainHeightAt(wx, wz + 24) - h;
-        const shadeFactor = Math.max(0.76, Math.min(1.16, 1.0 - (hx * 0.025 + hz * 0.025)));
-        const contour = h > 6 && Math.abs((h % 12) - 6) < 0.55 ? 0.91 : 1.0;
+        const hx = terrainHeightAt(wx + 32, wz) - h;
+        const hz = terrainHeightAt(wx, wz + 32) - h;
+        const shadeFactor = Math.max(0.74, Math.min(1.18, 1.0 - (hx * 0.018 + hz * 0.018)));
+        const contour = h > 8 && Math.abs((h % 20) - 10) < 0.75 ? 0.91 : 1.0;
 
-        if (bz || surf === 'sand' || surf === 'wet_sand') {
+        if (inMil) {
+          r = 204; g = 208; b = 198;
+        } else if (h > 215) {
+          r = 250; g = 252; b = 255;
+        } else if (bz || surf === 'sand' || surf === 'wet_sand') {
           r = 247; g = 235; b = 198;
+        } else if (np?.biome === 'canyon') {
+          r = 226; g = 186; b = 152;
+        } else if (np?.biome === 'redwood') {
+          r = 148; g = 198; b = 142;
         } else if (farmPlot === 'crop') {
           r = farm?.crop === 'wheat' ? 232 : 206;
           g = farm?.crop === 'wheat' ? 216 : 224;
@@ -161,16 +187,16 @@ function renderTerrainPixels(
           r = 198; g = 226; b = 176;
         } else if (fz) {
           r = 162; g = 206; b = 150;
-        } else if (h > 36) {
-          const t = Math.min(1, (h - 36) / 36);
-          r = Math.round(218 + t * 24);
-          g = Math.round(210 + t * 24);
-          b = Math.round(196 + t * 32);
+        } else if (h > 60) {
+          const t = Math.min(1, (h - 60) / 150);
+          r = Math.round(208 + t * 28);
+          g = Math.round(202 + t * 28);
+          b = Math.round(192 + t * 34);
         } else if (h > 10) {
-          const t = Math.min(1, (h - 10) / 26);
-          r = Math.round(202 + t * 16);
-          g = Math.round(224 - t * 14);
-          b = Math.round(186 + t * 10);
+          const t = Math.min(1, (h - 10) / 50);
+          r = Math.round(202 + t * 14);
+          g = Math.round(224 - t * 16);
+          b = Math.round(186 + t * 8);
         } else {
           r = 226; g = 236; b = 212;
         }
@@ -178,15 +204,22 @@ function renderTerrainPixels(
         g = Math.min(255, Math.round(g * shadeFactor * contour));
         b = Math.min(255, Math.round(b * shadeFactor * contour));
       } else {
-        // Satellite aerial photography palette with subtle grain & hillshade
-        const hx = terrainHeightAt(wx + 22, wz) - h;
-        const hz = terrainHeightAt(wx, wz + 22) - h;
-        const sh = Math.max(0.75, Math.min(1.18, 1.0 - (hx * 0.028 + hz * 0.028)));
+        const hx = terrainHeightAt(wx + 30, wz) - h;
+        const hz = terrainHeightAt(wx, wz + 30) - h;
+        const sh = Math.max(0.74, Math.min(1.18, 1.0 - (hx * 0.02 + hz * 0.02)));
         const grain = ((Math.sin(wx * 0.07 + wz * 0.05) + Math.cos(wx * 0.03 - wz * 0.08)) * 5);
-        if (bz || surf === 'sand' || surf === 'wet_sand') {
+        if (inMil) {
+          r = 88; g = 94; b = 82;
+        } else if (h > 215) {
+          r = 232; g = 238; b = 246;
+        } else if (bz || surf === 'sand' || surf === 'wet_sand') {
           r = surf === 'wet_sand' ? 168 : 214;
           g = surf === 'wet_sand' ? 150 : 194;
           b = surf === 'wet_sand' ? 108 : 144;
+        } else if (np?.biome === 'canyon') {
+          r = 164; g = 98; b = 68;
+        } else if (np?.biome === 'redwood') {
+          r = 26; g = 68; b = 32;
         } else if (farmPlot === 'crop') {
           const furrow = Math.sin(wz * 0.65) * 9;
           r = (farm?.crop === 'wheat' ? 174 : farm?.crop === 'corn' ? 114 : 96) + furrow;
@@ -200,11 +233,11 @@ function renderTerrainPixels(
           r = fz.biome === 'redwood' ? 32 : 38;
           g = fz.biome === 'redwood' ? 74 : 88;
           b = fz.biome === 'redwood' ? 36 : 44;
-        } else if (h > 32) {
-          const t = Math.min(1, (h - 32) / 36);
-          r = Math.round(108 + t * 44);
-          g = Math.round(112 + t * 40);
-          b = Math.round(104 + t * 42);
+        } else if (h > 55) {
+          const t = Math.min(1, (h - 55) / 145);
+          r = Math.round(108 + t * 56);
+          g = Math.round(112 + t * 54);
+          b = Math.round(104 + t * 58);
         } else {
           r = 82; g = 122; b = 68;
         }
@@ -283,19 +316,35 @@ function drawRoadsAndCity(
   d.fillStyle = isSat ? '#7a8390' : '#fde293';
   d.fillRect(toX(DECK.BRIDGE.x - 14), toZ(DECK.BRIDGE.z0), Math.max(2.4, 28 * SCALE), (DECK.BRIDGE.z1 - DECK.BRIDGE.z0) * SCALE);
 
-  // San Nova International Airport apron & runway
+  // San Nova International Airport (3 Runways) & Fort Nova Military Base (2 Runways)
   d.fillStyle = isSat ? '#404650' : '#dfe3e8';
   d.fillRect(toX(DECK.AIRPORT.x0), toZ(DECK.AIRPORT.z0), (DECK.AIRPORT.x1 - DECK.AIRPORT.x0) * SCALE, (DECK.AIRPORT.z1 - DECK.AIRPORT.z0) * SCALE);
-  d.fillStyle = isSat ? '#22272f' : '#adb5bd';
-  d.fillRect(toX(DECK.AIRPORT.x0 + 35), toZ(DECK.AIRPORT.runwayZ - DECK.AIRPORT.runwayW / 2), (DECK.AIRPORT.x1 - DECK.AIRPORT.x0 - 70) * SCALE, Math.max(3, DECK.AIRPORT.runwayW * SCALE));
-  d.strokeStyle = 'rgba(255,255,255,0.85)';
-  d.lineWidth = 1.2;
-  d.setLineDash([4, 4]);
-  d.beginPath();
-  d.moveTo(toX(DECK.AIRPORT.x0 + 48), toZ(DECK.AIRPORT.runwayZ));
-  d.lineTo(toX(DECK.AIRPORT.x1 - 48), toZ(DECK.AIRPORT.runwayZ));
-  d.stroke();
-  d.setLineDash([]);
+
+  d.fillStyle = isSat ? '#3e463a' : '#d2d8cc';
+  d.fillRect(toX(MILITARY_BASE.x0), toZ(MILITARY_BASE.z0), (MILITARY_BASE.x1 - MILITARY_BASE.x0) * SCALE, (MILITARY_BASE.z1 - MILITARY_BASE.z0) * SCALE);
+  d.strokeStyle = isSat ? '#ef4444' : '#b91c1c';
+  d.lineWidth = 1.6;
+  d.strokeRect(toX(MILITARY_BASE.x0), toZ(MILITARY_BASE.z0), (MILITARY_BASE.x1 - MILITARY_BASE.x0) * SCALE, (MILITARY_BASE.z1 - MILITARY_BASE.z0) * SCALE);
+
+  for (const rwy of AIRPORT_RUNWAYS) {
+    d.save();
+    d.translate(toX(rwy.cx), toZ(rwy.cz));
+    // Runway yaw: 0 = +Z, PI/2 = +X -> canvas rotation relative to +X axis is (PI/2 - yaw)
+    d.rotate(Math.PI / 2 - rwy.yaw);
+    const rwLen = rwy.length * SCALE;
+    const rwWid = Math.max(2.6, rwy.width * SCALE);
+    d.fillStyle = rwy.military ? (isSat ? '#272c28' : '#7f897e') : (isSat ? '#22272f' : '#94a3b8');
+    d.fillRect(-rwLen / 2, -rwWid / 2, rwLen, rwWid);
+    d.strokeStyle = 'rgba(255,255,255,0.88)';
+    d.lineWidth = 1.0;
+    d.setLineDash([3, 3]);
+    d.beginPath();
+    d.moveTo(-rwLen / 2 + 2, 0);
+    d.lineTo(rwLen / 2 - 2, 0);
+    d.stroke();
+    d.setLineDash([]);
+    d.restore();
+  }
 }
 
 export class MapRenderer {
@@ -447,22 +496,90 @@ export class MapRenderer {
       else if (n === 'payspray') add({ id: 'payspray', name: "Pay 'n' Spray Customs", subtitle: 'Repair & Repaint Garage', category: 'services', kind: 'spray', x: p.x, z: p.z, badge: 'S', color: '#ea580c', minZoom: 1.4 });
       else if (n === 'gunshop') add({ id: 'gunshop', name: 'Ammu-Nation Armory', subtitle: 'Firearms & Tactical Gear', category: 'services', kind: 'gun', x: p.x, z: p.z, badge: 'G', color: '#475569', minZoom: 1.4 });
       else if (n === 'parking') add({ id: 'parking', name: 'Downtown Parking Garage', subtitle: 'Multi-Floor Structure', category: 'services', kind: 'parking', x: p.x, z: p.z, badge: 'PK', color: '#0284c7', minZoom: 1.8 });
-      else if (n === 'airport') add({ id: 'airport', name: 'San Nova International Airport', subtitle: 'Runway, Hangars & 747 Jumbo Jet', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
+      else if (n === 'airport') add({ id: 'airport', name: 'San Nova International Airport', subtitle: '3 Runways · Live Departing Flights & 747 Jumbo Jet', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
+      else if (n === 'cathedral') add({ id: 'cathedral', name: 'Cathedral of Commerce (750 ft)', subtitle: 'Twisted Steel & Glass Mall · 6 Floors · Elevator & Balconies', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'C', color: '#0284c7', minZoom: 0.85 });
+      else if (n === 'grocery') add({ id: 'grocery', name: 'FreshMart 24/7 Grocery', subtitle: 'Produce, Deli, Snacks & Pharmacy', category: 'services', kind: 'shop', x: p.x, z: p.z, badge: 'G', color: '#15803d', minZoom: 1.0 });
+      else if (n === 'bikeshop') add({ id: 'bikeshop', name: 'San Nova Cycles & Moto', subtitle: 'E-Bikes, Cruisers & Superbikes Showroom', category: 'entertainment', kind: 'dealership', x: p.x, z: p.z, badge: 'M', color: '#0ea5e9', minZoom: 1.0 });
       else if (n === 'resort') add({ id: 'resort', name: 'Nova Keys Ocean Resort', subtitle: 'Island Luxury Hotel', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'R', color: '#0d9488', minZoom: 0.85 });
       else if (n === 'oasis') add({ id: 'oasis', name: 'Golden Dunes Oasis Motel', subtitle: 'Western Desert Outpost', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'O', color: '#d97706', minZoom: 0.9 });
       else if (n === 'observatory') add({ id: 'observatory', name: 'North Ridge Observatory', subtitle: 'Mountain Peak Overlook', category: 'forests', kind: 'landmark', x: p.x, z: p.z, badge: '★', color: '#7c3aed', minZoom: 0.85 });
     }
+    // Major 15-Mile Overhaul Destinations: Military Base, Mount Nova, 2 National Parks, Campsite & 4 Villages
+    add({
+      id: 'poi_fort_nova',
+      name: 'Fort Nova Military Base',
+      subtitle: 'Restricted Airfield · 2 Runways · Fighter Jets & Garrison',
+      category: 'services',
+      kind: 'airport',
+      x: MILITARY_BASE.cx,
+      z: MILITARY_BASE.cz,
+      badge: '★',
+      color: '#b91c1c',
+      minZoom: 0.85,
+    });
+    add({
+      id: 'poi_mount_nova',
+      name: 'Mount Nova Alpine Peak (340m)',
+      subtitle: 'Snow-Capped Summit, Weather Station & Alpine Lodge',
+      category: 'forests',
+      kind: 'hill',
+      x: MOUNT_NOVA.cx,
+      z: MOUNT_NOVA.cz,
+      badge: '▲',
+      color: '#475569',
+      minZoom: 0.85,
+    });
+    for (const np of NATIONAL_PARKS) {
+      add({
+        id: `poi_np_${np.id}`,
+        name: np.name,
+        subtitle: np.subtitle,
+        category: 'forests',
+        kind: 'forest',
+        x: np.visitorX,
+        z: np.visitorZ,
+        badge: 'NP',
+        color: np.biome === 'canyon' ? '#c2410c' : '#15803d',
+        minZoom: 0.85,
+      });
+    }
+    add({
+      id: 'poi_campsite',
+      name: 'Whispering Pines Campsite',
+      subtitle: 'Forest Tents, A-Frame Cabins & Campfires',
+      category: 'forests',
+      kind: 'forest',
+      x: CAMPSITE_ZONE.cx,
+      z: CAMPSITE_ZONE.cz,
+      badge: '⛺',
+      color: '#d97706',
+      minZoom: 0.85,
+    });
+    for (const v of VILLAGE_ZONES) {
+      add({
+        id: `poi_vil_${v.id}`,
+        name: v.name,
+        subtitle: v.subtitle,
+        category: 'entertainment',
+        kind: 'suburb',
+        x: v.cx,
+        z: v.cz,
+        badge: 'V',
+        color: '#0f766e',
+        minZoom: 0.85,
+      });
+    }
     add({
       id: 'poi_jumbo_jet',
       name: 'San Nova 747 Jumbo Jet',
-      subtitle: 'Flyable 4-Engine Airliner · Main Runway',
+      subtitle: 'Flyable 4-Engine Airliner · RWY 28L',
       category: 'services',
       kind: 'airport',
-      x: 1850,
-      z: -260,
+      x: 1940,
+      z: -240,
       badge: '747',
       color: '#0284c7',
-      minZoom: 0.9,
+      minZoom: 0.95,
     });
 
     // Enterable Casinos & Luxury Car Dealerships from doors
@@ -690,8 +807,35 @@ export class MapRenderer {
     d.scale(zoom, zoom);
     d.translate(-px, -pz);
     d.drawImage(this.base, 0, 0);
+    // Police Investigation LKP Search Perimeter Ring on minimap
+    if (g.policeInvHud && g.policeInvHud.phase !== 'clear') {
+      const lx = toX(g.policeInvHud.lkpX), lz = toZ(g.policeInvHud.lkpZ);
+      const rad = g.policeInvHud.searchRadius * SCALE;
+      d.fillStyle = g.policeInvHud.phase === 'witness_reporting' ? 'rgba(245,158,11,0.18)' : 'rgba(239,68,68,0.16)';
+      d.strokeStyle = g.policeInvHud.phase === 'witness_reporting' ? 'rgba(251,191,36,0.85)' : 'rgba(59,130,246,0.85)';
+      d.lineWidth = 2 / zoom;
+      d.beginPath();
+      d.arc(lx, lz, rad, 0, Math.PI * 2);
+      d.fill();
+      d.stroke();
+    }
     this.route(d, g, 4 / zoom);
     const t = performance.now() / 1000;
+    // Live departing flights on minimap
+    for (const fl of g.city.flights) {
+      const fx = toX(fl.state.x), fz = toZ(fl.state.z);
+      d.save();
+      d.translate(fx, fz);
+      d.rotate(-fl.state.yaw + Math.PI);
+      d.scale(1 / zoom, 1 / zoom);
+      d.fillStyle = fl.state.military ? '#cbd5e1' : '#38bdf8';
+      d.strokeStyle = '#0f172a';
+      d.lineWidth = 1.2;
+      d.beginPath();
+      d.moveTo(0, -6); d.lineTo(5, 3); d.lineTo(0, 1); d.lineTo(-5, 3); d.closePath();
+      d.fill(); d.stroke();
+      d.restore();
+    }
     for (const b of this.blips(g)) {
       const bx = toX(b.x), bz = toZ(b.z);
       const dx = bx - px, dz = bz - pz;
@@ -816,13 +960,19 @@ export class MapRenderer {
       placedBoxes.push([x0, y0, x1, y1]);
     };
 
-    // Highway route shield pills (Google Maps style US/State route badges)
+    // Highway route shield pills & numbered Exits (15-mile freeway network)
     const shields: { label: string; x: number; z: number }[] = [
-      { label: 'I-95', x: 0, z: -2150 },
-      { label: 'I-4', x: -1950, z: 0 },
-      { label: 'I-4', x: 1950, z: 0 },
-      { label: 'SR-1', x: -3000, z: -1150 },
-      { label: 'SR-826', x: 0, z: -3000 },
+      { label: 'I-105', x: 0, z: -3100 },
+      { label: 'I-105', x: 0, z: -6500 },
+      { label: 'I-95', x: -3400, z: 0 },
+      { label: 'I-95', x: 3800, z: 0 },
+      { label: 'I-95', x: 8800, z: 0 },
+      { label: 'I-405', x: -5200, z: -2600 },
+      { label: 'I-405', x: 5200, z: -2600 },
+      { label: 'I-405', x: 2400, z: -5200 },
+      { label: 'HWY 18', x: -2800, z: -7800 },
+      { label: 'HWY 18', x: 3200, z: -7800 },
+      { label: 'SR-1', x: -6400, z: 2200 },
       { label: 'CAUSEWAY', x: 300, z: 1320 },
     ];
     d.save();
@@ -844,25 +994,45 @@ export class MapRenderer {
       d.fillText(sh.label, sx, sy + 0.5);
       claimBox(sx - tw / 2 - 4, sy - 11, sx + tw / 2 + 4, sy + 11);
     }
+    // Highway Exit green badges when zoomed in moderately
+    if (vp.zoom >= 1.35) {
+      d.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      for (const ex of HIGHWAY_EXITS) {
+        const [sx, sy] = worldToScreen(vp, W, H, ex.x, ex.z);
+        if (sx < -50 || sx > W + 50 || sy < -20 || sy > H + 20) continue;
+        const tw = d.measureText(ex.exitNo).width + 10;
+        if (overlapsBox(sx - tw / 2 - 2, sy - 8, sx + tw / 2 + 2, sy + 8)) continue;
+        d.fillStyle = '#0f6a3f';
+        d.strokeStyle = '#ffffff';
+        d.lineWidth = 1;
+        d.beginPath();
+        d.roundRect(sx - tw / 2, sy - 7.5, tw, 15, 3);
+        d.fill();
+        d.stroke();
+        d.fillStyle = '#ffffff';
+        d.fillText(ex.exitNo, sx, sy + 0.5);
+        claimBox(sx - tw / 2 - 2, sy - 9, sx + tw / 2 + 2, sy + 9);
+      }
+    }
     d.restore();
 
-    // Regional & coastal watermark labels (offset below co-located POI pins so icons never cover text)
+    // Regional & coastal watermark labels across the 15-mile world
     const regionLabels: { text: string; x: number; z: number; kind: 'city' | 'nature' | 'water' | 'beach'; minZ: number; dy?: number }[] = [
-      { text: 'SAN NOVA METRO', x: 0, z: -20, kind: 'city', minZ: 0.85, dy: -22 },
-      { text: 'GOLDEN DUNES', x: -2550, z: 1050, kind: 'nature', minZ: 0.85 },
-      { text: 'SAN NOVA BAY', x: -200, z: 1350, kind: 'water', minZ: 0.85 },
-      { text: 'EMERALD SEA', x: 2400, z: 2650, kind: 'water', minZ: 0.85 },
+      { text: 'SAN NOVA COASTAL METRO', x: 0, z: -20, kind: 'city', minZ: 0.85, dy: -22 },
+      { text: 'FORT NOVA MILITARY BASE', x: MILITARY_BASE.cx, z: MILITARY_BASE.cz, kind: 'city', minZ: 0.85, dy: 24 },
+      { text: 'MOUNT NOVA PEAK (340m)', x: MOUNT_NOVA.cx, z: MOUNT_NOVA.cz, kind: 'nature', minZ: 0.85, dy: 22 },
+      { text: 'REDWOOD CREST NATIONAL PARK', x: -6400, z: -7200, kind: 'nature', minZ: 0.85, dy: 22 },
+      { text: 'EMERALD CANYON NATIONAL PARK', x: 6400, z: -6800, kind: 'nature', minZ: 0.85, dy: 22 },
+      { text: 'WHISPERING PINES CAMPSITE', x: CAMPSITE_ZONE.cx, z: CAMPSITE_ZONE.cz, kind: 'nature', minZ: 0.85, dy: 20 },
+      { text: 'HARBOR COVE VILLAGE', x: -3800, z: 2850, kind: 'city', minZ: 0.85, dy: 20 },
+      { text: 'PINECREST VILLAGE', x: -4600, z: -4400, kind: 'city', minZ: 0.85, dy: 20 },
+      { text: 'WILLOWBROOK VILLAGE', x: 4600, z: -4200, kind: 'city', minZ: 0.85, dy: 20 },
+      { text: 'MESA SPRINGS VILLAGE', x: -7600, z: -620, kind: 'city', minZ: 0.85, dy: 20 },
+      { text: 'SAN NOVA BAY', x: -200, z: 1450, kind: 'water', minZ: 0.85 },
+      { text: 'PACIFIC COAST SEA', x: 3400, z: 4200, kind: 'water', minZ: 0.85 },
       { text: 'NOVA KEYS ISLAND', x: 300, z: 2420, kind: 'city', minZ: 0.85, dy: 22 },
-      { text: 'WHISPERING PINES', x: -1720, z: -2280, kind: 'nature', minZ: 0.85, dy: 21 },
-      { text: 'REDWOOD RIDGE FOREST', x: 1520, z: -2340, kind: 'nature', minZ: 0.85, dy: 21 },
-      { text: 'MOUNT NOVA (68m)', x: -1240, z: -3620, kind: 'nature', minZ: 0.95, dy: 21 },
-      { text: 'NORTH RIDGE HIGHLANDS', x: 1280, z: -3580, kind: 'nature', minZ: 0.95, dy: 21 },
-      { text: 'OCEAN BEACH', x: -40, z: 575, kind: 'beach', minZ: 1.0, dy: 20 },
-      { text: 'EMERALD COVE BEACH', x: 1580, z: 590, kind: 'beach', minZ: 0.95, dy: 21 },
-      { text: 'SUNSET COVE BEACH', x: -1120, z: 2150, kind: 'beach', minZ: 0.95, dy: 21 },
-      { text: 'CORAL POINT BEACH', x: 3060, z: 1420, kind: 'beach', minZ: 0.95, dy: 21 },
-      { text: 'PELICAN KEY', x: 1080, z: 1960, kind: 'beach', minZ: 1.1, dy: 20 },
-      { text: 'PALM CAY', x: -480, z: 2180, kind: 'beach', minZ: 1.1, dy: 20 },
+      { text: 'GOLDEN DUNES', x: -2550, z: 1050, kind: 'nature', minZ: 1.0 },
+      { text: 'OCEAN BEACH', x: -40, z: 575, kind: 'beach', minZ: 1.3, dy: 20 },
     ];
     d.save();
     d.textAlign = 'center';
@@ -1027,7 +1197,47 @@ export class MapRenderer {
       d.restore();
     }
 
-    // Active Police Helicopters on Google Maps Explorer
+    // Active Police Helicopters, Live Departing Flights & Police Investigation LKP Search Ring
+    if (g.policeInvHud && g.policeInvHud.phase !== 'clear') {
+      const [lx, ly] = worldToScreen(vp, W, H, g.policeInvHud.lkpX, g.policeInvHud.lkpZ);
+      const radPx = Math.max(16, g.policeInvHud.searchRadius * ppm);
+      d.save();
+      d.fillStyle = g.policeInvHud.phase === 'witness_reporting' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(239, 68, 68, 0.16)';
+      d.strokeStyle = g.policeInvHud.phase === 'witness_reporting' ? '#f59e0b' : '#2563eb';
+      d.lineWidth = 2.4;
+      d.setLineDash([6, 4]);
+      d.beginPath();
+      d.arc(lx, ly, radPx, 0, Math.PI * 2);
+      d.fill();
+      d.stroke();
+      d.setLineDash([]);
+      d.restore();
+    }
+
+    if (g.city.flights.length > 0) {
+      d.save();
+      for (const fl of g.city.flights) {
+        const [fx, fy] = worldToScreen(vp, W, H, fl.state.x, fl.state.z);
+        if (fx < -24 || fx > W + 24 || fy < -24 || fy > H + 24) continue;
+        d.save();
+        d.translate(fx, fy);
+        d.rotate(Math.PI - fl.state.yaw);
+        d.fillStyle = fl.state.military ? '#b91c1c' : '#0284c7';
+        d.strokeStyle = '#ffffff';
+        d.lineWidth = 1.6;
+        d.beginPath();
+        d.moveTo(0, -8);
+        d.lineTo(7, 4);
+        d.lineTo(0, 1.5);
+        d.lineTo(-7, 4);
+        d.closePath();
+        d.fill();
+        d.stroke();
+        d.restore();
+      }
+      d.restore();
+    }
+
     if (g.policeHelis.length > 0) {
       const t = performance.now() / 1000;
       d.save();

@@ -104,13 +104,124 @@ function addFarmhouse(c: BCtx, x: number, z: number) {
   for (const px of [-5.2, -1.8, 1.8, 5.2]) {
     c.b.add('prop', box(0.24, 2.95, 0.24, x + px, y0 + 0.65, z + 7.0, 0xf6f3ec), ch);
   }
-  // Windows & front door
+  // Windows & front door + enterable Family Farmhouse door!
   c.b.add('wood', box(1.25, 2.3, 0.18, x, y0 + 0.75, z + 4.74, 0x5c361e), ch);
   for (const wx of [-3.6, 3.6]) {
     c.b.add('glass', box(1.8, 1.45, 0.16, x + wx, y0 + 2.1, z + 4.74, 0x7cb0c8), ch);
     c.b.add('prop', box(2.05, 0.16, 0.26, x + wx, y0 + 1.98, z + 4.78, 0xf6f3ec), ch);
   }
+  c.doors.push({ x, z: z + 7.45, yaw: 0, name: 'Country Farmhouse', kind: 'house' });
   c.world.addBox(x - 6.2, x + 6.2, z - 5.2, z + 7.2, y0 + 9, 'farmhouse');
+}
+
+/** Builds a detailed grazing farm animal (dairy cow, pasture horse, or woolly sheep) with grounded hooves. */
+function addLivestock(c: BCtx, kind: 'cow' | 'horse' | 'sheep', x: number, z: number, yaw: number) {
+  const gy = groundY(x, z);
+  const ch = c.chunk(x, z);
+  const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const pt = (lx: number, lz: number): [number, number] => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+
+  if (kind === 'cow') {
+    // Holstein dairy cow: white body with charcoal spots, 4 legs, neck, head, horns, snout
+    c.b.add('prop', box(0.76, 0.72, 1.55, x, gy + 0.78, z, 0xf3f2ec, yaw), ch);
+    const [spX, spZ] = pt(0.05, 0.18);
+    c.b.add('prop', box(0.79, 0.42, 0.56, spX, gy + 0.96, spZ, 0x25282e, yaw), ch);
+    const [sp2X, sp2Z] = pt(-0.04, -0.38);
+    c.b.add('prop', box(0.79, 0.36, 0.42, sp2X, gy + 0.88, sp2Z, 0x25282e, yaw), ch);
+    for (const [lx, lz] of [[-0.24, 0.52], [0.24, 0.52], [-0.24, -0.52], [0.24, -0.52]]) {
+      const [px, pz] = pt(lx, lz);
+      c.b.add('prop', box(0.14, 0.80, 0.14, px, gy - 0.02, pz, 0xdedbd2, yaw), ch);
+    }
+    const [hx, hz] = pt(0, 0.96);
+    c.b.add('prop', box(0.42, 0.42, 0.52, hx, gy + 0.92, hz, 0x25282e, yaw), ch);
+    const [snx, snz] = pt(0, 1.24);
+    c.b.add('prop', box(0.30, 0.24, 0.22, snx, gy + 0.86, snz, 0xd8a8a2, yaw), ch);
+  } else if (kind === 'horse') {
+    const coat = Math.abs(Math.round(x + z)) % 2 === 0 ? 0x7c4a28 : 0x56321b;
+    c.b.add('prop', box(0.62, 0.68, 1.62, x, gy + 1.05, z, coat, yaw), ch);
+    for (const [lx, lz] of [[-0.20, 0.56], [0.20, 0.56], [-0.20, -0.56], [0.20, -0.56]]) {
+      const [px, pz] = pt(lx, lz);
+      c.b.add('prop', box(0.11, 1.08, 0.12, px, gy - 0.02, pz, coat, yaw), ch);
+    }
+    const [nx, nz] = pt(0, 0.82);
+    c.b.add('prop', box(0.28, 0.72, 0.34, nx, gy + 1.48, nz, coat, yaw, -0.34), ch);
+    const [hx, hz] = pt(0, 1.12);
+    c.b.add('prop', box(0.26, 0.30, 0.54, hx, gy + 1.98, hz, coat, yaw, 0.28), ch);
+    const [tx, tz] = pt(0, -0.88);
+    c.b.add('prop', box(0.12, 0.62, 0.14, tx, gy + 0.92, tz, 0x221a14, yaw, 0.22), ch);
+  } else {
+    // Woolly sheep
+    c.b.add('prop', sph(0.46, x, gy + 0.64, z, 0xf2efe6, 0.88, 0.78, 1.25, 8), ch);
+    for (const [lx, lz] of [[-0.16, 0.26], [0.16, 0.26], [-0.16, -0.26], [0.16, -0.26]]) {
+      const [px, pz] = pt(lx, lz);
+      c.b.add('prop', box(0.08, 0.44, 0.08, px, gy - 0.02, pz, 0x2a2926, yaw), ch);
+    }
+    const [hx, hz] = pt(0, 0.62);
+    c.b.add('prop', box(0.24, 0.24, 0.32, hx, gy + 0.64, hz, 0x2c2a27, yaw), ch);
+  }
+}
+
+/** Builds a timber equipment shed, wooden water trough, roadside produce stand & flatbed hay trailer. */
+function addFarmyardDetails(c: BCtx, bx: number, bz: number, bSignX: number, bSignZ: number, yaw: number) {
+  // 1. Open-bay timber equipment & hay shed
+  const sx = bx + bSignX * 22;
+  const sz = bz + bSignZ * 26;
+  const sy = groundY(sx, sz);
+  const sch = c.chunk(sx, sz);
+  c.b.add('conc', box(11.4, 0.6, 7.2, sx, sy - 0.3, sz, 0x86817a), sch);
+  for (const px of [-5.2, 0, 5.2]) {
+    for (const pz of [-3.2, 3.2]) {
+      c.b.add('wood', box(0.28, 3.9, 0.28, sx + px, sy + 0.15, sz + pz, 0x62452b), sch);
+    }
+  }
+  c.b.add('prop', box(12.2, 0.32, 8.2, sx, sy + 4.05, sz, 0x4b535c, 0, 0.12), sch);
+  c.b.add('prop', box(10.4, 3.7, 0.25, sx, sy + 0.25, sz - 3.3, 0x8c2e26), sch);
+  // Stacked square straw bales inside shed
+  for (let i = 0; i < 4; i++) {
+    c.b.add('prop', box(1.9, 1.0, 1.1, sx - 3.2 + i * 2.1, sy + 0.3, sz - 1.6, 0xd8b454), sch);
+    if (i < 3) c.b.add('prop', box(1.9, 1.0, 1.1, sx - 2.2 + i * 2.1, sy + 1.3, sz - 1.6, 0xc7a042), sch);
+  }
+  c.world.addBox(sx - 5.6, sx + 5.6, sz - 3.6, sz + 3.6, sy + 4.5, 'shed');
+
+  // 2. Wooden livestock water trough with reflective blue water
+  const tx = bx + bSignX * 12;
+  const tz = bz - bSignZ * 14;
+  const ty = groundY(tx, tz);
+  const tch = c.chunk(tx, tz);
+  c.b.add('wood', box(3.2, 0.72, 1.15, tx, ty - 0.05, tz, 0x6c4c30), tch);
+  c.b.add('water', box(2.9, 0.14, 0.92, tx, ty + 0.56, tz, 0x3b8ea8), tch);
+
+  // 3. Flatbed hay wagon trailer parked behind the tractor
+  const wx = bx + bSignX * 15;
+  const wz = bz + bSignZ * 16;
+  const wy = groundY(wx, wz);
+  const wch = c.chunk(wx, wz);
+  c.b.add('wood', box(2.4, 0.22, 4.6, wx, wy + 0.82, wz, 0x7c5838, yaw * 0.5), wch);
+  c.b.add('prop', box(2.1, 1.15, 3.9, wx, wy + 1.04, wz, 0xd4ae4e, yaw * 0.5), wch);
+  for (const lx of [-1.15, 1.15]) {
+    for (const lz of [-1.4, 1.4]) {
+      c.b.add('prop', cyl(0.42, 0.42, 0.28, 0, 0, 0, 0x1c1f24, 10).rotateZ(Math.PI / 2).translate(wx + lx, wy + 0.42, wz + lz), wch);
+    }
+  }
+
+  // 4. Roadside Farmstand Produce Market Stall with striped awning & fruit crates
+  const fx = bx + bSignX * 26;
+  const fz = bz + bSignZ * 4;
+  const fy = groundY(fx, fz);
+  const fch = c.chunk(fx, fz);
+  c.b.add('wood', box(4.8, 1.02, 1.8, fx, fy - 0.05, fz, 0x8a643f), fch);
+  for (const px of [-2.2, 2.2]) {
+    for (const pz of [-0.75, 0.75]) {
+      c.b.add('wood', box(0.16, 2.6, 0.16, fx + px, fy + 0.05, fz + pz, 0x624326), fch);
+    }
+  }
+  c.b.add('prop', box(5.2, 0.22, 2.5, fx, fy + 2.62, fz, 0xb83228, 0, 0.18), fch);
+  // Colorful farm produce crates (tomatoes, corn, oranges, pumpkins, greens)
+  const crateCols = [0xd8432e, 0xe8b828, 0x4b9436, 0xe07824];
+  for (let i = 0; i < 4; i++) {
+    c.b.add('wood', box(0.95, 0.34, 0.72, fx - 1.5 + i * 1.02, fy + 0.96, fz + 0.25, 0x9b744b), fch);
+    c.b.add('prop', sph(0.32, fx - 1.5 + i * 1.02, fy + 1.24, fz + 0.25, crateCols[i], 1.15, 0.55, 0.85, 7), fch);
+  }
 }
 
 /** Builds a classic tall rural farm windmill tower with cross-braced legs & multi-blade steel rotor wheel. */
@@ -219,6 +330,18 @@ export function buildRuralFarmsAndForestDetail(c: BCtx, rng: Rng) {
     addFarmhouse(c, bx + bSignX * 32, bz - bSignZ * 6);
     addFarmWindmill(c, bx + bSignX * 18, bz - bSignZ * 18);
     addFarmTractor(c, bx + bSignX * 15, bz + bSignZ * 10, barnYaw * 0.5);
+    addFarmyardDetails(c, bx, bz, bSignX, bSignZ, barnYaw);
+
+    // Grazing livestock herd (cows, horses, sheep) across the fenced pasture quadrant!
+    const pqx = fm.barnOffset[0] >= 0 ? 1 : -1;
+    const pqz = fm.barnOffset[1] >= 0 ? 1 : -1;
+    for (let li = 0; li < 14; li++) {
+      const lx = fm.cx + pqx * rng.range(38, fm.rx - 34);
+      const lz = fm.cz + pqz * rng.range(38, fm.rz - 34);
+      if (Math.hypot(lx - bx, lz - bz) < 24 || !isClearCountryside(lx, lz)) continue;
+      const kind: 'cow' | 'horse' | 'sheep' = li < 6 ? 'cow' : li < 10 ? 'sheep' : 'horse';
+      addLivestock(c, kind, lx, lz, rng.range(0, Math.PI * 2));
+    }
 
     // Iconic foreground stacked round hay bales right beside the barn yard
     const hayCol = 0xd6b152;
@@ -312,9 +435,16 @@ export function buildRuralFarmsAndForestDetail(c: BCtx, rng: Rng) {
               if (!isClearCountryside(rx, rz)) continue;
               const gy = groundY(rx, rz);
               const ch = c.chunk(rx, rz);
-              // Dark tilled soil mound ridge + lush 3D crop strip
+              // Dark tilled soil mound ridge + lush 3D multi-layered crop stalks & golden tassels/blooms
               c.b.add('prop', box(23.5, 0.3, 2.35, rx, gy - 0.08, rz, 0x563f27), ch);
-              c.b.add('prop', box(22.8, cropH, 1.75, rx, gy + 0.16, rz, ((Math.round(rz) + idx) % 2 === 0) ? cropColA : cropColB), ch);
+              c.b.add('prop', box(22.8, cropH * 0.72, 1.75, rx, gy + 0.16, rz, ((Math.round(rz) + idx) % 2 === 0) ? cropColA : cropColB), ch);
+              // Upper sunlit crop crown (golden wheat ears, corn tassels, or bright sunflowers!)
+              const crownCol =
+                fm.crop === 'wheat' ? 0xe8c962 :
+                fm.crop === 'corn' ? 0xd8c25a :
+                fm.crop === 'vineyard' ? 0x583668 :
+                0xf4c82e;
+              c.b.add('prop', box(22.2, cropH * 0.34, 1.18, rx, gy + 0.16 + cropH * 0.68, rz, crownCol), ch);
               if (fm.crop === 'vineyard') {
                 c.b.add('wood', box(0.16, 1.85, 0.16, rx - 11, gy - 0.05, rz, 0x61442a), ch);
                 c.b.add('wood', box(0.16, 1.85, 0.16, rx + 11, gy - 0.05, rz, 0x61442a), ch);
@@ -328,7 +458,13 @@ export function buildRuralFarmsAndForestDetail(c: BCtx, rng: Rng) {
               const gy = groundY(rx, rz);
               const ch = c.chunk(rx, rz);
               c.b.add('prop', box(2.35, 0.3, 23.5, rx, gy - 0.08, rz, 0x563f27), ch);
-              c.b.add('prop', box(1.75, cropH, 22.8, rx, gy + 0.16, rz, ((Math.round(rx) + idx) % 2 === 0) ? cropColA : cropColB), ch);
+              c.b.add('prop', box(1.75, cropH * 0.72, 22.8, rx, gy + 0.16, rz, ((Math.round(rx) + idx) % 2 === 0) ? cropColA : cropColB), ch);
+              const crownCol =
+                fm.crop === 'wheat' ? 0xe8c962 :
+                fm.crop === 'corn' ? 0xd8c25a :
+                fm.crop === 'vineyard' ? 0x583668 :
+                0xf4c82e;
+              c.b.add('prop', box(1.18, cropH * 0.34, 22.2, rx, gy + 0.16 + cropH * 0.68, rz, crownCol), ch);
               if (fm.crop === 'vineyard') {
                 c.b.add('wood', box(0.16, 1.85, 0.16, rx, gy - 0.05, rz - 11, 0x61442a), ch);
                 c.b.add('wood', box(0.16, 1.85, 0.16, rx, gy - 0.05, rz + 11, 0x61442a), ch);

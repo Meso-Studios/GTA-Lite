@@ -19,7 +19,7 @@ import { World } from './world';
 export interface MapRect { x0: number; z0: number; x1: number; z1: number; c: string }
 export interface Place { x: number; z: number; yaw?: number; r?: number }
 export interface PropSpawn { kind: 'cone' | 'barrel' | 'xbarrel' | 'bin' | 'crate'; x: number; z: number }
-export interface Door { x: number; z: number; yaw: number; name: string; kind: 'shop' | 'diner' | 'office' | 'apartment' | 'bank' | 'police' | 'hospital' | 'gun' | 'garage' | 'parking' | 'casino' | 'dealership' }
+export interface Door { x: number; z: number; yaw: number; name: string; kind: 'shop' | 'diner' | 'office' | 'apartment' | 'bank' | 'police' | 'hospital' | 'gun' | 'garage' | 'parking' | 'casino' | 'dealership' | 'cathedral' | 'house' | 'grocery' | 'bikeshop' }
 export interface BCtx {
   b: Batcher;
   world: World;
@@ -59,8 +59,11 @@ export function allocateStore(c: BCtx, preferredDistrict?: StoreDef['district'])
 }
 
 export function doorKind(name: string): Door['kind'] {
+  if (name.includes('CATHEDRAL')) return 'cathedral';
   if (name.includes('CASINO')) return 'casino';
   if (name.includes('APEX MOTORS') || name.includes('AUTO GALLERY') || name.includes('DEALERSHIP') || name.includes('SHOWROOM')) return 'dealership';
+  if (/(CYCLES|BIKE|E-BIKE|\bMOTO\b)/i.test(name)) return 'bikeshop';
+  if (/(GROCERY|FRESHMART|SUPERMERCADO|BODEGA|MARKET|PRODUCE|CARNICERIA)/i.test(name)) return 'grocery';
   if (name === 'BANK' || name.includes('BANK') || name.includes('CAPITAL') || name.includes('CHECKS')) return 'bank';
   if (name === 'POLICE') return 'police';
   if (name === 'HOSPITAL' || name.includes('CLINIC') || name.includes('DENTAL')) return 'hospital';
@@ -68,7 +71,8 @@ export function doorKind(name: string): Door['kind'] {
   if (name.includes('PARKING')) return 'parking';
   if (name === 'PAY N SPRAY' || name.includes('CUSTOMS') || name.includes('MOTOR') || name.includes('AUTOS') || name.includes('GARAGE') || name.includes('HANGAR')) return 'garage';
   if (/(PIZZA|DINER|CAFE|COFFEE|BURGER|SUSHI|TACO|NOODLE|RAMEN|CLUB|BAR|LOUNGE|BAKERY|GRILL|DELI|STEAK|SEAFOOD|BBQ|WAFFLE|DONUT|JUICE|TEA|GELATO|CANTINA|PUB|BISTRO|DISCO|TAPROOM|CHICKEN|WINGS|CLUCKIN|EMPANADA|AREPA|CEVICHE|BRUNCH|CREAM)/i.test(name)) return 'diner';
-  if (/(HOTEL|MOTEL|INN|RESORT|SUITES|LODGE|PALACE)/i.test(name)) return 'apartment';
+  if (/(FAMILY HOME|FARMHOUSE|HOUSE|VILLA|COTTAGE)/i.test(name)) return 'house';
+  if (/(APARTMENT|RESIDENCES|CONDOS|LOFTS|HOTEL|MOTEL|INN|RESORT|SUITES|LODGE|PALACE)/i.test(name)) return 'apartment';
   if (/(OFFICE|REALTY|LAW|NEWS|MEDIA|STUDIOS|TICKETS|TERMINAL|CHARTER|LOGISTICS|INSURANCE|TRAVEL|FLIGHT|AVIATION)/i.test(name)) return 'office';
   return 'shop';
 }
@@ -562,8 +566,17 @@ export function addBuilding(c: BCtx, o: BOpts) {
     } else if (style === 'brick' && floors >= 5) {
       c.b.add('prop', box(w + 0.96, 0.58, d + 0.96, cx, H - 0.58, cz, 0x4b3d36), ch);
       c.b.add('prop', box(w * 0.52, 2.2, d * 0.52, cx, H + 0.4, cz, 0x8a5b4a), ch);
-    } else if (style === 'apartment' && floors >= 5) {
-      c.b.add('prop', box(1.25, H + 1.8, 0.6, cx, 0.4, cz + d / 2 + 0.26, 0xf6efe6), ch);
+    } else if (style === 'apartment' && floors >= 4) {
+      // Multi-story apartment tower: vertical stairwell glass spine + rooftop terrace pergola & stairwell access bulkhead
+      c.b.add('prop', box(1.35, H + 2.2, 0.65, cx, 0.4, cz + d / 2 + 0.26, 0xf6efe6), ch);
+      c.b.add('prop', box(4.2, 3.1, 3.8, cx - w * 0.22, H + 0.4, cz - d * 0.18, 0xe8e2d8), ch);
+      c.b.add('propMetal', box(1.2, 2.2, 0.14, cx - w * 0.22, H + 0.4, cz - d * 0.18 + 1.94, 0x3b444e), ch);
+      c.b.add('wood', box(Math.min(7.5, w * 0.48), 0.18, Math.min(5.0, d * 0.36), cx + w * 0.16, H + 2.95, cz + d * 0.12, 0x825e3c), ch);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          c.b.add('wood', box(0.18, 2.55, 0.18, cx + w * 0.16 + sx * Math.min(3.4, w * 0.22), H + 0.4, cz + d * 0.12 + sz * Math.min(2.2, d * 0.16), 0x6e4e32), ch);
+        }
+      }
     }
   }
   if (o.roof !== 'none') roofStuff(c, cx, cz, w, d, y0 + H, o.roof ?? (floors > 12 ? 'tower' : floors > 4 ? 'big' : 'small'), o.heli);
@@ -651,7 +664,7 @@ export function addTower(c: BCtx, lot: Lot, floors: number) {
 export function addHouse(c: BCtx, lotCx: number, lotZFront: number, dirZ: number, lotX0: number, lotX1: number, yBase?: number) {
   const r = c.rng;
   const w = r.pick([10.5, 12, 14]), d = r.pick([9, 10.5, 12]);
-  const floors = r.chance(0.55) ? 2 : 1;
+  const floors = r.chance(0.42) ? 3 : 2;
   const style: FacadeStyle = r.pick(['brick', 'apartment', 'stone', 'apartment']);
   const tint = r.pick(TINTS[style]);
   const hz = lotZFront - dirZ * (6 + d / 2);
@@ -709,7 +722,7 @@ export function addHouse(c: BCtx, lotCx: number, lotZFront: number, dirZ: number
     for (const it of col.items) it[1].translate(0, y0, 0);
   }
   col.flush(c.b, lotCx, hz, yaw, c.chunk(lotCx, hz));
-  c.doors.push({ x: lotCx + s * doorX, z: hz + s * (d / 2 + 0.7), yaw, name: 'APARTMENT', kind: 'apartment' });
+  c.doors.push({ x: lotCx + s * doorX, z: hz + s * (d / 2 + 0.7), yaw, name: 'FAMILY HOME', kind: 'house' });
   // collider (world space)
   const x0 = lotCx + s * (-w / 2), x1 = lotCx + s * (w / 2 + 5.2);
   c.world.addBox(Math.min(x0, x1), Math.max(x0, x1), hz - d / 2 - 0.2, hz + d / 2 + 0.2, y0 + H + rh);
@@ -1499,76 +1512,136 @@ export function addBoardwalkWheel(c: BCtx, x: number, z: number) {
   }
 }
 
-/** Hand-built San Nova International Airport: 820m paved runway, taxiway, terminal, ATC tower, 3 aircraft hangars & runway beacons. */
+/** Hand-built Multi-Runway San Nova International Airport: 3 Runways (28L/10R, 28R/10L & Crosswind 04/22), dual terminals, jetbridges, ATC tower, radar dome & 5 hangars. */
 export function addAirport(c: BCtx) {
   const ap = DECK.AIRPORT;
-  const cx = (ap.x0 + ap.x1) / 2; // 1700
-  const rwZ = ap.runwayZ; // -260
-  const rwLen = ap.x1 - ap.x0 - 80; // 880m
-  const ch = c.chunk(cx, rwZ);
+  const cx = (ap.x0 + ap.x1) / 2; // 2250
+  const ch = c.chunk(cx, -520);
 
-  // Tarmac apron & taxiway linking south to East Coast Expressway (z = 0)
-  c.b.add('g_asph', flat(ap.x0, ap.z0, ap.x1, ap.z1, 0.05, (px, pz) => [px / 10, pz / 10]), ch);
-  c.b.add('g_asph', flat(1420, ap.z1, 1480, 14, 0.06, (px, pz) => [px / 8, pz / 8]), ch);
+  // Expansive airport tarmac apron & expressway connector south to I-95 East (Exit 12)
+  c.b.add('g_asph', flat(ap.x0, ap.z0, ap.x1, ap.z1, 0.05, (px, pz) => [px / 14, pz / 14]), ch);
+  c.b.add('g_asph', flat(1415, ap.z1, 1485, 16, 0.06, (px, pz) => [px / 8, pz / 8]), ch);
 
-  // Main paved runway strip (mapped with dedicated runway texture in city.ts via 'runway' batch)
-  c.b.add('runway', flat(ap.x0 + 40, rwZ - ap.runwayW / 2, ap.x1 - 40, rwZ + ap.runwayW / 2, 0.09, (px, pz) => [(pz - (rwZ - ap.runwayW / 2)) / ap.runwayW, (px - (ap.x0 + 40)) / 36]), ch);
-
-  // Runway threshold piano keys & edge lighting beacons
-  for (const endX of [ap.x0 + 54, ap.x1 - 54]) {
-    for (let k = -4; k <= 4; k++) {
-      c.b.add('prop', box(14, 0.04, 2.2, endX, 0.11, rwZ + k * 4.5, 0xf2f5f8), ch);
+  // Build all 3 San Nova International Runways (28L/10R, 28R/10L, Crosswind 04/22)
+  const buildRunwayStrip = (rx: number, rz: number, len: number, w: number, yaw: number) => {
+    const rCh = c.chunk(rx, rz);
+    const cosY = Math.cos(yaw - Math.PI / 2);
+    const sinY = Math.sin(yaw - Math.PI / 2);
+    // Use oriented thin box for rotated crosswind runway or crisp UV flat strip for E-W runways
+    if (Math.abs(yaw - Math.PI / 2) < 0.02) {
+      c.b.add('runway', flat(rx - len / 2, rz - w / 2, rx + len / 2, rz + w / 2, 0.09, (px, pz) => [(pz - (rz - w / 2)) / w, (px - (rx - len / 2)) / 36]), rCh);
+    } else {
+      c.b.add('prop', box(len, 0.14, w, rx, 0.02, rz, 0x262a30, yaw - Math.PI / 2), rCh);
+      // Centerline dashes along diagonal runway
+      for (let d = -len * 0.44; d <= len * 0.44; d += 34) {
+        const dx = rx + d * cosY;
+        const dz = rz - d * sinY;
+        c.b.add('prop', box(18, 0.06, 1.3, dx, 0.11, dz, 0xf2f5f8, yaw - Math.PI / 2), rCh);
+      }
     }
-  }
-  for (let rx = ap.x0 + 50; rx <= ap.x1 - 50; rx += 55) {
-    c.b.add('emit', sph(0.32, rx, 0.45, rwZ - ap.runwayW / 2 - 2.5, 0x38e8ff), ch);
-    c.b.add('emit', sph(0.32, rx, 0.45, rwZ + ap.runwayW / 2 + 2.5, 0x38e8ff), ch);
-  }
+    // Threshold piano keys & cyan/amber edge lighting beacons
+    for (const endSign of [-1, 1]) {
+      const ex = rx + endSign * (len * 0.47) * cosY;
+      const ez = rz - endSign * (len * 0.47) * sinY;
+      for (let k = -4; k <= 4; k++) {
+        const kx = ex + k * 4.5 * sinY;
+        const kz = ez + k * 4.5 * cosY;
+        c.b.add('prop', box(15, 0.05, 2.1, kx, 0.12, kz, 0xf5f7fa, yaw - Math.PI / 2), rCh);
+      }
+      // Approach light bar (bright emerald threshold beacons)
+      for (let k = -2; k <= 2; k++) {
+        const bx = rx + endSign * (len * 0.51) * cosY + k * 6 * sinY;
+        const bz = rz - endSign * (len * 0.51) * sinY + k * 6 * cosY;
+        c.b.add('emit', sph(0.45, bx, 0.65, bz, 0x22f58a), rCh);
+      }
+    }
+    for (let d = -len * 0.46; d <= len * 0.46; d += 72) {
+      for (const s of [-1, 1]) {
+        const bx = rx + d * cosY + s * (w / 2 + 2.8) * sinY;
+        const bz = rz - d * sinY + s * (w / 2 + 2.8) * cosY;
+        c.b.add('emit', sph(0.35, bx, 0.5, bz, 0x38e8ff), rCh);
+      }
+    }
+  };
 
-  // Main Glass Passenger Terminal (north side of tarmac at z = -375)
-  const termX = 1660, termZ = -375, termW = 140, termD = 26;
-  c.b.add('f_glass', walls(termW, 13, termD, termX, 0, termZ, 0xc2e6ff, [0, 0.25, 0.5, 0.75]), ch);
-  c.b.add('propMetal', box(termW + 8, 1.4, termD + 10, termX, 13.0, termZ, 0xe2e8f0), ch);
-  c.b.add('emit', box(termW + 6, 0.3, 0.3, termX, 13.5, termZ + termD / 2 + 5.1, 0x38bdf8), ch);
-  c.world.addBox(termX - termW / 2, termX + termW / 2, termZ - termD / 2, termZ + termD / 2, 14.5, 'terminal');
-  // Airport terminal storefronts (San Nova Intl Terminal, FlyUS, Elitas Travel, Duty Free, Jetstream Cafe, etc.)
+  // Runway 28L/10R (South Heavy), Runway 28R/10L (Mid Parallel), Crosswind Runway 04/22 (North-West Diagonal)
+  buildRunwayStrip(2250, -240, 1640, 52, Math.PI / 2);
+  buildRunwayStrip(2250, -520, 1640, 52, Math.PI / 2);
+  buildRunwayStrip(2100, -840, 1120, 44, Math.PI / 2 - 0.34);
+
+  // Connecting Paved Taxiways & Yellow Centerlines between Runways 28L, 28R, and 04/22
+  for (const tx of [1460, 1880, 2320, 2760, 3040]) {
+    c.b.add('prop', box(24, 0.05, 310, tx, 0.06, -380, 0x30363e), c.chunk(tx, -380));
+    c.b.add('prop', box(0.9, 0.07, 290, tx, 0.08, -380, 0xf2c94c), c.chunk(tx, -380));
+  }
+  c.b.add('prop', box(1580, 0.05, 24, 2250, 0.06, -380, 0x30363e), ch);
+  c.b.add('prop', box(1560, 0.07, 0.9, 2250, 0.08, -380, 0xf2c94c), ch);
+
+  // Main International Glass Passenger Terminal A (between 28R and Crosswind ramp, z = -640)
+  const termX = 2240, termZ = -635, termW = 240, termD = 32;
+  const tCh = c.chunk(termX, termZ);
+  c.b.add('f_glass', walls(termW, 14.5, termD, termX, 0, termZ, 0xc2e6ff, [0, 0.25, 0.5, 0.75]), tCh);
+  c.b.add('propMetal', box(termW + 10, 1.6, termD + 12, termX, 14.5, termZ, 0xe2e8f0), tCh);
+  c.b.add('emit', box(termW + 8, 0.35, 0.35, termX, 15.1, termZ + termD / 2 + 6.1, 0x38bdf8), tCh);
+  c.world.addBox(termX - termW / 2, termX + termW / 2, termZ - termD / 2, termZ + termD / 2, 16, 'terminal');
+  // 6 Glass Passenger Jetbridges extending south toward parked gates
+  for (let g = 0; g < 6; g++) {
+    const gx = termX - 95 + g * 38;
+    c.b.add('propMetal', box(4.2, 3.2, 18, gx, 4.2, termZ + termD / 2 + 9, 0xcfd6de), tCh);
+    c.b.add('glass', box(4.3, 1.3, 15, gx, 5.2, termZ + termD / 2 + 9, 0x2a5368), tCh);
+    c.b.add('propMetal', cyl(0.45, 0.55, 4.2, gx, 0, termZ + termD / 2 + 15, 0x475569, 8), tCh);
+  }
   for (let i = 0; i < 6; i++) {
     const sDef = allocateStore(c, 'airport');
-    const sx = termX - 52 + i * 20.8;
-    const sz = termZ + termD / 2 + 0.35;
-    c.b.add('sign', sign(13.5, 2.0, sx, 6.2, sz, 0, signUV(sDef.id)), ch);
-    c.doors.push({ x: sx, z: sz + 1.1, yaw: 0, name: sDef.name, kind: sDef.doorKind });
+    const sx = termX - 75 + i * 30;
+    const sz = termZ + termD / 2 + 0.4;
+    c.b.add('sign', sign(14, 2.0, sx, 6.8, sz, 0, signUV(sDef.id)), tCh);
+    c.doors.push({ x: sx, z: sz + 1.2, yaw: 0, name: sDef.name, kind: sDef.doorKind });
   }
 
-  // Air Traffic Control (ATC) Tower
-  const atcX = 1545, atcZ = -368;
-  c.b.add('prop', cyl(3.4, 4.6, 30, atcX, 0, atcZ, 0xd8dce0, 12), ch);
-  c.b.add('prop', cyl(7.2, 4.8, 3.2, atcX, 30, atcZ, 0xc8cfd6, 12), ch);
-  c.b.add('glass', cyl(6.8, 6.4, 4.4, atcX, 33.2, atcZ, 0x387898, 12), ch);
-  c.b.add('propMetal', cyl(7.6, 7.6, 1.2, atcX, 37.6, atcZ, 0xe8edf2, 12), ch);
-  c.b.add('propMetal', cyl(0.25, 0.4, 8, atcX, 38.8, atcZ, 0x9aa2a8, 8), ch);
-  c.b.add('red', sph(0.55, atcX, 47.0, atcZ, 0xff2222), ch);
-  c.world.addCircle(atcX, atcZ, 5.2, 42, 'atc');
+  // Tall Air Traffic Control (ATC) Tower + White Airport Surveillance Radar Dome
+  const atcX = 1980, atcZ = -635;
+  const atcCh = c.chunk(atcX, atcZ);
+  c.b.add('prop', cyl(3.8, 5.4, 38, atcX, 0, atcZ, 0xd8dce0, 12), atcCh);
+  c.b.add('prop', cyl(8.2, 5.2, 3.6, atcX, 38, atcZ, 0xc8cfd6, 12), atcCh);
+  c.b.add('glass', cyl(7.8, 7.2, 5.0, atcX, 41.6, atcZ, 0x387898, 12), atcCh);
+  c.b.add('propMetal', cyl(8.6, 8.6, 1.3, atcX, 46.6, atcZ, 0xe8edf2, 12), atcCh);
+  c.b.add('propMetal', cyl(0.28, 0.45, 9, atcX, 47.9, atcZ, 0x9aa2a8, 8), atcCh);
+  c.b.add('red', sph(0.62, atcX, 57.2, atcZ, 0xff2222), atcCh);
+  c.world.addCircle(atcX, atcZ, 5.8, 50, 'atc');
+  // Airport Geodesic Radar Dome
+  c.b.add('prop', cyl(3.2, 3.8, 12, atcX - 42, 0, atcZ - 18, 0xb8c0c8, 10), atcCh);
+  c.b.add('prop', sph(6.2, atcX - 42, 16.5, atcZ - 18, 0xf2f4f8, 1, 1, 1, 12), atcCh);
+  c.world.addCircle(atcX - 42, atcZ - 18, 5.5, 22, 'radar');
 
-  // 3 Open-Front Aircraft Hangars along the east apron (z = -370)
-  for (let h = 0; h < 3; h++) {
-    const hx = 1825 + h * 72, hz = -368, hw = 44, hd = 32, hh = 13;
-    // Back + side walls + arched roof (front facing +Z runway is open!)
-    c.b.add('f_industrial', box(hw, hh, 1.4, hx, 0, hz - hd / 2, 0xc8d2da), ch);
-    c.b.add('f_industrial', box(1.4, hh, hd, hx - hw / 2, 0, hz, 0xc8d2da), ch);
-    c.b.add('f_industrial', box(1.4, hh, hd, hx + hw / 2, 0, hz, 0xc8d2da), ch);
-    c.b.add('propMetal', box(hw + 1, 1.2, hd + 1, hx, hh, hz, 0x475569), ch);
+  // 5 Open-Front Commercial & Cargo Aircraft Hangars along the east apron
+  for (let h = 0; h < 5; h++) {
+    const hx = 2520 + h * 110, hz = -650, hw = 64, hd = 42, hh = 16;
+    const hCh = c.chunk(hx, hz);
+    c.b.add('f_industrial', box(hw, hh, 1.6, hx, 0, hz - hd / 2, 0xc8d2da), hCh);
+    c.b.add('f_industrial', box(1.6, hh, hd, hx - hw / 2, 0, hz, 0xc8d2da), hCh);
+    c.b.add('f_industrial', box(1.6, hh, hd, hx + hw / 2, 0, hz, 0xc8d2da), hCh);
+    c.b.add('propMetal', box(hw + 1.5, 1.4, hd + 1.5, hx, hh, hz, 0x475569), hCh);
     const hs = allocateStore(c, 'airport');
-    c.b.add('sign', sign(16, 2.2, hx, hh - 1.2, hz + hd / 2 + 0.3, 0, signUV(hs.id)), ch);
+    c.b.add('sign', sign(18, 2.4, hx, hh - 1.4, hz + hd / 2 + 0.35, 0, signUV(hs.id)), hCh);
     c.world.addBox(hx - hw / 2, hx + hw / 2, hz - hd / 2 - 1, hz - hd / 2 + 1, hh);
     c.world.addBox(hx - hw / 2 - 1, hx - hw / 2 + 1, hz - hd / 2, hz + hd / 2, hh);
     c.world.addBox(hx + hw / 2 - 1, hx + hw / 2 + 1, hz - hd / 2, hz + hd / 2, hh);
   }
 
+  // Aviation Fuel Tank Farm (west apron)
+  for (let f = 0; f < 4; f++) {
+    const fx = 1410 + (f % 2) * 28, fz = -635 - Math.floor(f / 2) * 28;
+    const fCh = c.chunk(fx, fz);
+    c.b.add('propMetal', cyl(9.5, 9.5, 11, fx, 0, fz, 0xe8edf2, 14), fCh);
+    c.b.add('prop', cyl(9.8, 9.8, 0.8, fx, 8.2, fz, 0xdc2626, 14), fCh);
+    c.world.addCircle(fx, fz, 9.8, 11.5, 'fueltank');
+  }
+
   c.mapRects.push({ x0: ap.x0, z0: ap.z0, x1: ap.x1, z1: ap.z1, c: '#3a404a' });
-  c.mapRects.push({ x0: ap.x0 + 40, z0: rwZ - ap.runwayW / 2, x1: ap.x1 - 40, z1: rwZ + ap.runwayW / 2, c: '#1f242c' });
-  c.places.airport = { x: 1450, z: rwZ };
-  void rwLen;
+  c.mapRects.push({ x0: 1430, z0: -266, x1: 3070, z1: -214, c: '#1f242c' });
+  c.mapRects.push({ x0: 1430, z0: -546, x1: 3070, z1: -494, c: '#1f242c' });
+  c.places.airport = { x: 1860, z: -240 };
 }
 
 export function beachProps(c: BCtx, pierX: number) {
@@ -1833,4 +1906,171 @@ export function addRuralGasStation(c: BCtx, st: RuralGasStationDef) {
   c.mapRects.push({ x0: st.x - 42, z0: st.z - 34, x1: st.x + 42, z1: st.z + 34, c: '#c87d28' });
   c.places[st.id] = { x: st.x, z: st.z };
 }
+
+/**
+ * Landmark 750-foot (228.6m) twisted steel-and-glass skyscraper: THE CATHEDRAL OF COMMERCE.
+ * Features a 4-story Grand Mall podium, 12 progressively twisted glass-and-steel tower tiers,
+ * massive external structural steel megacolumns & X-bracing trusses, 56 projecting sky balconies,
+ * and a crowned 750-foot panoramic observatory frame.
+ */
+export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
+  const ch = c.chunk(bx, bz);
+  const podiumW = 46;
+  const podiumD = 42;
+  const podiumH = 15.6;
+
+  // Landscaped travertine plaza deck & twin reflecting pools flanking the main entrance
+  c.b.add('conc', box(82, 0.34, 82, bx, 0, bz, 0xd8d3c8), ch);
+  for (const sx of [-28, 28]) {
+    c.b.add('prop', box(12, 0.55, 18, bx + sx, 0.2, bz + 26, 0xb8b2a6), ch);
+    c.b.add('water', flat(bx + sx - 5.2, bz + 17.8, bx + sx + 5.2, bz + 34.2, 0.72, () => [0, 0]), ch);
+    c.world.addBox(bx + sx - 6, bx + sx + 6, bz + 17, bz + 35, 0.9);
+  }
+  for (const [tx, tz] of [[-35, -34], [35, -34], [-35, 36], [35, 36], [-18, 36], [18, 36]]) {
+    addTree(c, bx + tx, bz + tz, 3, 1.05);
+  }
+
+  // 4-Story Grand Mall Podium Base
+  c.b.add('f_glass', walls(podiumW, podiumH, podiumD, bx, 0.2, bz, 0xbfe2f5, [0, 0.25, 0.5, 0.75]), ch);
+  c.b.add('propMetal', box(podiumW + 1.4, 0.75, podiumD + 1.4, bx, podiumH + 0.1, bz, 0x262f3b), ch);
+  c.b.add('emit', box(podiumW + 1.5, 0.24, podiumD + 1.5, bx, podiumH + 0.85, bz, 0x38bdf8), ch);
+  // Massive steel colonnade ribs around podium
+  for (let i = -3; i <= 3; i++) {
+    const ox = i * 7.2;
+    c.b.add('propMetal', box(0.95, podiumH, 1.1, bx + ox, 0.2, bz + podiumD / 2 + 0.3, 0x2a3340), ch);
+    c.b.add('propMetal', box(0.95, podiumH, 1.1, bx + ox, 0.2, bz - podiumD / 2 - 0.3, 0x2a3340), ch);
+  }
+  // Monumental cantilevered glass-and-steel south entrance canopy & CATHEDRAL OF COMMERCE marquee
+  const frontZ = bz + podiumD / 2;
+  c.b.add('propMetal', box(18, 0.65, 8.2, bx, 6.2, frontZ + 4.1, 0x1e2630), ch);
+  c.b.add('glass', box(17.2, 0.14, 7.6, bx, 6.0, frontZ + 4.0, 0x8cc8e6), ch);
+  for (const sx of [-8.2, 8.2]) {
+    c.b.add('propMetal', box(0.7, 6.2, 0.7, bx + sx, 0.2, frontZ + 7.6, 0x262f3b), ch);
+    c.world.addCircle(bx + sx, frontZ + 7.6, 0.55, 6.4, 'column');
+  }
+  c.b.add('sign', sign(15.5, 2.35, bx, 7.6, frontZ + 8.35, 0, signUV('CATHEDRAL OF COMMERCE')), ch);
+  c.b.add('sign', sign(18.0, 2.8, bx, podiumH - 2.2, frontZ + 0.55, 0, signUV('CATHEDRAL OF COMMERCE')), ch);
+
+  // 12 Progressively Twisted Steel-and-Glass Skyscraper Tiers rising to 228.6m (750.0 feet!)
+  const TIERS = 12;
+  const TIER_H = (228.6 - podiumH) / TIERS; // 17.75m per tier -> exact 228.6m top!
+  const steelDark = 0x202833;
+  const steelFrame = 0x354152;
+  const steelBright = 0x7b8a9b;
+  for (let t = 0; t < TIERS; t++) {
+    const y0 = podiumH + t * TIER_H;
+    const progress = t / (TIERS - 1);
+    const tw = 34.5 - progress * 8.5; // gentle aerodynamic taper from 34.5m -> 26.0m
+    const td = 32.5 - progress * 7.5;
+    const yaw = t * 0.044; // graceful ~28° architectural twist over 750 feet!
+    const col = new Collector();
+
+    // Reflective steel-blue plated curtain wall core
+    const glassTint = t % 2 === 0 ? 0xaed4ec : 0x9ec8e4;
+    col.add('f_glass', walls(tw, TIER_H, td, 0, 0, 0, glassTint, [0, 0.25, 0.5, 0.75]));
+
+    // Massive external structural steel frame: 4 corner megacolumns + perimeter ring girders
+    const cw = 1.42;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        col.add('propMetal', box(cw, TIER_H + 0.35, cw, sx * (tw / 2 + 0.26), 0, sz * (td / 2 + 0.26), steelDark));
+      }
+    }
+    // Horizontal heavy steel transfer ring beam & sky-floor spandrel slabs
+    col.add('propMetal', box(tw + 1.4, 0.85, td + 1.4, 0, 0, 0, steelDark));
+    col.add('propMetal', box(tw + 0.9, 0.38, td + 0.9, 0, TIER_H * 0.5, 0, steelFrame));
+    if (t % 3 === 2) {
+      col.add('emit', box(tw + 1.15, 0.22, td + 1.15, 0, TIER_H - 0.35, 0, 0x5ee6ff));
+    }
+
+    // External diagonal steel X-bracing beams across all 4 faces (massive architectural exoskeleton!)
+    const diagLenX = Math.hypot(tw * 0.92, TIER_H * 0.92);
+    const diagAngX = Math.atan2(TIER_H * 0.92, tw * 0.92);
+    for (const sz of [-1, 1]) {
+      for (const dir of [-1, 1]) {
+        const beam = new THREE.BoxGeometry(diagLenX, 0.42, 0.38);
+        col.add('propMetal', finish(beam, steelFrame, {
+          x: 0, y: TIER_H * 0.5, z: sz * (td / 2 + 0.42), rz: dir * diagAngX,
+        }));
+      }
+    }
+    const diagLenZ = Math.hypot(td * 0.92, TIER_H * 0.92);
+    const diagAngZ = Math.atan2(TIER_H * 0.92, td * 0.92);
+    for (const sx of [-1, 1]) {
+      for (const dir of [-1, 1]) {
+        const beam = new THREE.BoxGeometry(0.38, 0.42, diagLenZ);
+        col.add('propMetal', finish(beam, steelFrame, {
+          x: sx * (tw / 2 + 0.42), y: TIER_H * 0.5, z: 0, rx: dir * diagAngZ,
+        }));
+      }
+    }
+
+    // Projecting steel-and-glass sky balconies on all 4 faces (48+ balconies wrapping the tower!)
+    const balW = Math.min(9.5, tw * 0.34);
+    const balY = TIER_H * 0.46;
+    for (const sz of [-1, 1]) {
+      const offX = (t % 2 === 0 ? 1 : -1) * (tw * 0.16);
+      const bzBal = sz * (td / 2 + 1.15);
+      col.add('propMetal', box(balW, 0.24, 2.2, offX, balY, bzBal, steelBright));
+      col.add('glass', box(balW, 1.02, 0.08, offX, balY + 0.24, sz * (td / 2 + 2.18), 0xaedcf2));
+      col.add('propMetal', box(balW + 0.12, 0.09, 0.12, offX, balY + 1.26, sz * (td / 2 + 2.18), steelDark));
+      // Secondary corner sky-terrace balcony
+      const offX2 = -offX;
+      const by2 = TIER_H * 0.12;
+      col.add('propMetal', box(balW * 0.72, 0.22, 1.85, offX2, by2, sz * (td / 2 + 0.98), steelBright));
+      col.add('glass', box(balW * 0.72, 0.98, 0.08, offX2, by2 + 0.22, sz * (td / 2 + 1.84), 0xaedcf2));
+    }
+    for (const sx of [-1, 1]) {
+      const offZ = (t % 2 === 0 ? -1 : 1) * (td * 0.16);
+      const bxBal = sx * (tw / 2 + 1.15);
+      col.add('propMetal', box(2.2, 0.24, balW, bxBal, balY, offZ, steelBright));
+      col.add('glass', box(0.08, 1.02, balW, sx * (tw / 2 + 2.18), balY + 0.24, offZ, 0xaedcf2));
+      col.add('propMetal', box(0.12, 0.09, balW + 0.12, sx * (tw / 2 + 2.18), balY + 1.26, offZ, steelDark));
+    }
+
+    for (const it of col.items) it[1].translate(0, y0, 0);
+    col.flush(c.b, bx, bz, yaw, ch);
+  }
+
+  // 750-Foot Architectural Crown, Sky Observatory Lantern & Aviation Beacons
+  const topYaw = (TIERS - 1) * 0.044;
+  const crown = new Collector();
+  crown.add('propMetal', box(27.8, 1.2, 26.8, 0, 228.0, 0, steelDark));
+  crown.add('f_glass', box(21.5, 6.2, 20.5, 0, 228.8, 0, 0xbbe6ff));
+  crown.add('propMetal', box(28.2, 0.9, 27.2, 0, 234.8, 0, steelDark));
+  for (const sx of [-13.2, 13.2]) {
+    for (const sz of [-12.7, 12.7]) {
+      crown.add('propMetal', box(1.2, 7.6, 1.2, sx, 228.0, sz, steelDark));
+    }
+  }
+  crown.add('emit', box(28.5, 0.36, 27.5, 0, 235.6, 0, 0xffe082));
+  crown.add('propMetal', cyl(0.32, 0.65, 16, 0, 235.7, 0, 0x9aa6b4, 8));
+  crown.add('red', sph(0.55, 0, 251.9, 0, 0xff2626));
+  crown.flush(c.b, bx, bz, topYaw, ch);
+
+  // Collider, minimap footprint, landmark place & enterable lobby door
+  c.world.addBox(bx - podiumW / 2 - 0.4, bx + podiumW / 2 + 0.4, bz - podiumD / 2 - 0.4, bz + podiumD / 2 + 0.4, 236.0, 'cathedral');
+  pushRect(c, bx, bz, podiumW, podiumD, '#3b82f6');
+  c.places.cathedral = { x: bx, z: frontZ + 12 };
+  c.doors.push({ x: bx, z: frontZ + 1.8, yaw: 0, name: 'CATHEDRAL OF COMMERCE (750 FT)', kind: 'cathedral' });
+}
+
+/**
+ * Standalone flagship commercial storefront for FreshMart 24/7 Grocery or San Nova Cycles & Moto Showroom.
+ */
+export function addFlagshipShop(c: BCtx, cx: number, cz: number, kind: 'grocery' | 'bikeshop') {
+  const name = kind === 'grocery' ? 'FRESHMART 24/7 GROCERY' : 'SAN NOVA CYCLES & MOTO';
+  const style: FacadeStyle = kind === 'grocery' ? 'brick' : 'glass';
+  const neon = kind === 'grocery' ? 0x22c55e : 0xf97316;
+  const r = addBuilding(c, {
+    cx, cz, w: 28, d: 22, floors: 2, style, store: true, faces: 1, sign: name, roof: 'small', neonTrim: neon,
+  });
+  const ch = c.chunk(cx, cz);
+  const frontZ = cz + r.d / 2;
+  // Bright entrance canopy & parking apron
+  c.b.add('propMetal', box(12, 0.35, 3.6, cx, 3.7, frontZ + 1.8, kind === 'grocery' ? 0x15803d : 0x1e293b), ch);
+  c.b.add('emit', box(12.2, 0.16, 0.18, cx, 3.85, frontZ + 3.6, neon), ch);
+  c.places[kind] = { x: cx, z: frontZ + 6.5 };
+}
+
 

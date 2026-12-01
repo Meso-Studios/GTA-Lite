@@ -20,9 +20,9 @@ import {
   SideQuestManager,
 } from './sideQuests';
 import {
-  BOUNDS, DECK, HALF, MovementState, NB, Rng, WEAPONS, WEAPON_ORDER, WEAPON_SHOP_ORDER, WeaponId,
+  BOUNDS, DECK, HALF, MILITARY_BASE, MOUNT_NOVA, MovementState, NB, Rng, WEAPONS, WEAPON_ORDER, WEAPON_SHOP_ORDER, WeaponId,
   applySandFootPhysics, blockCenter, clamp, createMovementState, dampAngle, districtNameAt, groundHeight,
-  isMeleeWeapon, lerp, nearestNode, sandFactorAt, smooth, stepMovementState, surfaceAt,
+  isInMilitaryBase, isMeleeWeapon, lerp, nearestNode, sandFactorAt, smooth, stepMovementState, surfaceAt,
 } from './config';
 import { buildCity, CityData } from './city';
 import { Room, roomForDoor } from './interiors';
@@ -61,8 +61,25 @@ import {
   createPoliceBreachState,
   resetPoliceBreach,
 } from './policeBreach';
+import {
+  type PoliceInvestigationState,
+  type PoliceStepResult,
+  createPoliceInvestigationState,
+  isWithinPoliceVisionCone,
+  registerCrimeIncident,
+  resetPoliceInvestigation,
+  stepPoliceInvestigation,
+} from './policeInvestigation';
+import {
+  type ServiceShopKind,
+  getServiceCatalog,
+  processServicePayment,
+} from './serviceCatalog';
 import { MapRenderer, buildRoute } from './minimap';
-import { SpawnOpts, deployCops as doDeploy, removeVehicle, spawnVehicle as doSpawnVehicle, streamCrowds, streamParked, streamPeds, updatePolice, spawnFreeCitySpawnPlaza } from './spawn';
+import {
+  SpawnOpts, deployCops as doDeploy, removeVehicle, spawnVehicle as doSpawnVehicle,
+  streamCrowds, streamMilitarySoldiers, streamParked, streamPeds, updatePolice, spawnFreeCitySpawnPlaza,
+} from './spawn';
 import { MISSIONS, MissionDef } from './missions';
 import { Look } from './humans';
 import { Collider } from './world';
@@ -231,6 +248,14 @@ export interface HudState {
   online: OnlineHudSnapshot;
   kills: number;
   policeBreach: PoliceBreachStepResult['hudBanner'];
+  policeInvestigation: PoliceStepResult['hudStatus'];
+  serviceShop: { kind: ServiceShopKind; name: string } | null;
+  indoorFloor: {
+    current: number;
+    total: number;
+    label: string;
+    floors: { floor: number; label: string; y: number }[];
+  } | null;
   qualityName: QualityTier;
   dlssMode: DlssMode;
   dlssSharpness: number;
@@ -360,6 +385,11 @@ export class Game {
   banking: BankingState = createBankingState(2500);
   bankOpen = false;
   bankModalInfo: { kind: 'bank' | 'atm'; id: string; name: string } | null = null;
+  serviceShop: { kind: ServiceShopKind; name: string } | null = null;
+  policeInv: PoliceInvestigationState = createPoliceInvestigationState();
+  policeInvHud: PoliceStepResult['hudStatus'] = null;
+  private speedBoostT = 0;
+  private milWarningCd = 0;
   randomEvents: RandomEventManager = createRandomEventManager();
   phone: PhoneState = createPhoneState();
   // ── SAN NOVA ONLINE Multiplayer State ──
@@ -528,7 +558,7 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.35, 5800);
+    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.35, 9800);
     this.scene.add(this.camera);
 
     // True WebGL2 Screen-Space Ray-Tracing + Simulated DLSS 5 Reconstruction post-process pass
@@ -564,11 +594,11 @@ export class Game {
 
     // sky + dynamic Day/Sunset/Night/Flat HDR PMREM environments (active on all devices!)
     this.skyMat = skyMaterial();
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(4400, 32, 16), this.skyMat);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(8600, 32, 16), this.skyMat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
-    this.scene.fog = new THREE.Fog(0x9cc3e6, 260, 3100);
+    this.scene.fog = new THREE.Fog(0x9cc3e6, 360, 6600);
     this.rtxEnvs = buildRtxEnvironments(this.renderer);
     this.scene.environment = this.rtxEnvs.day;
     if (this.isSoftwareGl) {
@@ -644,9 +674,17 @@ export class Game {
     this.setupInput();
     this.applyTime(0);
     this.updateCamera(0.016, true);
-    // Hero spawn showcase cars & Free City plaza NPCs
+    // Hero spawn showcase cars, two-wheelers & Free City plaza NPCs
     this.spawnVehicle('sports', -276.2, 34, 0, { mode: 'parked', paint: 0xd92626, tag: 'spawn-ferrari' });
     this.spawnVehicle('van', -276.2, 22, 0, { mode: 'parked', paint: 0xf2f4f8, tag: 'spawn-milktruck' });
+    this.spawnVehicle('ebike', -284.2, 34, 0, { mode: 'parked', paint: 0x0ea5a4, tag: 'spawn-ebike' });
+    this.spawnVehicle('motorcycle', -284.2, 28, 0, { mode: 'parked', paint: 0xdc2626, tag: 'spawn-moto' });
+    const bikePlace = this.city.places.bikeshop;
+    if (bikePlace) {
+      this.spawnVehicle('ebike', bikePlace.x - 4, bikePlace.z + 5.2, Math.PI / 2, { mode: 'parked', paint: 0x0ea5a4, tag: 'bikeshop-ebike', allowHeroSite: true });
+      this.spawnVehicle('cruiser_moto', bikePlace.x, bikePlace.z + 5.2, Math.PI / 2, { mode: 'parked', paint: 0x1e293b, tag: 'bikeshop-cruiser', allowHeroSite: true });
+      this.spawnVehicle('motorcycle', bikePlace.x + 4, bikePlace.z + 5.2, Math.PI / 2, { mode: 'parked', paint: 0xdc2626, tag: 'bikeshop-superbike', allowHeroSite: true });
+    }
     spawnFreeCitySpawnPlaza(this);
     // initial population (time-of-day dynamic traffic, parked, peds, tourist crowds)
     for (let i = 0; i < 60; i++) {
@@ -655,7 +693,7 @@ export class Game {
       streamPeds(this, 1);
       streamCrowds(this, 1);
     }
-    this.sayLater('Sal', 'Welcome to San Nova. Explore the 10km region, hit the Golden Dunes, or step into the yellow marker for work.', 7, 2);
+    this.sayLater('Sal', 'Welcome to San Nova. Explore the 15-mile coastal region, Mount Nova, National Parks, or Fort Nova Airfield.', 7, 2);
     this.audio.setStation(0);
     this.initOnlineMultiplayer();
     window.addEventListener('resize', this.onResize);
@@ -1020,6 +1058,7 @@ export class Game {
         if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
         if (this.phone.open) this.togglePhone(false);
         if (this.bankOpen) this.closeBankModal();
+        if (this.serviceShop) this.closeServiceShop();
         if (this.onlineChatOpen) this.setOnlineChatOpen(false);
         if (this.onlineLobbyOpen) this.setOnlineLobbyOpen(false);
       }
@@ -1027,23 +1066,23 @@ export class Game {
     }
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.onlineLobbyOpen && !this.onlineChatOpen) {
+    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen) {
       if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
       this.togglePhone();
       return;
     }
-    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineChatOpen) {
+    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineChatOpen) {
       this.setOnlineLobbyOpen(!this.onlineLobbyOpen);
       return;
     }
-    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
+    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
       e.preventDefault();
       this.setOnlineChatOpen(!this.onlineChatOpen);
       return;
     }
     this.input.keys.add(e.code);
     this.input.pressed.add(e.code);
-    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
+    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
       if (e.code === 'KeyB') {
         this.cycleCameraShoulder();
         return;
@@ -1057,12 +1096,13 @@ export class Game {
         return;
       }
     }
-    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
+    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
     if (e.code === 'Escape' && this.onlineChatOpen) { this.setOnlineChatOpen(false); return; }
     if (e.code === 'Escape' && this.onlineLobbyOpen) { this.setOnlineLobbyOpen(false); return; }
     if (e.code === 'Escape' && this.geminiTalkPedId !== null) { this.closeGeminiTalk(); return; }
     if (e.code === 'Escape' && this.phone.open) { this.togglePhone(false); return; }
     if (e.code === 'Escape' && this.bankOpen) { this.closeBankModal(); return; }
+    if (e.code === 'Escape' && this.serviceShop) { this.closeServiceShop(); return; }
     if (e.code === 'Escape' && this.mapOpen) { this.setMapOpen(false); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') this.togglePause();
   };
@@ -1072,7 +1112,7 @@ export class Game {
     if (this.input.locked) { this.input.dx += e.movementX; this.input.dy += e.movementY; }
   };
   onMouseDown = (e: MouseEvent) => {
-    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.serviceShop || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (e.button === 0) this.input.fire = true;
     if (e.button === 2) this.input.aim = true;
   };
@@ -1081,7 +1121,7 @@ export class Game {
     if (e.button === 2) this.input.aim = false;
   };
   onWheel = (e: WheelEvent) => {
-    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.serviceShop || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.scope) {
       this.scopeZoom = e.deltaY < 0 ? 8 : 4;
       this.audio.beep(this.scopeZoom === 8 ? 1020 : 760, 0.05);
@@ -1095,12 +1135,12 @@ export class Game {
     const locked = document.pointerLockElement === this.renderer.domElement;
     this.input.locked = locked;
     this.ev.onLock(locked);
-    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
+    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
   };
   onLockError = () => { this.lockFailed = true; };
   onCanvasClick = () => {
     this.audio.init();
-    if (this.mobileMode || this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.mobileMode || this.phone.open || this.bankOpen || this.serviceShop || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.state === 'playing' && !this.input.locked) this.requestLock();
   };
   onResize = () => {
@@ -1705,10 +1745,159 @@ export class Game {
   closeBankModal() {
     if (!this.bankOpen) return;
     this.bankOpen = false;
-    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open) {
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.serviceShop) {
       this.requestLock();
     }
     this.emitHud(true);
+  }
+
+  // =============================================================== City Services, Groceries, Bike/Moto Showroom & Elevator API
+  openServiceShop(kind: ServiceShopKind, name?: string) {
+    const cat = getServiceCatalog(kind);
+    if (!cat) return;
+    this.serviceShop = { kind, name: name || cat.title };
+    this.phone.open = false;
+    this.bankOpen = false;
+    this.input.fire = false;
+    this.input.aim = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.emitHud(true);
+  }
+  closeServiceShop() {
+    if (!this.serviceShop) return;
+    this.serviceShop = null;
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen) {
+      this.requestLock();
+    }
+    this.emitHud(true);
+  }
+  buyServiceItem(itemId: string): { ok: boolean; message: string } {
+    if (!this.serviceShop) return { ok: false, message: 'No active service counter.' };
+    const catalog = getServiceCatalog(this.serviceShop.kind);
+    const item = catalog?.items.find((it) => it.id === itemId);
+    if (!catalog || !item) return { ok: false, message: 'Service item unavailable.' };
+
+    const pay = processServicePayment(this.player.money, this.banking.bankBalance, item.price);
+    if (!pay.ok) {
+      this.audio.beep(210, 0.1);
+      return { ok: false, message: pay.reason ?? 'Insufficient funds.' };
+    }
+    this.player.money = pay.newCash;
+    this.banking.bankBalance = pay.newBank;
+
+    const p = this.player;
+    if (item.healAmt) p.hp = Math.min(100, p.hp + item.healAmt);
+    if (item.armorAmt) p.armor = Math.min(100, Math.max(p.armor, p.armor + item.armorAmt));
+    if (item.staminaAmt) p.move.stamina = Math.min(100, p.move.stamina + item.staminaAmt);
+    if (item.speedBoostSec) this.speedBoostT = Math.max(this.speedBoostT, item.speedBoostSec);
+    if (item.clearWantedStars && this.wanted > 0) {
+      this.wanted = Math.max(0, this.wanted - item.clearWantedStars);
+      if (this.wanted === 0) {
+        resetPoliceInvestigation(this.policeInv);
+        this.policeInvHud = null;
+      }
+    }
+
+    let detail = `Purchased ${item.name} (-$${item.price.toLocaleString()})`;
+    if (item.effect === 'full_restore') {
+      p.hp = 100;
+      p.move.stamina = 100;
+    } else if (item.effect === 'rest_hotel') {
+      p.hp = 100;
+      p.move.stamina = 100;
+      this.hour = (this.hour + 4) % 24;
+      detail = `Rested in suite — Health/Stamina full & +4h elapsed (-$${item.price})`;
+    } else if (item.effect === 'outfit_change' || item.effect === 'grooming') {
+      this.policeInv.vehicleDisguised = true;
+      detail = `${item.name} applied — fresh look breaks street recognition!`;
+    } else if (item.effect === 'vehicle_repair' || item.effect === 'vehicle_repaint' || item.effect === 'vehicle_turbo' || item.effect === 'clear_apb') {
+      const targetPos = this.interior ? this.interior.back : { x: p.x, z: p.z };
+      let bestVeh: Vehicle | null = p.vehicle;
+      let bd = 48;
+      if (!bestVeh) {
+        for (const v of this.vehicles) {
+          if (v.mode === 'wreck' || v.spec.isAircraft) continue;
+          const d = Math.hypot(v.x - targetPos.x, v.z - targetPos.z);
+          if (d < bd) { bd = d; bestVeh = v; }
+        }
+      }
+      if (bestVeh) {
+        if (item.effect === 'vehicle_repair' || item.effect === 'vehicle_repaint' || item.effect === 'clear_apb') {
+          bestVeh.hp = bestVeh.maxHp;
+        }
+        if (item.effect === 'vehicle_repaint' || item.effect === 'clear_apb') {
+          const paints = [0xc0392b, 0x1d4ed8, 0x0f766e, 0xd97706, 0x18181b, 0xf8fafc];
+          const col = paints[Math.floor(Math.random() * paints.length)];
+          bestVeh.model.body.material = paintMat(col);
+          repaintVehicleGlb(bestVeh.model, col);
+          this.policeInv.vehicleDisguised = true;
+        }
+        if (item.effect === 'vehicle_turbo') {
+          bestVeh.spec = { ...bestVeh.spec, maxSpeed: Math.round(bestVeh.spec.maxSpeed * 1.16), accel: Math.round(bestVeh.spec.accel * 1.15) };
+        }
+        detail = `${item.name} completed on your ${bestVeh.spec.name}!`;
+      } else {
+        detail = `${item.name} credited — drive closer to garage next time for bodywork.`;
+      }
+    } else if (item.effect === 'buy_vehicle' && item.vehicleType) {
+      const drop = this.interior ? { ...this.interior.back } : { x: p.x, z: p.z, yaw: p.yaw };
+      const fx = Math.sin(drop.yaw), fz = Math.cos(drop.yaw);
+      const sx = drop.x + fx * 6.5, sz = drop.z + fz * 6.5;
+      const veh = doSpawnVehicle(this, item.vehicleType, sx, sz, drop.yaw + Math.PI / 2, {
+        mode: 'idle',
+        paint: item.paintHex,
+        allowHeroSite: true,
+      });
+      detail = `Delivered ${veh.spec.name} right outside the storefront!`;
+    } else if (item.effect === 'buy_ammo') {
+      for (const w of WEAPON_ORDER) if (!isMeleeWeapon(w)) p.ammo[w] = WEAPONS[w].ammo;
+      p.owned.add('grenade');
+      detail = 'All firearms & grenades restocked to full capacity!';
+    } else if (item.effect === 'buy_weapon' && item.weaponKey) {
+      const wk = item.weaponKey as WeaponId;
+      if (WEAPONS[wk]) {
+        p.owned.add(wk);
+        if (!isMeleeWeapon(wk)) p.ammo[wk] = WEAPONS[wk].ammo;
+        this.selectWeapon(wk);
+        detail = `Equipped ${WEAPONS[wk].name} with full ammunition!`;
+      }
+    }
+
+    this.audio.cash();
+    this.ev.onToast(detail, 'good');
+    this.emitHud(true);
+    return { ok: true, message: detail };
+  }
+
+  useIndoorElevator(targetFloor: number) {
+    if (!this.interior) return;
+    const room = this.interior.room;
+    const elev = room.elevatorPos;
+    if (!elev || elev.floors.length === 0) return;
+    const dest = elev.floors.find((f) => f.floor === targetFloor) ?? elev.floors[0];
+    this.player.x = elev.x;
+    this.player.z = elev.z + 2.2;
+    this.player.y = dest.y;
+    this.player.vx = 0; this.player.vy = 0; this.player.vz = 0;
+    this.player.move.y = dest.y;
+    this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
+    this.syncIndoorLightsElevation();
+    this.audio.beep(680 + targetFloor * 45, 0.08);
+    this.ev.onToast(`Elevator arrived at ${dest.label}`, 'info');
+    this.emitHud(true);
+  }
+
+  private syncIndoorLightsElevation() {
+    if (!this.interior) return;
+    const room = this.interior.room;
+    if (room.totalFloors <= 1) return;
+    const targetY = this.player.y + 3.0;
+    for (let i = 0; i < this.intLights.length; i++) {
+      const l = this.intLights[i];
+      if (l.intensity > 0) {
+        l.position.y = targetY;
+      }
+    }
   }
   bankDeposit(amount: number): { ok: boolean; message: string } {
     const res = depositCash(this.banking, this.player.money, amount, this.clockString);
@@ -2217,13 +2406,55 @@ export class Game {
   // =============================================================== gameplay events
   crime(level: number, reason: string) {
     if (!this.player.alive) return;
-    if (reason === 'cop-kill') this.wanted = Math.min(5, Math.max(this.wanted + 1, 3));
-    else if (level > this.wanted) this.wanted = Math.min(5, level);
-    this.lastSeen = this.time;
+    const reqLevel = reason === 'cop-kill' ? Math.min(5, Math.max(this.wanted + 1, 3)) : Math.min(5, level);
+    let directCopWitness = reason === 'cop-kill' || reason === 'bank-robbery' || reason.includes('Military') || reason.includes('LSPD');
+    let civilianWitnessNear = false;
+    for (const p of this.peds) {
+      if (p.dead || Boolean(this.interior) !== p.indoor) continue;
+      const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
+      if ((p.kind === 'cop' || p.kind === 'soldier') && d < 62) {
+        if (this.interior || this.world.los(p.x, p.y + 1.5, p.z, this.playerX, this.player.y + 1.4, this.playerZ)) {
+          directCopWitness = true;
+          break;
+        }
+      } else if (!p.hostile && d < 42) {
+        civilianWitnessNear = true;
+      }
+    }
+    if (!directCopWitness && !this.interior) {
+      for (const v of this.vehicles) {
+        if (v.mode !== 'police') continue;
+        if (Math.hypot(v.x - this.playerX, v.z - this.playerZ) < 65) { directCopWitness = true; break; }
+      }
+      for (const h of this.policeHelis) {
+        if (h.state.spottingPlayer) { directCopWitness = true; break; }
+      }
+    }
+    const rep = registerCrimeIncident(this.policeInv, {
+      x: this.playerX,
+      z: this.playerZ,
+      severity: reqLevel,
+      reason,
+      directCopWitness,
+      civilianWitnessNear,
+      currentWanted: this.wanted,
+      vehicleId: this.player.vehicle ? this.player.vehicle.id : null,
+    });
+    if (rep.newWanted > this.wanted) {
+      this.wanted = Math.min(5, rep.newWanted);
+      this.lastSeen = this.time;
+    }
+    if (rep.radioBanner && (rep.startedWitnessCall || rep.newWanted > 0)) {
+      this.ev.onToast(rep.radioBanner, 'warn');
+    }
   }
   setWanted(n: number) {
     this.wanted = clamp(n, 0, 5);
     this.lastSeen = this.time;
+    if (this.wanted === 0) {
+      resetPoliceInvestigation(this.policeInv);
+      this.policeInvHud = null;
+    }
   }
   hurtPlayer(dmg: number, _src: string) {
     const p = this.player;
@@ -2350,6 +2581,8 @@ export class Game {
     p.x = h.x; p.z = h.z; p.y = groundHeight(h.x, h.z); p.vx = p.vz = 0; p.vy = 0;
     p.rig.root.visible = true;
     this.wanted = 0;
+    resetPoliceInvestigation(this.policeInv);
+    this.policeInvHud = null;
     this.state = 'playing';
     this.timeScale = 1;
     this.ev.onBanner(null);
@@ -2587,8 +2820,10 @@ export class Game {
       this.aimLock.hitmarkerT = Math.max(0, this.aimLock.hitmarkerT - dt);
     }
     p.hurtT = Math.max(0, p.hurtT - dt * 1.4);
-    // toggles (suppressed while typing in smartphone, bank modal, Gemini NPC talk, or online lobby/chat)
-    const uiBlockingKeys = this.phone.open || this.bankOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
+    if (this.speedBoostT > 0) this.speedBoostT = Math.max(0, this.speedBoostT - dt);
+    if (this.milWarningCd > 0) this.milWarningCd = Math.max(0, this.milWarningCd - dt);
+    // toggles (suppressed while typing in smartphone, bank modal, service shop, Gemini NPC talk, or online lobby/chat)
+    const uiBlockingKeys = this.phone.open || this.bankOpen || this.serviceShop !== null || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
     if (!uiBlockingKeys && this.geminiNpcsEnabled && k.pressed.has('KeyV') && !p.vehicle) {
       this.openGeminiTalk();
     }
@@ -2628,8 +2863,16 @@ export class Game {
       streamParked(this, dt);
       streamPeds(this, dt);
       streamCrowds(this, dt);
+      streamMilitarySoldiers(this, dt);
+      // Restricted Fort Nova Military Base airspace/perimeter enforcement
+      if (p.alive && isInMilitaryBase(this.playerX, this.playerZ, 0) && this.wanted < 4 && this.milWarningCd <= 0) {
+        this.milWarningCd = 18;
+        this.crime(4, 'trespassing Fort Nova Military Base');
+        this.ev.onToast('RESTRICTED MILITARY BASE — Fort Nova forces engaging!', 'warn');
+      }
     } else {
       this.updateIndoorDynamics(dt);
+      this.syncIndoorLightsElevation();
     }
     updatePolice(this, dt);
     this.updatePoliceHelicopters(dt);
@@ -2746,7 +2989,7 @@ export class Game {
             pedId: closestSpoken.ped.id,
             who: `${closestSpoken.name} (Gemini AI)`,
             text: closestSpoken.text,
-            kind: closestSpoken.ped.kind,
+            kind: closestSpoken.ped.kind === 'soldier' ? 'cop' : closestSpoken.ped.kind,
             remaining: 4.5,
             x: closestSpoken.ped.x,
             z: closestSpoken.ped.z,
@@ -3025,7 +3268,8 @@ export class Game {
       groundY: gh,
       sandFactor: sandF,
     }, dt);
-    p.vx = p.move.vx; p.vy = p.move.vy; p.vz = p.move.vz; p.y = p.move.y; p.onGround = p.move.onGround;
+    const boostMult = this.speedBoostT > 0 ? 1.18 : 1.0;
+    p.vx = p.move.vx * boostMult; p.vy = p.move.vy; p.vz = p.move.vz * boostMult; p.y = p.move.y; p.onGround = p.move.onGround;
 
     const stepSurface: 'wood' | 'sand' | 'pavement' = this.interior ? 'wood' : sandF > 0.1 ? 'sand' : 'pavement';
     if (!wasSliding && mRes.sliding) this.audio.slide();
@@ -3260,7 +3504,31 @@ export class Game {
         this.emitHud(true);
         return;
       }
-      if (room.kind === 'gun' && Math.hypot(p.x - (room.cx - 4.8), p.z - (room.cz + 1.0)) < 5.5 && p.y < 1.6) { this.shop(); return; }
+      // Multi-story Elevator quick cycle with E when standing at elevator bank
+      if (preferBankOrEvent && room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 4.5) {
+        const curFl = Math.max(0, Math.min(room.elevatorPos.floors.length - 1, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight))));
+        const nextIdx = (curFl + 1) % room.elevatorPos.floors.length;
+        this.useIndoorElevator(room.elevatorPos.floors[nextIdx].floor);
+        return;
+      }
+      // City Services, Groceries, Bike/Moto Showrooms, Clinics, Boutiques & Cathedral Mall Shops
+      if (preferBankOrEvent) {
+        if (room.kind === 'cathedral') {
+          const flIdx = Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight));
+          const mallKind: ServiceShopKind = flIdx === 0 ? 'grocery' : flIdx <= 2 ? 'shop' : 'apartment';
+          this.openServiceShop(mallKind, `${this.interior.name} · ${room.floorLabels?.[flIdx] ?? `Floor ${flIdx + 1}`}`);
+          return;
+        }
+        const svcCat = getServiceCatalog(room.kind);
+        if (svcCat) {
+          this.openServiceShop(svcCat.kind, this.interior.name);
+          return;
+        }
+      }
+      if (room.kind === 'gun' && Math.hypot(p.x - (room.cx - 4.8), p.z - (room.cz + 1.0)) < 5.5 && p.y < 1.6) {
+        this.openServiceShop('gun', this.interior.name);
+        return;
+      }
       if (this.insideT > 0.8) {
         for (const ex of room.exits) {
           if (Math.hypot(p.x - ex.x, p.z - ex.z) < 2.4 && Math.abs(p.y - ex.y) < 1.6) {
@@ -3271,8 +3539,13 @@ export class Game {
       }
       for (const pp of this.peds) {
         if (pp.indoor && pp.kind === 'civ' && Math.hypot(pp.x - p.x, pp.z - p.z) < 2.2 && Math.abs(pp.y - p.y) < 1.2) {
+          const svcCat = getServiceCatalog(room.kind);
+          if (svcCat && (pp.indoorRole === 'clerk' || pp.indoorRole === 'server' || pp.indoorRole === 'doctor' || pp.indoorRole === 'nurse')) {
+            this.openServiceShop(svcCat.kind, this.interior.name);
+            return;
+          }
           if (pp.indoorRole === 'clerk' || pp.indoorRole === 'server') {
-            this.ev.onToast('Welcome in! Walk to any EXIT sign and press F to leave', 'info');
+            this.ev.onToast('Welcome in! Press E for services or F at any EXIT sign to leave', 'info');
           } else {
             this.ev.onToast('Excusing yourself past a customer — press F at any EXIT sign to leave', 'info');
           }
@@ -3630,33 +3903,78 @@ export class Game {
   finderBest: Pickup | null = null;
   finderDist = 0;
 
-  // =============================================================== wanted
-  updateWanted(_dt: number) {
-    if (this.wanted === 0) return;
-    if (this.interior) return;
-    // cops seeing the player refresh the timer
-    let seen = false;
-    for (const v of this.vehicles) {
-      if (v.mode !== 'police') continue;
-      const d = Math.hypot(v.x - this.playerX, v.z - this.playerZ);
-      if (d < 55 || (d < 110 && this.world.los(v.x, 1, v.z, this.playerX, 1, this.playerZ))) { seen = true; break; }
+  // =============================================================== wanted & police investigation
+  updateWanted(dt: number) {
+    if (this.wanted === 0 && this.policeInv.phase === 'clear') {
+      this.policeInvHud = null;
+      this.searching = false;
+      return;
     }
-    if (!seen) for (const p of this.peds) if (p.kind === 'cop' && !p.dead && Math.hypot(p.x - this.playerX, p.z - this.playerZ) < 60) { seen = true; break; }
-    if (!seen) for (const h of this.policeHelis) if (h.state.spottingPlayer) { seen = true; break; }
-    this.searching = !seen;
-    if (seen) this.lastSeen = this.time;
-    else if (this.time - this.lastSeen > 12 + this.wanted * 3) {
-      this.wanted--;
-      this.lastSeen = this.time;
-      this.ev.onToast(this.wanted === 0 ? 'Wanted level cleared' : 'Wanted level decreased', 'good');
+    let copDirectSight = false;
+    let copProximitySight = false;
+    let copAtLkp = false;
+    if (!this.interior) {
+      const disguised = this.policeInv.vehicleDisguised;
+      for (const v of this.vehicles) {
+        if (v.mode !== 'police') continue;
+        const d = Math.hypot(v.x - this.playerX, v.z - this.playerZ);
+        if (Math.hypot(v.x - this.policeInv.lkpX, v.z - this.policeInv.lkpZ) < 48) copAtLkp = true;
+        if (d < 16) { copProximitySight = true; copDirectSight = true; break; }
+        if (isWithinPoliceVisionCone(v.x, v.z, v.yaw, this.playerX, this.playerZ, 110, disguised) && this.world.los(v.x, 1.4, v.z, this.playerX, 1.4, this.playerZ)) {
+          copDirectSight = true;
+        }
+      }
+      if (!copProximitySight) {
+        for (const p of this.peds) {
+          if ((p.kind !== 'cop' && p.kind !== 'soldier') || p.dead || p.indoor) continue;
+          const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
+          if (Math.hypot(p.x - this.policeInv.lkpX, p.z - this.policeInv.lkpZ) < 44) copAtLkp = true;
+          if (d < 15) { copProximitySight = true; copDirectSight = true; break; }
+          if (isWithinPoliceVisionCone(p.x, p.z, p.yaw, this.playerX, this.playerZ, 68, disguised) && this.world.los(p.x, p.y + 1.5, p.z, this.playerX, this.player.y + 1.4, this.playerZ)) {
+            copDirectSight = true;
+          }
+        }
+      }
+      if (!copDirectSight) {
+        for (const h of this.policeHelis) {
+          if (h.state.spottingPlayer) { copDirectSight = true; break; }
+        }
+      }
     }
-    // pay n spray
+
+    const stepRes = stepPoliceInvestigation(this.policeInv, {
+      dt,
+      wanted: this.wanted,
+      inInterior: Boolean(this.interior),
+      playerX: this.playerX,
+      playerZ: this.playerZ,
+      playerVehicleId: this.player.vehicle ? this.player.vehicle.id : null,
+      playerCrouching: this.player.move.crouching,
+      copDirectSight,
+      copProximitySight,
+      copAtLkp,
+    });
+    if (stepRes.clearWanted) {
+      this.wanted = 0;
+    } else if (stepRes.wantedDelta !== 0) {
+      this.wanted = clamp(this.wanted + stepRes.wantedDelta, 0, 5);
+    }
+    this.policeInvHud = stepRes.hudStatus;
+    this.searching = this.wanted > 0 && (!stepRes.hudStatus || stepRes.hudStatus.phase !== 'pursuit');
+    if (copDirectSight) this.lastSeen = this.time;
+    if (stepRes.radioMessage) {
+      this.ev.onToast(stepRes.radioMessage, stepRes.clearWanted || stepRes.wantedDelta < 0 ? 'good' : 'warn');
+    }
+
+    // pay n spray quick drive-through
     const ps = this.city.places.payspray;
     const pv = this.player.vehicle;
-    if (ps && pv && Math.hypot(pv.x - ps.x, pv.z - ps.z) < (ps.r ?? 7) && pv.speed < 5 && this.player.money >= 0) {
+    if (!this.interior && this.wanted > 0 && ps && pv && Math.hypot(pv.x - ps.x, pv.z - ps.z) < (ps.r ?? 7) && pv.speed < 5 && this.player.money >= 0) {
       const cost = Math.min(this.player.money, 100);
       this.player.money -= cost;
       this.wanted = 0;
+      resetPoliceInvestigation(this.policeInv);
+      this.policeInvHud = null;
       pv.hp = pv.maxHp;
       const newPaint = [0xc0392b, 0x2c3e8f, 0xe8e8e8, 0x15171a, 0x0e6e8c][Math.floor(Math.random() * 5)];
       pv.model.body.material = paintMat(newPaint);
@@ -3830,7 +4148,7 @@ export class Game {
         if (Math.abs(ped.x - p.x) > 25 || Math.abs(ped.z - p.z) > 25) continue;
         this.ambientCandidates.push({
           id: ped.id,
-          kind: ped.kind,
+          kind: ped.kind === 'soldier' ? 'cop' : ped.kind,
           x: ped.x,
           y: ped.y,
           z: ped.z,
@@ -4483,6 +4801,11 @@ export class Game {
                 ? serverLook(rng)
                 : baristaLook(rng);
           break;
+        case 'family_parent':
+        case 'family_kid':
+          look = civilianLook(rng);
+          pedKind = 'civ';
+          break;
         default:
           look = useTourist ? touristLook(rng) : civilianLook(rng);
           break;
@@ -4503,6 +4826,9 @@ export class Game {
       p.place(spot.x, spot.z);
       p.rig.root.position.set(p.x, p.y, p.z);
       p.rig.root.rotation.set(spot.role === 'patient' ? -0.46 : 0, p.yaw, 0);
+      if (spot.role === 'family_kid') {
+        p.rig.root.scale.setScalar(0.76);
+      }
       if (spot.role === 'guard') {
         p.hp = p.maxHp = 85;
         p.dmg = 7;
@@ -4646,33 +4972,47 @@ export class Game {
       v.lightsOn = true;
       this.hwCars.push({ v, pts: ringPts, i: (seg + 1) % 4, speed: 20 + Math.random() * 9, elevated: true });
     }
-    // Outer 10km Beltway & Desert Expressway traffic
-    const beltPts: [number, number][] = [[-2994, -2994], [2994, -2994], [2994, 0], [-2994, 0]];
-    for (let i = 0; i < 8; i++) {
+    // Outer 15-Mile Beltway & Regional Expressway traffic (±5200m)
+    const beltPts: [number, number][] = [[-5194, -5194], [5194, -5194], [5194, 0], [-5194, 0]];
+    for (let i = 0; i < 12; i++) {
       const seg = i % 4;
       const a = beltPts[seg], b = beltPts[(seg + 1) % 4];
-      const t = ((i * 0.37) % 1);
+      const t = ((i * 0.29) % 1);
       const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
       const v = this.spawnVehicle((['sports', 'pickup', 'suv', 'sedan'] as VehicleType[])[i % 4], x, z, Math.atan2(b[0] - a[0], b[1] - a[1]), { mode: 'hw', tag: 'hw-outer', driver: 'civ' });
       v.y = groundHeight(x, z);
       v.lightsOn = true;
-      this.hwCars.push({ v, pts: beltPts, i: (seg + 1) % 4, speed: 26 + Math.random() * 11, elevated: false });
+      this.hwCars.push({ v, pts: beltPts, i: (seg + 1) % 4, speed: 28 + Math.random() * 12, elevated: false });
     }
   }
   spawnAircraft() {
-    // Flyable aircraft parked at San Nova International Airport, Ocean Beach Marina & Nova Keys
-    const jumbo = this.spawnVehicle('jumbo_jet', 1850, -260, -Math.PI / 2, { mode: 'idle', paint: 0xf6f8fc, tag: 'airport-jumbo' });
-    jumbo.place(1850, -260, -Math.PI / 2, 0);
-    const jet = this.spawnVehicle('jet', 1335, -260, Math.PI / 2, { mode: 'idle', paint: 0x3b4450, tag: 'airport-jet' });
-    jet.place(1335, -260, Math.PI / 2, 0);
-    const prop = this.spawnVehicle('prop_plane', 1515, -312, Math.PI / 2, { mode: 'idle', paint: 0xf4f6f8, tag: 'airport-prop' });
-    prop.place(1515, -312, Math.PI / 2, 0);
-    const sea1 = this.spawnVehicle('seaplane', 1650, -312, Math.PI / 2, { mode: 'idle', paint: 0xf5f2e8, tag: 'airport-seaplane' });
-    sea1.place(1650, -312, Math.PI / 2, 0);
+    // Commercial aircraft parked across San Nova International Airport's 3 runways & coastal marinas
+    const jumbo = this.spawnVehicle('jumbo_jet', 1940, -240, Math.PI / 2, { mode: 'idle', paint: 0xf6f8fc, tag: 'airport-jumbo' });
+    jumbo.place(1940, -240, Math.PI / 2, groundHeight(1940, -240));
+    const jet = this.spawnVehicle('jet', 1620, -520, Math.PI / 2, { mode: 'idle', paint: 0x3b4450, tag: 'airport-jet' });
+    jet.place(1620, -520, Math.PI / 2, groundHeight(1620, -520));
+    const prop = this.spawnVehicle('prop_plane', 1760, -760, Math.PI / 2 - 0.34, { mode: 'idle', paint: 0xf4f6f8, tag: 'airport-prop' });
+    prop.place(1760, -760, Math.PI / 2 - 0.34, groundHeight(1760, -760));
+    const sea1 = this.spawnVehicle('seaplane', 1520, -168, Math.PI / 2, { mode: 'idle', paint: 0xf5f2e8, tag: 'airport-seaplane' });
+    sea1.place(1520, -168, Math.PI / 2, groundHeight(1520, -168));
     const seaBeach = this.spawnVehicle('seaplane', 220, 650, Math.PI * 0.15, { mode: 'idle', paint: 0xf5f2e8, tag: 'marina-seaplane' });
     seaBeach.place(220, 650, Math.PI * 0.15, -0.35);
     const seaKeys = this.spawnVehicle('seaplane', 240, 2340, 0, { mode: 'idle', paint: 0xf5f2e8, tag: 'keys-seaplane' });
     seaKeys.place(240, 2340, 0, groundHeight(240, 2340));
+
+    // Fort Nova Military Base tactical aircraft & armored utility vehicles
+    const milF1 = this.spawnVehicle('jet', 7050, -920, Math.PI / 2, { mode: 'idle', paint: 0x475569, tag: 'mil-fighter-1', allowHeroSite: true });
+    milF1.place(7050, -920, Math.PI / 2, groundHeight(7050, -920));
+    const milF2 = this.spawnVehicle('jet', 7420, -1240, Math.PI / 2, { mode: 'idle', paint: 0x334155, tag: 'mil-fighter-2', allowHeroSite: true });
+    milF2.place(7420, -1240, Math.PI / 2, groundHeight(7420, -1240));
+    const milCargo = this.spawnVehicle('jumbo_jet', 7200, -760, Math.PI / 2, { mode: 'idle', paint: 0x55604c, tag: 'mil-cargo-jet', allowHeroSite: true });
+    milCargo.place(7200, -760, Math.PI / 2, groundHeight(7200, -760));
+    const milProp = this.spawnVehicle('prop_plane', 7650, -760, Math.PI / 2, { mode: 'idle', paint: 0x4b5642, tag: 'mil-recon-prop', allowHeroSite: true });
+    milProp.place(7650, -760, Math.PI / 2, groundHeight(7650, -760));
+    const hum1 = this.spawnVehicle('suv', 6580, -340, Math.PI / 2, { mode: 'idle', paint: 0x4a553d, tag: 'mil-humvee-1', allowHeroSite: true });
+    hum1.place(6580, -340, Math.PI / 2, groundHeight(6580, -340));
+    const hum2 = this.spawnVehicle('suv', 6580, -420, Math.PI / 2, { mode: 'idle', paint: 0x4a553d, tag: 'mil-humvee-2', allowHeroSite: true });
+    hum2.place(6580, -420, Math.PI / 2, groundHeight(6580, -420));
   }
   updateHighwayCars(dt: number) {
     for (const c of this.hwCars) {
@@ -4706,9 +5046,13 @@ export class Game {
         if (nearTeller) return 'Press E — NovaBank Teller (Deposit / Withdraw / Rob Bank)';
         if (nearAtm) return 'Press E — NovaBank Lobby ATM';
       }
+      if (room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 4.5) {
+        return 'Press E — Ride Elevator (or click Floor Buttons on right)';
+      }
       if (room.kind === 'casino') return 'Press E — Play High-Stakes Roulette / Blackjack ($250)';
-      if (room.kind === 'dealership') return 'Press E — Buy / Test-Drive Showroom Supercar ($2,500)';
-      if (room.kind === 'gun' && Math.hypot(p.x - (room.cx - 4.8), p.z - (room.cz + 1.0)) < 5.5 && p.y < 1.6) return 'Press F — Buy weapons / ammo';
+      if (room.kind === 'cathedral') return 'Press E — Open Cathedral Mall Shops & Services';
+      const svcCat = getServiceCatalog(room.kind);
+      if (svcCat) return `Press E — ${svcCat.title} (Buy Items & Services)`;
       if (this.insideT > 0.8) {
         for (const ex of room.exits) {
           if (Math.hypot(p.x - ex.x, p.z - ex.z) < 2.5 && Math.abs(p.y - ex.y) < 1.6) {
@@ -4824,7 +5168,7 @@ export class Game {
       packages: [this.packagesFound, this.packagesTotal],
       finder,
       aiming: !pv && (this.input.aim || this.touch.aim || this.scope),
-      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.onlineLobbyOpen && !this.onlineChatOpen,
+      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen,
       scope: this.scope,
       scopeZoom: this.scopeZoom,
       scopeRangeM: this.scopeRangeM,
@@ -4920,6 +5264,24 @@ export class Game {
       },
       kills: this.playerKills,
       policeBreach: this.policeBreachHud,
+      policeInvestigation: this.policeInvHud,
+      serviceShop: this.serviceShop,
+      indoorFloor: (() => {
+        if (!this.interior || this.interior.room.totalFloors <= 1) return null;
+        const rm = this.interior.room;
+        const idx = Math.max(0, Math.min(rm.totalFloors - 1, Math.round((p.y - rm.elevation.baseY) / Math.max(1, rm.floorHeight))));
+        const floors = rm.elevatorPos?.floors ?? Array.from({ length: rm.totalFloors }, (_, i) => ({
+          floor: i + 1,
+          label: rm.floorLabels?.[i] ?? `Floor ${i + 1}`,
+          y: rm.elevation.baseY + i * rm.floorHeight,
+        }));
+        return {
+          current: idx + 1,
+          total: rm.totalFloors,
+          label: rm.floorLabels?.[idx] ?? `Floor ${idx + 1}`,
+          floors,
+        };
+      })(),
       qualityName: this.qualityName,
       dlssMode: this.dlssMode,
       dlssSharpness: this.dlssSharpness,
@@ -4951,6 +5313,6 @@ export class Game {
     });
   }
 }
-void SIDE_QUESTS;
+void SIDE_QUESTS; void MILITARY_BASE; void MOUNT_NOVA;
 void HALF; void BOUNDS; void doNpcShoot; void castRay; void doDeploy; void TARGET_LOOK;
 export type { Collider };

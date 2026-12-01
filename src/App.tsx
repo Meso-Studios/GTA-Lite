@@ -3,6 +3,7 @@ import { Game, HudState } from './game/Game';
 import { MobileControls } from './components/MobileControls';
 import { PhoneOverlay } from './components/PhoneOverlay';
 import { BankModal } from './components/BankModal';
+import { ServiceShopModal } from './components/ServiceShopModal';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
 import { OnlineOverlay } from './components/OnlineOverlay';
@@ -30,13 +31,13 @@ const CONTROLS: [string, string][] = [
   ['Left Click', 'Shoot · Punch · Rocket'],
   ['Right Click', 'Aim'],
   ['Tab', 'iFruit Smartphone'],
-  ['E', 'NovaBank, ATM & Events'],
-  ['F', 'Cars, planes & doors'],
+  ['E', 'Services, Banks & Elevators'],
+  ['F', 'Cars, bikes, planes & doors'],
   ['Q / Z / Wheel', '15 weapons · Rudder'],
   ['1–0 / - / =', 'Quick weapon slots'],
   ['R / H', 'Radio station · Horn'],
   ['G / T', 'Scope · Package finder'],
-  ['M', '10km Map, Banks & GPS'],
+  ['M', '15 mi × 15 mi Map & GPS'],
   ['O', 'Online Mode Lobby · Chat'],
   ['V', 'Talk to Gemini AI NPC'],
   ['Esc / P', 'Pause · ULTRA / DLSS 5'],
@@ -484,7 +485,32 @@ export default function App() {
               CARD ${hud.bankBalance.toLocaleString()}
             </div>
             <Stars n={hud.wanted} searching={hud.searching} compact={isMobileHud} />
-            {hud.wanted > 0 && <div className={`text-[10px] font-bold tracking-[0.28em] hud-text ${hud.searching ? 'animate-pulse text-sky-300' : 'text-red-400'}`}>{hud.searching ? 'EVADING' : 'WANTED'}</div>}
+            {(hud.wanted > 0 || hud.policeInvestigation) && (
+              <div className="flex flex-col items-end gap-0.5">
+                <div
+                  data-testid="police-investigation-status"
+                  className={`text-[10px] font-bold tracking-[0.22em] hud-text ${
+                    hud.policeInvestigation?.phase === 'witness_reporting'
+                      ? 'text-amber-300'
+                      : hud.policeInvestigation?.phase === 'investigating' || hud.searching
+                        ? 'text-sky-300'
+                        : 'text-red-400'
+                  }`}
+                >
+                  {hud.policeInvestigation ? hud.policeInvestigation.label : hud.searching ? 'EVADING' : 'WANTED'}
+                </div>
+                {hud.policeInvestigation && !isMobileHud && (
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-white/80 hud-text">
+                    <span>{hud.policeInvestigation.detail}</span>
+                    {hud.policeInvestigation.disguised && (
+                      <span className="rounded bg-emerald-600/90 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-white">
+                        DISGUISED
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div className={`flex items-center gap-2 rounded bg-black/75 border border-white/15 ${isMobileHud ? 'px-2 py-0.5' : 'mt-1 px-3 py-1 gap-3'}`}>
               {!isMobileHud && <span className="text-[10px] font-bold text-white/55">{hud.weaponIdx}/{hud.weaponCount}</span>}
               <span className={`gta-font tracking-wider text-white ${isMobileHud ? 'text-xs' : 'text-sm'}`}>{hud.weapon.toUpperCase()}</span>
@@ -742,21 +768,62 @@ export default function App() {
 
         {hud?.indoor && (
           <div className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-teal-300/50 bg-black/85 px-4 py-1 text-[11px] font-bold tracking-[0.3em] text-teal-200 ${isMobileHud ? 'top-[198px]' : 'top-[132px] sm:top-12'}`}>
-            INTERIOR · {hud.indoor}
+            INTERIOR · {hud.indoor}{hud.indoorFloor ? ` · ${hud.indoorFloor.label.toUpperCase()}` : ''}
+          </div>
+        )}
+
+        {/* Clickable Multi-Story Elevator Floor Selector (Cathedral of Commerce, Apartments, Hospital) */}
+        {playing && hud?.indoor && hud.indoorFloor && !hud.paused && !hud.serviceShop && !hud.bankOpen && !hud.phoneOpen && !hud.mapOpen && g && (
+          <div
+            data-testid="indoor-floor-panel"
+            className="pointer-events-auto absolute right-6 top-1/2 -translate-y-1/2 flex flex-col gap-1.5 rounded-xl border border-teal-400/40 bg-[#0b111b]/95 p-2.5 shadow-2xl"
+          >
+            <div className="px-1 text-[9px] font-black uppercase tracking-[0.22em] text-teal-300">
+              ELEVATOR ({hud.indoorFloor.current}/{hud.indoorFloor.total}F)
+            </div>
+            {[...hud.indoorFloor.floors].reverse().map((fl) => {
+              const active = fl.floor === hud.indoorFloor?.current;
+              return (
+                <button
+                  key={fl.floor}
+                  type="button"
+                  data-testid={`elevator-floor-${fl.floor}`}
+                  onClick={() => g.useIndoorElevator(fl.floor)}
+                  className={`flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold transition ${
+                    active
+                      ? 'bg-teal-400 text-black'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  <span className="font-mono font-black">{fl.floor}F</span>
+                  <span className="max-w-[140px] truncate text-[10px]">{fl.label}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 
         {hud?.indoor && hud.policeBreach && (
           <div
             data-testid="police-breach-hud"
-            className={`absolute left-1/2 -translate-x-1/2 w-[min(360px,84vw)] rounded-md border px-3.5 py-2 bg-black/90 ${
+            className={`absolute left-1/2 -translate-x-1/2 w-[min(380px,86vw)] rounded-md border px-3.5 py-2 bg-black/90 ${
               hud.policeBreach.stage === 'stacking'
                 ? 'border-red-500/80'
-                : 'border-amber-400/70'
+                : hud.policeBreach.stage === 'clearing_floors'
+                  ? 'border-orange-500/80'
+                  : 'border-amber-400/70'
             } ${isMobileHud ? 'top-[228px]' : 'top-[164px] sm:top-[84px]'}`}
           >
             <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold tracking-[0.16em]">
-              <span className={hud.policeBreach.stage === 'stacking' ? 'text-red-400' : 'text-amber-300'}>
+              <span
+                className={
+                  hud.policeBreach.stage === 'stacking'
+                    ? 'text-red-400'
+                    : hud.policeBreach.stage === 'clearing_floors'
+                      ? 'text-orange-400'
+                      : 'text-amber-300'
+                }
+              >
                 {hud.policeBreach.label}
               </span>
               <span className="gta-font text-sm text-white">
@@ -769,7 +836,11 @@ export default function App() {
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
               <div
                 className={`h-full transition-all duration-100 ${
-                  hud.policeBreach.stage === 'stacking' ? 'bg-red-500' : 'bg-amber-400'
+                  hud.policeBreach.stage === 'stacking'
+                    ? 'bg-red-500'
+                    : hud.policeBreach.stage === 'clearing_floors'
+                      ? 'bg-orange-400'
+                      : 'bg-amber-400'
                 }`}
                 style={{ width: `${Math.round(hud.policeBreach.progress01 * 100)}%` }}
               />
@@ -845,17 +916,17 @@ export default function App() {
         )}
 
         {/* click to capture (desktop only) */}
-        {phase === 'playing' && hud && !hud.mobileMode && !hud.locked && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.online.chatOpen && !banner && !hud.scope && (
+        {phase === 'playing' && hud && !hud.mobileMode && !hud.locked && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.serviceShop && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.online.chatOpen && !banner && !hud.scope && (
           <div className="pointer-events-auto absolute inset-x-0 bottom-4 flex justify-center">
             <div className="rounded-full bg-black/80 px-5 py-1.5 text-center text-[11px] tracking-wide border border-white/15">
               <span className="font-bold text-amber-300">CLICK TO CAPTURE MOUSE</span>
-              <span className="ml-2 text-white/70">O for Online · Tab for Phone · E for Banks/Events{hud.geminiNpcsEnabled ? ' · V to Talk to NPCs' : ''} · Esc for Settings</span>
+              <span className="ml-2 text-white/70">O for Online · Tab for Phone · E for Services/Banks{hud.geminiNpcsEnabled ? ' · V to Talk to NPCs' : ''} · Esc for Settings</span>
             </div>
           </div>
         )}
 
         {/* Quick Phone Button */}
-        {playing && !hud.phoneOpen && !hud.paused && !hud.mapOpen && !hud.bankOpen && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.scope && !isMobileHud && (
+        {playing && !hud.phoneOpen && !hud.paused && !hud.mapOpen && !hud.bankOpen && !hud.serviceShop && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.scope && !isMobileHud && (
           <button
             type="button"
             aria-label="Open Smartphone"
@@ -904,12 +975,15 @@ export default function App() {
       {/* ------------------------------------------------------------ NovaBank / ATM Modal */}
       {playing && hud.bankOpen && !hud.paused && g && <BankModal game={g} hud={hud} />}
 
+      {/* ------------------------------------------------------------ City Services, Grocery & Bike/Moto Showroom Modal */}
+      {playing && hud.serviceShop && !hud.paused && g && <ServiceShopModal game={g} hud={hud} />}
+
       {/* ------------------------------------------------------------ mobile touch controls */}
-      {playing && hud.mobileMode && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !banner && g && (
+      {playing && hud.mobileMode && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.serviceShop && !banner && g && (
         <MobileControls game={g} hud={hud} />
       )}
 
-      {/* ------------------------------------------------------------ Google Maps-style Zoomable 10km Explorer */}
+      {/* ------------------------------------------------------------ Google Maps-style Zoomable 15 mi x 15 mi Explorer */}
       {playing && hud.mapOpen && !hud.paused && g && (
         <GoogleMapsModal game={g} onClose={() => g.setMapOpen(false)} />
       )}
@@ -1485,9 +1559,9 @@ export default function App() {
             <div className="neon-flicker gta-font text-[clamp(58px,12vw,160px)] leading-none text-white drop-shadow-[0_0_30px_rgba(255,60,160,0.8)]" style={{ WebkitTextStroke: '3px #ff3da0' }}>
               SAN NOVA
             </div>
-            <div className="mt-2 text-xs font-semibold tracking-[0.42em] text-cyan-200 sm:text-lg">10 KM × 10 KM LEONIDA OPEN WORLD SANDBOX</div>
+            <div className="mt-2 text-xs font-semibold tracking-[0.42em] text-cyan-200 sm:text-lg">15 MI × 15 MI COASTAL OPEN WORLD SANDBOX</div>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-bold tracking-[0.18em] text-white/90">
-              {['ULTRA REALISM', 'SIMULATED DLSS 5', 'HIGH-DETAIL .GLB PACK', 'GTA iFRUIT & ATM', 'ANATOMICAL COMBAT', 'RAY-TRACED RTX', '10KM LIVING CITY', '328 UNIQUE STORES'].map((f) => (
+              {['15-MILE COASTAL MAP', '3-RUNWAY AIRPORT & FLIGHTS', 'FORT NOVA MILITARY BASE', 'MOUNT NOVA & 2 PARKS', 'CATHEDRAL OF COMMERCE', 'ULTRA REALISM & DLSS 5', 'GTA iFRUIT & ATM', 'ANATOMICAL COMBAT'].map((f) => (
                 <span key={f} className="rounded border border-white/25 bg-black/55 px-2.5 py-1">{f}</span>
               ))}
             </div>
