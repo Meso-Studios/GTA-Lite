@@ -341,6 +341,14 @@ export function playerMelee(g: Game) {
   }
 
   const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+  if (g.isBoxingMatchActive()) {
+    const moveName = BARE_HAND_MOVES[p.punchMove]?.label ?? 'Jab';
+    const hitBoxer = g.handleBoxingPlayerPunch(dmgBase, moveName);
+    if (hitBoxer === 'hit') g.audio.punch();
+    else if (hitBoxer === 'blocked') g.audio.hit(0.45);
+    else g.audio.hit(0.24);
+    return;
+  }
   let hitAny = false;
   let blockedAny = false;
   const isBlunt = isFists || p.weapon === 'bat';

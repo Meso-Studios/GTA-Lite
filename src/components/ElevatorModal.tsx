@@ -126,16 +126,14 @@ export function ElevatorModal({ game, hud }: Props) {
             >
               LOBBY (L)
             </button>
-            {isSkyscraper && (
-              <button
-                type="button"
-                data-testid="elevator-penthouse-btn"
-                onClick={() => handlePress(total)}
-                className="cursor-pointer rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30"
-              >
-                750FT OBSERVATORY ({total}F)
-              </button>
-            )}
+            <button
+              type="button"
+              data-testid="elevator-rooftop-btn"
+              onClick={() => game.goToBuildingRooftop()}
+              className="cursor-pointer rounded-lg border border-sky-400/70 bg-sky-500/25 px-3 py-1.5 text-xs font-black text-sky-100 transition hover:bg-sky-400 hover:text-black"
+            >
+              {isSkyscraper ? '750FT OPEN-AIR ROOFTOP DECK' : 'REAL ROOFTOP DECK'}
+            </button>
           </div>
           <span className="text-[10px] font-semibold uppercase tracking-wider text-white/50">
             Tip: [ / ] quick step · G toggles panel

@@ -38,7 +38,7 @@ export interface CityData {
   doors: Door[];
   rooms: Room[];
   flights: DepartingFlightManager['flights'];
-  update(dt: number, time: number): void;
+  update(dt: number, time: number, camX?: number, camZ?: number, camY?: number, inInterior?: boolean): void;
   setNight(n: number): void;
   setRtx(enabled: boolean): void;
   setMicrotextures(enabled: boolean): void;
@@ -929,9 +929,15 @@ export function buildCity(): CityData {
   for (const br of BANK_BRANCHES) {
     ctx.doors.push({ x: br.x, z: br.z, yaw: br.doorYaw, name: br.name, kind: 'bank' });
   }
+  // Register quick-access map landmarks for the nearest Boxing Gym & Nightclub so players can easily visit them
+  const firstBoxing = ctx.doors.find((d) => d.kind === 'boxing');
+  if (firstBoxing) ctx.places.boxing = { x: firstBoxing.x, z: firstBoxing.z };
+  const firstClub = ctx.doors.find((d) => d.kind === 'nightclub');
+  if (firstClub) ctx.places.nightclub = { x: firstClub.x, z: firstClub.z };
 
   // ---------------------------------------------------------------- build batches, real 3D grass blades & dense to-scale crest forests
-  batch.build(group, mats);
+  const chunkMeshes: THREE.Mesh[] = [];
+  batch.build(group, mats, chunkMeshes);
   const grassField = buildRealisticGrassField(world, rng);
   group.add(grassField.mesh);
   const crestForests = buildCrestForests(world, isClearNaturalSpot);
@@ -971,6 +977,7 @@ export function buildCity(): CityData {
   const flightMgr = new DepartingFlightManager();
   group.add(flightMgr.group);
 
+  let grassUserVisible = true;
   let lastNight = -1;
   const city: CityData = {
     group, world, mapRects, places: ctx.places, props: ctx.props, parking, collect: ctx.collect, ocean,
@@ -1039,25 +1046,72 @@ export function buildCity(): CityData {
       microtextures.setEnabled(enabled);
     },
     setGrassVisible(visible: boolean) {
+      grassUserVisible = visible;
       grassField.setVisible(visible);
     },
-    update(dt: number, time: number) {
-      flightMgr.update(dt, time);
-      grassField.update(time);
-      if (ocean.material instanceof THREE.MeshStandardMaterial && ocean.material.normalMap) {
-        ocean.material.normalMap.offset.set(time * 0.004, time * 0.0026);
+    update(dt: number, time: number, camX = 0, camZ = 0, camY = 0, inInterior = false) {
+      // Zero-allocation indoor/outdoor + altitude-adaptive chunk culling & shadow-caster distance cutoff
+      const cullOutdoor = inInterior;
+      const viewDist = Math.min(7600, 2100 + Math.max(0, camY) * 24);
+      const shadowDist = 148;
+      for (let i = 0; i < chunkMeshes.length; i++) {
+        const m = chunkMeshes[i];
+        const ud = m.userData;
+        if (ud.isInterior) {
+          if (!cullOutdoor) {
+            m.visible = false;
+            continue;
+          }
+          const dx = ud.cx - camX;
+          const dz = ud.cz - camZ;
+          const rad = (ud.radius || 45) + 55;
+          m.visible = dx * dx + dz * dz <= rad * rad;
+          m.castShadow = m.visible && ud.baseCastShadow;
+        } else {
+          if (cullOutdoor) {
+            m.visible = false;
+            continue;
+          }
+          const dx = ud.cx - camX;
+          const dz = ud.cz - camZ;
+          const r = ud.radius || 120;
+          const maxD = viewDist + r;
+          const d2 = dx * dx + dz * dz;
+          const vis = d2 <= maxD * maxD;
+          m.visible = vis;
+          if (vis && ud.baseCastShadow) {
+            const sMax = shadowDist + r;
+            m.castShadow = d2 <= sMax * sMax;
+          }
+        }
       }
-      let dirty = false;
-      for (const h of heads) {
-        const s = signalState(h.k, h.l, h.axis, time);
-        if (s === h.last) continue;
-        h.last = s;
-        dirty = true;
-        lens.setColorAt(h.idx, s === 2 ? cRed : dRed);
-        lens.setColorAt(h.idx + 1, s === 1 ? cYel : dYel);
-        lens.setColorAt(h.idx + 2, s === 0 ? cGrn : dGrn);
+
+      ocean.visible = !cullOutdoor;
+      crestForests.group.visible = !cullOutdoor;
+      grassField.setVisible(!cullOutdoor && grassUserVisible);
+      lens.visible = !cullOutdoor;
+      bulbs.visible = !cullOutdoor;
+      pools.visible = !cullOutdoor && lastNight > 0.04;
+      flightMgr.group.visible = !cullOutdoor;
+
+      if (!cullOutdoor) {
+        flightMgr.update(dt, time);
+        if (grassUserVisible) grassField.update(time);
+        if (ocean.material instanceof THREE.MeshStandardMaterial && ocean.material.normalMap) {
+          ocean.material.normalMap.offset.set(time * 0.004, time * 0.0026);
+        }
+        let dirty = false;
+        for (const h of heads) {
+          const s = signalState(h.k, h.l, h.axis, time);
+          if (s === h.last) continue;
+          h.last = s;
+          dirty = true;
+          lens.setColorAt(h.idx, s === 2 ? cRed : dRed);
+          lens.setColorAt(h.idx + 1, s === 1 ? cYel : dYel);
+          lens.setColorAt(h.idx + 2, s === 0 ? cGrn : dGrn);
+        }
+        if (dirty && lens.instanceColor) lens.instanceColor.needsUpdate = true;
       }
-      if (dirty && lens.instanceColor) lens.instanceColor.needsUpdate = true;
     },
   };
   void sph;

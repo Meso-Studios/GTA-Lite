@@ -226,7 +226,7 @@ export class Batcher {
     if (!a) this.buckets.set(k, (a = []));
     a.push(g);
   }
-  build(parent: THREE.Object3D, mats: Record<string, THREE.Material>) {
+  build(parent: THREE.Object3D, mats: Record<string, THREE.Material>, outMeshes?: THREE.Mesh[]) {
     let meshes = 0;
     for (const [k, arr] of this.buckets) {
       const m = k.split('|')[1];
@@ -242,11 +242,24 @@ export class Batcher {
         merged.computeBoundingSphere();
         merged.computeBoundingBox();
         const mesh = new THREE.Mesh(merged, mat);
-        mesh.castShadow = mat.userData.cast ?? true;
+        const baseCast = mat.userData.cast ?? true;
+        mesh.castShadow = baseCast;
         mesh.receiveShadow = mat.userData.receive ?? true;
         mesh.matrixAutoUpdate = false;
         mesh.updateMatrix();
+        const bs = merged.boundingSphere;
+        const cx = bs ? bs.center.x : 0;
+        const cy = bs ? bs.center.y : 0;
+        const cz = bs ? bs.center.z : 0;
+        const r = bs ? bs.radius : 120;
+        mesh.userData.cx = cx;
+        mesh.userData.cy = cy;
+        mesh.userData.cz = cz;
+        mesh.userData.radius = r;
+        mesh.userData.baseCastShadow = baseCast;
+        mesh.userData.isInterior = cx > 13500 && cz > 13500;
         parent.add(mesh);
+        if (outMeshes) outMeshes.push(mesh);
         meshes++;
       }
       arr.forEach((g) => g.dispose());

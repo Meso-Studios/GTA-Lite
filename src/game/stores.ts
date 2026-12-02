@@ -2,7 +2,27 @@
 // Pure data & lookup module (zero Three.js dependencies) so tests & textures share one source of truth.
 
 export type StoreStyle = 'deco' | 'neon' | 'bodega' | 'luxury' | 'retail' | 'diner';
-export type StoreDoorKind = 'shop' | 'diner' | 'office' | 'apartment' | 'gun' | 'garage' | 'bank' | 'casino' | 'dealership' | 'grocery' | 'bikeshop' | 'cathedral';
+export type StoreDoorKind =
+  | 'shop'
+  | 'clothing'
+  | 'diner'
+  | 'fastfood'
+  | 'cafe'
+  | 'nightclub'
+  | 'boxing'
+  | 'barber'
+  | 'arcade'
+  | 'liquor'
+  | 'office'
+  | 'apartment'
+  | 'gun'
+  | 'garage'
+  | 'bank'
+  | 'casino'
+  | 'dealership'
+  | 'grocery'
+  | 'bikeshop'
+  | 'cathedral';
 
 export interface StoreDef {
   readonly id: number;
@@ -439,13 +459,76 @@ export const STORES: readonly StoreDef[] = RAW_STORES.map((entry, idx) => {
   else if (name === 'FRESHMART 24/7 GROCERY') { fg = '#86efac'; accent = '#22c55e'; }
   else if (name === 'SAN NOVA CYCLES & MOTO') { fg = '#38bdf8'; accent = '#f97316'; }
   let resolvedKind: StoreDoorKind = doorKind;
-  if (
-    resolvedKind === 'shop' &&
-    (category === 'Grocery' || category === 'Produce' || category === 'Butcher' || /(GROCERY|MARKET|SUPERMERCADO|BODEGA|FRESHMART|PRODUCE)/i.test(name))
+  if (resolvedKind === 'cathedral' || resolvedKind === 'casino' || resolvedKind === 'dealership' || resolvedKind === 'bank' || resolvedKind === 'gun' || resolvedKind === 'garage' || resolvedKind === 'apartment' || resolvedKind === 'office' || resolvedKind === 'grocery' || resolvedKind === 'bikeshop') {
+    // Keep specialized civic/landmark/garage/hotel/office kinds unless overridden by specific subcategory
+    if (category === 'Moto' || category === 'Bikes' || /(CYCLE|BIKE|E-BIKE|MOTORCYCLE|CHOPPER)/i.test(name)) {
+      resolvedKind = 'bikeshop';
+    }
+  } else if (category === 'Gym' || /(BOXING|GYM|FITNESS|DOJO|KARATE|MMA)/i.test(name)) {
+    resolvedKind = 'boxing';
+  } else if (category === 'Arcade' || category === 'Gaming' || /(ARCADE|BOWLING|GAMING|VR ARENA|LASER TAG|BILLIARDS)/i.test(name)) {
+    resolvedKind = 'arcade';
+  } else if (category === 'Barber' || category === 'Salon' || category === 'Tattoo' || category === 'Spa' || /(BARBER|SALON|TATTOO|PIERCING|HAIR|KUTZ|\bSPA\b|TANNING)/i.test(name)) {
+    resolvedKind = 'barber';
+  } else if (
+    category === 'Grocery' ||
+    category === 'Produce' ||
+    category === 'Butcher' ||
+    /(GROCERY|MARKET|SUPERMERCADO|BODEGA|FRESHMART|PRODUCE|CARNICERIA)/i.test(name)
   ) {
     resolvedKind = 'grocery';
-  } else if (resolvedKind === 'shop' && /(CYCLE|BIKE|MOTO)/i.test(name)) {
+  } else if (category === 'Bikes' || category === 'Moto' || /(CYCLE|BIKE|MOTO)/i.test(name)) {
     resolvedKind = 'bikeshop';
+  } else if (
+    category === 'Liquor' ||
+    category === 'Pawn' ||
+    category === 'Dispensary' ||
+    category === 'Pharmacy' ||
+    category === 'Convenience' ||
+    category === 'Tobacco' ||
+    category === 'Cigars' ||
+    category === 'Wine' ||
+    /(LIQUOR|PAWN|SMOKE|VAPE|CIGAR|DISPENSARY|PHARMACY|FARMACIA|LOTTO|CORNER MART|FINE WINES)/i.test(name)
+  ) {
+    resolvedKind = 'liquor';
+  } else if (
+    category === 'Coffee' ||
+    category === 'Cafe' ||
+    category === 'Bakery' ||
+    category === 'Dessert' ||
+    category === 'Juice' ||
+    category === 'Tea' ||
+    /(CAFE|COFFEE|ESPRESSO|CAFECITO|CORTADITO|BAKERY|PANADERIA|DULCERIA|DONUT|GELATO|ICE CREAM|FROYO|MOCHI|MATCHA|BOBA|JUICE|SMOOTHIE|CHURRO|PIE HOUSE|FUNNEL CAKE|ROASTERS|COLD BREW|SHAVED ICE)/i.test(name)
+  ) {
+    resolvedKind = 'cafe';
+  } else if (
+    category === 'Nightlife' ||
+    category === 'Bar' ||
+    category === 'Lounge' ||
+    category === 'Brewery' ||
+    /(CLUB|LOUNGE|\bDISCO\b|NIGHTCLUB|SPEAKEASY|TAPROOM|CANTINA|SALOON|TAVERN|PUB|HOOKAH|CABANA|ROOFTOP)/i.test(name)
+  ) {
+    resolvedKind = 'nightclub';
+  } else if (
+    category === 'Fast Food' ||
+    category === 'Pizza' ||
+    category === 'Taqueria' ||
+    category === 'Ramen' ||
+    category === 'Noodles' ||
+    category === 'Chinese' ||
+    category === 'BBQ' ||
+    category === 'Food' ||
+    /(BURGER|PIZZA|TACO|CLUCKIN|PLUCKER|WINGS|CHICKEN|EMPANADA|AREPA|RAMEN|NOODLE|WOK|BBQ|TERIYAKI|GYRO|FALAFEL|POLLOS|BITE!|BUFFET|CURRY|THAI SPICE)/i.test(name)
+  ) {
+    resolvedKind = 'fastfood';
+  } else if (
+    category === 'Apparel' ||
+    category === 'Footwear' ||
+    category === 'Tailor' ||
+    (category === 'Luxury' && /(PONSONBYS|DIDIER|PERSEUS|SESSANTA|ENEMA|LE CHIEN|COUTURE|BOUTIQUE)/i.test(name)) ||
+    /(CLOTHING|STREETWEAR|COUTURE|BOUTIQUE|MENSWEAR|TAILOR|SNEAKERS|THREADS|DENIM|BEACHWEAR|GUAYABERA|DISCOUNT STORE|DRIP CULTURE)/i.test(name)
+  ) {
+    resolvedKind = 'clothing';
   }
   return {
     id: idx,

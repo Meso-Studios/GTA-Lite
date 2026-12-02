@@ -57,7 +57,19 @@ import {
   registerCrimeIncident,
   stepPoliceInvestigation,
 } from './policeInvestigation';
-import { getServiceCatalog, processServicePayment } from './serviceCatalog';
+import { getServiceCatalog, getServiceCatalogForVenue, processServicePayment } from './serviceCatalog';
+import {
+  BOXING_TIERS,
+  clampInsideRing,
+  createBoxingMatch,
+  registerPlayerPunchOnBoxer,
+  stepBoxingMatch,
+} from './boxingMatch';
+import {
+  createSkydiveState,
+  equipParachuteFromCloset,
+  stepSkydiving,
+} from './skydiving';
 import {
   IDEAL_FLOW_SPOTS,
   nearbyFlowSpots,
@@ -2772,3 +2784,238 @@ test('Land and sea never overlap: ocean mesh excludes deep inland quads, seabed 
     }
   }
 });
+
+test('Walkable building & Cathedral rooftops return exact roof elevation and allow skydiving over ocean bay', () => {
+  const w = new World();
+  // Simulate Cathedral upper shaft (-14.6..14.6, -14.1..14.1, 228.8m tall) and an apartment tower
+  w.addBox(-14.6, 14.6, -14.1, 14.1, 228.8, 'bldg');
+  w.addBox(108, 132, 30, 50, 30.4, 'bldg');
+
+  // Standing on the 750ft Cathedral skydeck returns exact roof height
+  assert.equal(w.roofHeightAt(0, 0, 228.8), 228.8);
+  assert.equal(w.roofHeightAt(10, 12, 228.8), 228.8);
+  // Stepping past the broken south fence rim (z > 14.22) drops off the roof (-999 sentinel)
+  assert.equal(w.roofHeightAt(0, 15.0, 228.8), -999);
+  // Walking on the street at ground level underneath does NOT snap up to the roof
+  assert.equal(w.roofHeightAt(0, 0, 0), -999);
+
+  // Apartment rooftop lookup
+  const aptRoof = w.findBuildingRoofAt(120, 40);
+  assert.ok(aptRoof && Math.abs(aptRoof.h - 30.4) < 0.01);
+  assert.equal(w.roofHeightAt(120, 40, 30.4), 30.4);
+
+  // Mid-air skydiving over ocean (y > 4.0) is NOT pushed back onto the shoreline
+  const out = { x: 0, z: 0, nx: 0, nz: 0, hit: false, depth: 0 };
+  w.resolve(0, 1100, 0.5, 160, out);
+  assert.equal(out.z, 1100);
+});
+
+test('Skydiving & parachute closet physics: freefall off 750ft Cathedral, canopy deploy, glide steering, safe vs fatal landing', () => {
+  const sky = createSkydiveState();
+  assert.equal(sky.hasParachute, false);
+  assert.equal(sky.phase, 'none');
+
+  // Grabbing parachute from rooftop maintenance closet equips it
+  assert.equal(equipParachuteFromCloset(sky).newlyEquipped, true);
+  assert.equal(sky.hasParachute, true);
+  // Second grab returns newlyEquipped=false (already equipped)
+  assert.equal(equipParachuteFromCloset(sky).newlyEquipped, false);
+
+  // Stepping through broken fence at 228.8m enters freefall
+  let y = 228.8;
+  let vx = 0;
+  let vy = -6.0;
+  let vz = 4.0;
+  let yaw = 0;
+  for (let i = 0; i < 40; i++) {
+    const res = stepSkydiving(
+      sky,
+      {
+        x: 0,
+        y,
+        z: 16,
+        vx,
+        vy,
+        vz,
+        yaw,
+        camYaw: 0,
+        groundY: 0,
+        onGround: false,
+        forwardIn: 1,
+        strafeIn: 0,
+        deployPressed: false,
+        inInterior: false,
+      },
+      0.05,
+    );
+    vx = res.vx;
+    vy = res.vy;
+    vz = res.vz;
+    y = res.y;
+    yaw = res.yaw;
+  }
+  assert.equal(sky.phase, 'freefall');
+  assert.ok(vy < -15, `Expected rapid freefall speed, got ${vy}`);
+
+  // Press Space/E to deploy ram-air parachute canopy
+  const dep = stepSkydiving(
+    sky,
+    {
+      x: 0,
+      y,
+      z: 20,
+      vx,
+      vy,
+      vz,
+      yaw,
+      camYaw: 0,
+      groundY: 0,
+      onGround: false,
+      forwardIn: 0,
+      strafeIn: 0.5,
+      deployPressed: true,
+      inInterior: false,
+    },
+    0.05,
+  );
+  assert.equal(dep.justDeployed, true);
+  assert.equal(sky.phase, 'gliding');
+
+  // Glide down smoothly to ground — canopy slows descent and guarantees 0 fall damage
+  let landedSafe = false;
+  let landingDmg = -1;
+  for (let i = 0; i < 2400 && !landedSafe; i++) {
+    const res = stepSkydiving(
+      sky,
+      {
+        x: 0,
+        y,
+        z: 24,
+        vx,
+        vy,
+        vz,
+        yaw,
+        camYaw: 0,
+        groundY: 0,
+        onGround: false,
+        forwardIn: -0.4, // flare
+        strafeIn: 0,
+        deployPressed: false,
+        inInterior: false,
+      },
+      0.05,
+    );
+    vx = res.vx;
+    vy = res.vy;
+    vz = res.vz;
+    y = res.y;
+    yaw = res.yaw;
+    if (res.justLanded) {
+      landedSafe = true;
+      landingDmg = res.fallDamage;
+    }
+  }
+  assert.equal(landedSafe, true, 'Expected parachute glide to touch down cleanly');
+  assert.equal(landingDmg, 0, 'Canopy touchdown must deal 0 fall damage');
+
+  // Jumping without a parachute and slamming into ground causes significant fall damage
+  const noChute = createSkydiveState();
+  stepSkydiving(
+    noChute,
+    { x: 0, y: 120, z: 0, vx: 0, vy: -28, vz: 0, yaw: 0, camYaw: 0, groundY: 0, onGround: false, forwardIn: 0, strafeIn: 0, deployPressed: false, inInterior: false },
+    0.05,
+  );
+  const splat = stepSkydiving(
+    noChute,
+    { x: 0, y: 0.04, z: 0, vx: 0, vy: -32, vz: 0, yaw: 0, camYaw: 0, groundY: 0, onGround: false, forwardIn: 0, strafeIn: 0, deployPressed: false, inInterior: false },
+    0.05,
+  );
+  assert.equal(splat.justLanded, true);
+  assert.ok(splat.fallDamage >= 70, `Expected high fall damage without parachute, got ${splat.fallDamage}`);
+});
+
+test('Championship Boxing Ring engine manages 3-round bouts, guard blocking, KO purse payouts, and ring ropes', () => {
+  assert.equal(BOXING_TIERS.length, 3);
+  const ring = { cx: 0, cz: -1.6, halfW: 2.55, halfD: 2.55, y: 1.05 };
+  const match = createBoxingMatch('amateur', ring);
+  assert.equal(match.tier.id, 'amateur');
+  assert.equal(match.round, 1);
+  assert.equal(match.phase, 'intro');
+
+  // Clamp coordinates strictly inside the ropes
+  const clamped = clampInsideRing(ring, 10, -10);
+  assert.ok(Math.abs(clamped.x - ring.cx) <= ring.halfW && Math.abs(clamped.z - ring.cz) <= ring.halfD);
+
+  // Advance past intro bell into fighting phase
+  for (let i = 0; i < 40 && match.phase === 'intro'; i++) {
+    stepBoxingMatch(match, { playerX: ring.cx, playerZ: ring.cz + 1.2, playerGuarding: false }, 0.05);
+  }
+  assert.equal(match.phase, 'fighting');
+
+  // Land punches facing opponent until KO victory & cash purse payout
+  match.aiState = 'stalk';
+  let payout = 0;
+  for (let i = 0; i < 12 && match.opponentHp > 0; i++) {
+    const yawToOpp = Math.atan2(match.opponentX - ring.cx, match.opponentZ - (match.opponentZ + 1.1));
+    const hit = registerPlayerPunchOnBoxer(match, ring.cx, match.opponentZ + 1.1, yawToOpp, 22, true);
+    assert.equal(hit.hit, true);
+    if (hit.payoutCash > 0) payout = hit.payoutCash;
+  }
+  assert.equal(match.phase, 'victory_ko');
+  assert.equal(payout, match.tier.purse);
+});
+
+test('Distinct venue interiors & tailored restaurant/service catalogs serve unique layouts and menus', () => {
+  // All 7 new bespoke interior kinds exist in ROOM_SPECS and build with valid geometry + boxing ring
+  const requiredKinds = ['boxing', 'nightclub', 'fastfood', 'cafe', 'barber', 'arcade', 'liquor'] as const;
+  for (const kind of requiredKinds) {
+    assert.ok(ROOM_SPECS[kind], `Missing ROOM_SPECS entry for ${kind}`);
+  }
+  const b = new Batcher();
+  const w = new World();
+  const rooms = buildInteriors({
+    b,
+    world: w,
+    rng: { next: () => 0.5, range: (a: number, c: number) => (a + c) * 0.5, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0], chance: () => false } as any,
+    mapRects: [],
+    places: {},
+    props: [],
+    chunk: () => 'test',
+    collect: [],
+    lampBulbs: [],
+    doors: [],
+    storeUsed: new Set<number>(),
+    storeCursor: 0,
+  });
+  const boxingRoom = rooms.find((r) => r.kind === 'boxing');
+  assert.ok(boxingRoom, 'Expected built boxing gym room');
+  assert.ok(boxingRoom!.boxingRing, 'Boxing gym must expose playable elevated boxingRing metadata');
+  assert.ok(boxingRoom!.elevation.mezzanines.length >= 1, 'Boxing gym ring must be walkable in elevation.mezzanines');
+  assert.ok(boxingRoom!.elevation.stairs.length >= 1, 'Boxing gym ring must have corner stairs');
+
+  const clubRoom = rooms.find((r) => r.kind === 'nightclub');
+  assert.ok(clubRoom, 'Expected built nightclub room');
+  assert.equal(clubRoom!.mood, 'club');
+
+  // Tailored venue menus differ meaningfully by restaurant/venue name
+  const pizzaMenu = getServiceCatalogForVenue('diner', "Sal's Brick Oven Pizza")!;
+  const sushiMenu = getServiceCatalogForVenue('diner', 'Koi Sushi & Ramen Bar')!;
+  const tacoMenu = getServiceCatalogForVenue('diner', 'El Sol Cuban Cantina')!;
+  const boxingMenu = getServiceCatalogForVenue('boxing', 'Iron Knuckle Boxing Club')!;
+  const clubMenu = getServiceCatalogForVenue('nightclub', 'Club Neon Vice')!;
+
+  assert.ok(pizzaMenu && sushiMenu && tacoMenu && boxingMenu && clubMenu);
+  assert.notEqual(pizzaMenu.items[0].name, sushiMenu.items[0].name);
+  assert.notEqual(sushiMenu.items[0].name, tacoMenu.items[0].name);
+  assert.ok(pizzaMenu.items.some((i) => /pizza|slice|pepperoni|pasta/i.test(i.name)));
+  assert.ok(sushiMenu.items.some((i) => i.name.toLowerCase().includes('ramen') || i.name.toLowerCase().includes('sushi')));
+  assert.ok(boxingMenu.items.some((i) => i.name.toLowerCase().includes('gloves') || i.name.toLowerCase().includes('protein')));
+  assert.ok(clubMenu.items.some((i) => i.name.toLowerCase().includes('vip') || i.name.toLowerCase().includes('mojito')));
+
+  // Store catalog includes stores routed to each of the new venue kinds
+  const storeKinds = new Set(STORES.map((s) => s.doorKind));
+  for (const kind of requiredKinds) {
+    assert.ok(storeKinds.has(kind), `Expected STORES to include at least one '${kind}' storefront`);
+  }
+});
+

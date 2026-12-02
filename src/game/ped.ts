@@ -27,6 +27,7 @@ import type { HitZone } from './dlssSim';
 import { type FlowPhase, type IdealFlowSpot, pedHotspotWeight, pickFlowWaypoint } from './crowdFlow';
 import type { Game } from './Game';
 import type { PushOut } from './world';
+import type { IndoorNpcRole } from './interiors';
 
 export type PedKind = 'civ' | 'tourist' | 'cop' | 'gang' | 'guard' | 'target' | 'ally' | 'soldier';
 type Node4 = [number, number, number, number];
@@ -79,7 +80,7 @@ export class Ped {
   wasKilledByPlayer = false;
   rag: Ragdoll | null = null;
   indoor = false;
-  indoorRole: 'clerk' | 'customer' | 'guard' | 'queue' | 'seated' | 'server' | 'doctor' | 'nurse' | 'chef' | 'attendant' | 'patient' | 'family_parent' | 'family_kid' | null = null;
+  indoorRole: IndoorNpcRole | null = null;
   indoorHomeX = 0;
   indoorHomeZ = 0;
   indoorBaseYaw = 0;

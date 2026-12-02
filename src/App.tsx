@@ -5,6 +5,7 @@ import { PhoneOverlay } from './components/PhoneOverlay';
 import { BankModal } from './components/BankModal';
 import { ServiceShopModal } from './components/ServiceShopModal';
 import { ElevatorModal } from './components/ElevatorModal';
+import { BOXING_TIERS } from './game/boxingMatch';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
 import { OnlineOverlay } from './components/OnlineOverlay';
@@ -818,6 +819,98 @@ export default function App() {
                 ▼ DN ([)
               </button>
             </div>
+            <button
+              type="button"
+              data-testid="hud-rooftop-btn"
+              onClick={() => g.goToBuildingRooftop()}
+              className="cursor-pointer rounded-lg border border-sky-400/60 bg-sky-500/20 px-2.5 py-1.5 text-center text-[10px] font-black uppercase tracking-wider text-sky-200 transition hover:bg-sky-400 hover:text-black"
+            >
+              REAL ROOFTOP DECK
+            </button>
+          </div>
+        )}
+
+        {/* Compact Skydiving / Parachute HUD (Zero backdrop-filter) */}
+        {playing && hud && !hud.indoor && !hud.paused && (hud.skydive.phase !== 'none' || hud.skydive.hasParachute) && (
+          <div
+            data-testid="skydive-hud"
+            className="pointer-events-none absolute left-1/2 top-14 -translate-x-1/2 flex flex-col items-center gap-1.5"
+          >
+            {hud.skydive.phase !== 'none' ? (
+              <div className="rounded-xl border border-amber-400/70 bg-[#0b1019]/92 px-5 py-2.5 text-center shadow-2xl">
+                <div className="flex items-center justify-center gap-4 font-mono text-xs font-black tracking-wider">
+                  <span className={hud.skydive.phase === 'gliding' ? 'text-emerald-300' : 'text-amber-300'}>
+                    {hud.skydive.phase === 'gliding' ? 'PARACHUTE GLIDING' : 'SKYDIVING FREEFALL'}
+                  </span>
+                  <span className="text-white">{hud.skydive.altitudeFt} FT</span>
+                  <span className="text-sky-300">{hud.skydive.speedMph} MPH</span>
+                </div>
+                <div className="mt-1 text-[11px] font-bold text-slate-200">
+                  {hud.skydive.phase === 'freefall'
+                    ? hud.skydive.hasParachute
+                      ? 'Press SPACE or E to DEPLOY PARACHUTE'
+                      : 'NO PARACHUTE EQUIPPED — Grab one from the Rooftop Closet!'
+                    : 'W / S Dive & Flare  ·  A / D Steer  ·  Land safely on any rooftop or beach'}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-md border border-orange-400/60 bg-[#0b1019]/90 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-orange-300">
+                PARACHUTE EQUIPPED · {hud.skydive.altitudeFt} FT
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Compact Championship Boxing Ring Scorecard HUD */}
+        {playing && hud?.boxingHud && !hud.paused && (
+          <div
+            data-testid="boxing-scorecard-hud"
+            className="pointer-events-auto absolute left-1/2 top-24 -translate-x-1/2 w-[min(520px,92vw)] rounded-xl border-2 border-red-500/70 bg-[#0c1018]/95 px-4 py-3 text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-[0.2em]">
+              <span className="text-red-400">{hud.boxingHud.tierName}</span>
+              <span className="rounded bg-amber-400 px-2 py-0.5 font-mono text-black">
+                RD {hud.boxingHud.round}/{hud.boxingHud.maxRounds} · {hud.boxingHud.roundTimer}s
+              </span>
+              <span className="text-emerald-400">PURSE ${hud.boxingHud.purse}</span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex justify-between text-[11px] font-extrabold">
+                  <span className="text-sky-300">YOU (BLUE)</span>
+                  <span>{hud.boxingHud.playerHp}%</span>
+                </div>
+                <div className="mt-1 h-2.5 overflow-hidden rounded bg-white/10">
+                  <div className="h-full bg-sky-400 transition-all" style={{ width: `${hud.boxingHud.playerHp}%` }} />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between text-[11px] font-extrabold">
+                  <span className="truncate text-rose-300">{hud.boxingHud.opponentName}</span>
+                  <span>{Math.round((hud.boxingHud.opponentHp / Math.max(1, hud.boxingHud.opponentMaxHp)) * 100)}%</span>
+                </div>
+                <div className="mt-1 h-2.5 overflow-hidden rounded bg-white/10">
+                  <div
+                    className="h-full bg-rose-500 transition-all"
+                    style={{ width: `${Math.round((hud.boxingHud.opponentHp / Math.max(1, hud.boxingHud.opponentMaxHp)) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-amber-200">
+              <span>{hud.boxingHud.callout}</span>
+              {hud.boxingHud.finished && g ? (
+                <button
+                  type="button"
+                  onClick={() => g.stopBoxingMatch()}
+                  className="cursor-pointer rounded bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-black"
+                >
+                  CLOSE
+                </button>
+              ) : (
+                <span className="text-[10px] text-slate-400">LMB Punch · RMB Guard · ESC Leave</span>
+              )}
+            </div>
           </div>
         )}
 
@@ -996,6 +1089,61 @@ export default function App() {
       {/* ------------------------------------------------------------ City Services, Grocery & Bike/Moto Showroom Modal */}
       {playing && hud.serviceShop && !hud.paused && g && <ServiceShopModal game={g} hud={hud} />}
       {playing && hud.elevatorOpen && !hud.paused && g && <ElevatorModal game={g} hud={hud} />}
+
+      {/* ------------------------------------------------------------ Championship Boxing Bout Selector Modal */}
+      {playing && hud.boxingModalOpen && !hud.paused && g && (
+        <div
+          data-testid="boxing-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 select-none"
+          onClick={() => g.closeBoxingModal()}
+        >
+          <div
+            className="w-[min(560px,94vw)] rounded-2xl border-2 border-red-500/60 bg-[#0d111a] p-6 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-[0.26em] text-red-400">
+                  EL CAMPEON BOXING RING
+                </div>
+                <h2 className="mt-0.5 text-xl font-black">Step Into the Ring</h2>
+                <p className="text-xs text-slate-300">
+                  Bare-knuckle / gloved 3-round bouts. Left-click to throw combos, Right-click to guard, win cash purses!
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => g.closeBoxingModal()}
+                className="cursor-pointer rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold hover:bg-white/20"
+              >
+                Close (Esc)
+              </button>
+            </div>
+            <div className="mt-4 space-y-2.5">
+              {BOXING_TIERS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-testid={`boxing-tier-${t.id}`}
+                  onClick={() => g.startBoxingMatch(t.id)}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/15 bg-[#151c2b] px-4 py-3 text-left transition hover:border-amber-400 hover:bg-[#1e273a]"
+                >
+                  <div>
+                    <div className="text-sm font-black text-white">{t.title}</div>
+                    <div className="text-xs text-slate-300">
+                      Opponent: {t.opponentName} · {t.opponentMaxHp} HP · {t.weightClass}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="gta-font text-xl text-emerald-400">${t.purse}</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">FIGHT</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ------------------------------------------------------------ mobile touch controls */}
       {playing && hud.mobileMode && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.serviceShop && !banner && g && (

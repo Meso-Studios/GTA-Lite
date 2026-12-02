@@ -1,6 +1,6 @@
 // Interactive City Services, Grocery, Medical, Barber/Boutique, Auto & Bike/Moto Showroom Modal
 import React, { useState } from 'react';
-import { getServiceCatalog, type ServiceItem } from '../game/serviceCatalog';
+import { getServiceCatalogForVenue, type ServiceItem } from '../game/serviceCatalog';
 import type { Game, HudState } from '../game/Game';
 
 interface ServiceShopModalProps {
@@ -13,7 +13,7 @@ export const ServiceShopModal: React.FC<ServiceShopModalProps> = ({ game, hud })
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!shop) return null;
-  const catalog = getServiceCatalog(shop.kind);
+  const catalog = getServiceCatalogForVenue(shop.kind, shop.name);
   if (!catalog) return null;
 
   const totalFunds = hud.money + hud.bankBalance;

@@ -156,9 +156,9 @@ export class World {
     if (x > B.maxX - r) { x = B.maxX - r; out.hit = true; out.nx = -1; out.nz = 0; }
     if (z < B.minZ + r) { z = B.minZ + r; out.hit = true; out.nx = 0; out.nz = 1; }
     if (z > B.maxZ - r) { z = B.maxZ - r; out.hit = true; out.nx = 0; out.nz = -1; }
-    // Ocean shoreline containment (except when driving on elevated bridge/decks or walking on the pier)
+    // Ocean shoreline containment (except when driving on elevated bridge/decks, walking on pier, or skydiving high overhead)
     const onDeck = deckHeight(x, z, y) > 0.5;
-    if (!onDeck && isOceanAt(x, z)) {
+    if (!onDeck && y <= 4.0 && isOceanAt(x, z)) {
       const onPier = z > 606 && z <= PIER_END + 2 && Math.abs(x - PIER_X) <= 4.8;
       if (onPier) {
         if (z > PIER_END) { z = PIER_END; out.hit = true; out.nx = 0; out.nz = -1; }
@@ -179,6 +179,49 @@ export class World {
     }
     out.x = x; out.z = z;
     return out;
+  }
+
+  /**
+   * Returns the highest walkable building rooftop elevation under (x, z) reachable from curY,
+   * or -999 if no solid building roof sits beneath the actor.
+   * Lets players walk on top of the 750ft Cathedral, apartments, and any building in the city!
+   */
+  roofHeightAt(x: number, z: number, curY: number): number {
+    const arr = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (!arr) return -999;
+    let best = -999;
+    for (let i = 0; i < arr.length; i++) {
+      const c = arr[i];
+      if (c.type !== 0) continue;
+      if (c.tag === 'rooftop_fence' || c.tag === 'fence' || c.tag === 'guardrail' || c.tag === 'lamp' || c.tag === 'signal' || c.tag === 'tree' || c.tag === 'shrub') continue;
+      const bw = c.maxX - c.minX;
+      const bd = c.maxZ - c.minZ;
+      if (bw < 3.0 || bd < 3.0 || c.h < 2.2) continue;
+      if (x < c.minX - 0.12 || x > c.maxX + 0.12 || z < c.minZ - 0.12 || z > c.maxZ + 0.12) continue;
+      // Only land on roofs below or within step-up range of current feet height
+      if (c.h <= curY + 1.15 && c.h > best) {
+        best = c.h;
+      }
+    }
+    return best;
+  }
+
+  /** Finds the tallest solid building collider containing (x, z) (used for apartment/building rooftop teleportation). */
+  findBuildingRoofAt(x: number, z: number): Collider | null {
+    const arr = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (!arr) return null;
+    let best: Collider | null = null;
+    for (let i = 0; i < arr.length; i++) {
+      const c = arr[i];
+      if (c.type !== 0) continue;
+      if (c.tag === 'rooftop_fence' || c.tag === 'fence' || c.tag === 'guardrail' || c.tag === 'lamp' || c.tag === 'signal' || c.tag === 'tree') continue;
+      const bw = c.maxX - c.minX;
+      const bd = c.maxZ - c.minZ;
+      if (bw < 4.0 || bd < 4.0 || c.h < 3.0) continue;
+      if (x < c.minX - 0.6 || x > c.maxX + 0.6 || z < c.minZ - 0.6 || z > c.maxZ + 0.6) continue;
+      if (!best || c.h > best.h) best = c;
+    }
+    return best;
   }
 
   /** Is point (x,y,z) inside a static solid? */

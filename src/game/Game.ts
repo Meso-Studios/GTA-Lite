@@ -73,8 +73,23 @@ import {
 import {
   type ServiceShopKind,
   getServiceCatalog,
+  getServiceCatalogForVenue,
   processServicePayment,
 } from './serviceCatalog';
+import {
+  type SkydiveState,
+  createSkydiveState,
+  equipParachuteFromCloset,
+  stepSkydiving,
+} from './skydiving';
+import {
+  type BoxingMatchState,
+  type BoxingTierId,
+  clampInsideRing,
+  createBoxingMatch,
+  registerPlayerPunchOnBoxer,
+  stepBoxingMatch,
+} from './boxingMatch';
 import { MapRenderer, buildRoute } from './minimap';
 import {
   SpawnOpts, deployCops as doDeploy, removeVehicle, spawnVehicle as doSpawnVehicle,
@@ -167,10 +182,10 @@ import {
 
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
 export const QUALITY: Record<QualityTier, Quality> = {
-  low: { traffic: 24, parked: 28, peds: 48, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
-  medium: { traffic: 38, parked: 52, peds: 78, shadows: true, bloom: true, pr: 1, msaa: 0, shadowSize: 1024 },
-  high: { traffic: 52, parked: 70, peds: 105, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 4, shadowSize: 2048 },
-  ultra: { traffic: 68, parked: 86, peds: 135, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 2.0), msaa: 4, shadowSize: 2048 },
+  low: { traffic: 16, parked: 18, peds: 32, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
+  medium: { traffic: 26, parked: 36, peds: 52, shadows: true, bloom: true, pr: 1, msaa: 0, shadowSize: 1024 },
+  high: { traffic: 36, parked: 48, peds: 72, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 2, shadowSize: 1024 },
+  ultra: { traffic: 48, parked: 62, peds: 96, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 4, shadowSize: 2048 },
 };
 
 export interface Goal { x: number; z: number; kind: 'goal' | 'enemy' | 'vehicle' | 'item'; r: number; label?: string; beam?: boolean }
@@ -264,6 +279,29 @@ export interface HudState {
   dlssSharpness: number;
   dlssScale: number;
   cameraSettings: CameraSettings;
+  skydive: {
+    hasParachute: boolean;
+    phase: SkydiveState['phase'];
+    altitudeFt: number;
+    speedMph: number;
+  };
+  boxingModalOpen: boolean;
+  boxingHud: {
+    active: boolean;
+    tierName: string;
+    opponentName: string;
+    purse: number;
+    round: number;
+    maxRounds: number;
+    roundTimer: number;
+    playerHp: number;
+    opponentHp: number;
+    opponentMaxHp: number;
+    playerHits: number;
+    callout: string;
+    finished: boolean;
+    winner: 'player' | 'opponent' | 'draw' | null;
+  } | null;
 }
 export interface GameEvents {
   onHud(h: HudState): void;
@@ -389,6 +427,14 @@ export class Game {
   bankOpen = false;
   bankModalInfo: { kind: 'bank' | 'atm'; id: string; name: string } | null = null;
   serviceShop: { kind: ServiceShopKind; name: string } | null = null;
+  skydive: SkydiveState = createSkydiveState();
+  private parachuteGroup: THREE.Group | null = null;
+  boxingMatch: BoxingMatchState | null = null;
+  boxingModalOpen = false;
+  private boxingOpponentPed: Ped | null = null;
+  private _frustumSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+  private _shadowFrame = 0;
+  private _wasIndoorVis = false;
   policeInv: PoliceInvestigationState = createPoliceInvestigationState();
   policeInvHud: PoliceStepResult['hudStatus'] = null;
   private speedBoostT = 0;
@@ -559,10 +605,13 @@ export class Game {
     this.renderer.toneMappingExposure = 1.32;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.75, 8400);
     this.scene.add(this.camera);
+    this.initParachuteMesh();
 
     // True WebGL2 Screen-Space Ray-Tracing + Simulated DLSS 5 Reconstruction post-process pass
     if (!this.isSoftwareGl) {
@@ -1115,13 +1164,15 @@ export class Game {
         return;
       }
     }
-    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
+    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.boxingModalOpen && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
     if (e.code === 'Escape' && this.onlineChatOpen) { this.setOnlineChatOpen(false); return; }
     if (e.code === 'Escape' && this.onlineLobbyOpen) { this.setOnlineLobbyOpen(false); return; }
     if (e.code === 'Escape' && this.geminiTalkPedId !== null) { this.closeGeminiTalk(); return; }
     if (e.code === 'Escape' && this.phone.open) { this.togglePhone(false); return; }
     if (e.code === 'Escape' && this.bankOpen) { this.closeBankModal(); return; }
     if (e.code === 'Escape' && this.serviceShop) { this.closeServiceShop(); return; }
+    if (e.code === 'Escape' && this.boxingModalOpen) { this.closeBoxingModal(); return; }
+    if (e.code === 'Escape' && this.isBoxingMatchActive()) { this.stopBoxingMatch('Stepped out of the boxing ring.'); return; }
     if (e.code === 'Escape' && this.elevatorOpen) { this.closeElevatorPanel(); return; }
     if (e.code === 'Escape' && this.mapOpen) { this.setMapOpen(false); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') this.togglePause();
@@ -1132,7 +1183,7 @@ export class Game {
     if (this.input.locked) { this.input.dx += e.movementX; this.input.dy += e.movementY; }
   };
   onMouseDown = (e: MouseEvent) => {
-    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.serviceShop || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (e.button === 0) this.input.fire = true;
     if (e.button === 2) this.input.aim = true;
   };
@@ -1141,7 +1192,7 @@ export class Game {
     if (e.button === 2) this.input.aim = false;
   };
   onWheel = (e: WheelEvent) => {
-    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.serviceShop || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.scope) {
       this.scopeZoom = e.deltaY < 0 ? 8 : 4;
       this.audio.beep(this.scopeZoom === 8 ? 1020 : 760, 0.05);
@@ -1155,12 +1206,12 @@ export class Game {
     const locked = document.pointerLockElement === this.renderer.domElement;
     this.input.locked = locked;
     this.ev.onLock(locked);
-    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
+    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.boxingModalOpen && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
   };
   onLockError = () => { this.lockFailed = true; };
   onCanvasClick = () => {
     this.audio.init();
-    if (this.mobileMode || this.phone.open || this.bankOpen || this.serviceShop || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.mobileMode || this.phone.open || this.bankOpen || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.state === 'playing' && !this.input.locked) this.requestLock();
   };
   onResize = () => {
@@ -1814,7 +1865,7 @@ export class Game {
   }
   buyServiceItem(itemId: string): { ok: boolean; message: string } {
     if (!this.serviceShop) return { ok: false, message: 'No active service counter.' };
-    const catalog = getServiceCatalog(this.serviceShop.kind);
+    const catalog = getServiceCatalogForVenue(this.serviceShop.kind, this.serviceShop.name);
     const item = catalog?.items.find((it) => it.id === itemId);
     if (!catalog || !item) return { ok: false, message: 'Service item unavailable.' };
 
@@ -1929,6 +1980,284 @@ export class Game {
     this.audio.beep(620 + Math.min(24, targetFloor) * 28, 0.09);
     this.ev.onToast(`Elevator arrived at ${dest.label}`, 'info');
     this.emitHud(true);
+  }
+
+  /**
+   * Transitions the player directly from inside the Cathedral of Commerce or any Apartment/Building
+   * onto its REAL outdoor rooftop in live San Nova so the player gets true 360-degree skyline & ocean views!
+   */
+  goToBuildingRooftop() {
+    if (!this.interior) return;
+    const door = this.interior.door;
+    const kind = this.interior.room.kind;
+    const name = this.interior.name;
+    let roof = door?.rooftop ?? null;
+    if (!roof && kind === 'cathedral') {
+      const catDoor = this.city.doors.find((d) => d.kind === 'cathedral' && d.rooftop);
+      roof = catDoor?.rooftop ?? null;
+    }
+    if (!roof) {
+      const b = this.interior.back;
+      const found = this.world.findBuildingRoofAt(b.x - Math.sin(b.yaw) * 4, b.z - Math.cos(b.yaw) * 4);
+      if (found) {
+        roof = {
+          cx: found.x,
+          cz: found.z,
+          y: found.h,
+          x0: found.minX,
+          x1: found.maxX,
+          z0: found.minZ,
+          z1: found.maxZ,
+          doorX: found.x,
+          doorZ: found.z,
+          doorYaw: 0,
+        };
+      }
+    }
+    if (!roof) {
+      this.ev.onToast('No rooftop access on this building', 'warn');
+      return;
+    }
+    resetPoliceBreach(this.policeBreach);
+    this.policeBreachHud = null;
+    this.stopBoxingMatch();
+    this.saveAndCleanupInterior();
+    const spawnX = kind === 'cathedral' ? roof.cx : roof.doorX;
+    const spawnZ = kind === 'cathedral' ? roof.cz + 3.0 : roof.doorZ + 1.2;
+    this.player.x = spawnX;
+    this.player.z = spawnZ;
+    this.player.y = roof.y;
+    this.player.move.y = roof.y;
+    this.player.vx = 0; this.player.vy = 0; this.player.vz = 0;
+    this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
+    this.player.onGround = true;
+    this.player.move.onGround = true;
+    this.player.yaw = 0;
+    this.camYaw = 0;
+    this.camPitch = 0.06;
+    this.audio.door();
+    this.ev.onToast(
+      kind === 'cathedral'
+        ? '750ft Cathedral Rooftop Skydeck — Check the utility closet for a Parachute & spot the Broken Fence!'
+        : `${name} Real Rooftop Terrace — 360° San Nova View!`,
+      'good',
+    );
+    this.emitHud(true);
+  }
+
+  private initParachuteMesh() {
+    const g = new THREE.Group();
+    // 7-cell ram-air skydiving canopy arch (safety orange, cobalt & crisp white panels)
+    const cols = [0x1d4ed8, 0xf97316, 0xf8fafc, 0xf97316, 0xf8fafc, 0xf97316, 0x1d4ed8];
+    const cellGeo = new THREE.BoxGeometry(0.76, 0.24, 2.05);
+    for (let i = 0; i < 7; i++) {
+      const t = (i - 3) / 3;
+      const mat = new THREE.MeshStandardMaterial({ color: cols[i], roughness: 0.55, metalness: 0.05 });
+      const cell = new THREE.Mesh(cellGeo, mat);
+      cell.position.set(t * 2.15, 3.65 - t * t * 0.42, -0.1);
+      cell.rotation.z = -t * 0.36;
+      g.add(cell);
+    }
+    // 4 taut suspension riser lines connecting canopy corners down to the player harness
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    const riserGeo = new THREE.CylinderGeometry(0.014, 0.014, 2.45, 5);
+    const offsets: [number, number, number, number][] = [
+      [-1.15, -0.55, 0.36, 0.22],
+      [1.15, -0.55, -0.36, 0.22],
+      [-1.15, 0.42, 0.36, -0.18],
+      [1.15, 0.42, -0.36, -0.18],
+    ];
+    for (const [ox, oz, rz, rx] of offsets) {
+      const line = new THREE.Mesh(riserGeo, lineMat);
+      line.position.set(ox, 2.38, oz);
+      line.rotation.set(rx, 0, rz);
+      g.add(line);
+    }
+    g.visible = false;
+    this.scene.add(g);
+    this.parachuteGroup = g;
+  }
+
+  private findNearestParachuteCloset(): { x: number; y: number; z: number } | null {
+    if (this.interior || this.player.vehicle) return null;
+    const p = this.player;
+    const cat = this.city.places.parachuteCloset;
+    if (cat && Math.hypot(p.x - cat.x, p.z - cat.z) < 4.5 && Math.abs(p.y - (cat.y ?? 228.8)) < 3.0) {
+      return { x: cat.x, y: cat.y ?? 228.8, z: cat.z };
+    }
+    for (const d of this.city.doors) {
+      const r = d.rooftop;
+      if (!r || r.closetX === undefined || r.closetZ === undefined) continue;
+      if (Math.abs(p.y - r.y) < 2.8 && Math.hypot(p.x - r.closetX, p.z - r.closetZ) < 3.8) {
+        return { x: r.closetX, y: r.y, z: r.closetZ };
+      }
+    }
+    return null;
+  }
+
+  // =============================================================== Playable Boxing Ring Bouts
+  openBoxingModal() {
+    if (!this.interior?.room.boxingRing) return;
+    this.boxingModalOpen = true;
+    this.serviceShop = null;
+    this.elevatorOpen = false;
+    this.phone.open = false;
+    this.bankOpen = false;
+    this.input.fire = false;
+    this.input.aim = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.emitHud(true);
+  }
+  closeBoxingModal() {
+    if (!this.boxingModalOpen) return;
+    this.boxingModalOpen = false;
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen) {
+      this.requestLock();
+    }
+    this.emitHud(true);
+  }
+  private isBoxingFinished(m: BoxingMatchState | null): boolean {
+    if (!m) return true;
+    return m.phase === 'victory_ko' || m.phase === 'victory_decision' || m.phase === 'defeat_ko' || m.phase === 'defeat_decision';
+  }
+  private boxingWinner(m: BoxingMatchState | null): 'player' | 'opponent' | null {
+    if (!m) return null;
+    if (m.phase === 'victory_ko' || m.phase === 'victory_decision') return 'player';
+    if (m.phase === 'defeat_ko' || m.phase === 'defeat_decision') return 'opponent';
+    return null;
+  }
+  isBoxingMatchActive(): boolean {
+    return Boolean(this.interior?.room.boxingRing && this.boxingMatch && !this.isBoxingFinished(this.boxingMatch));
+  }
+  startBoxingMatch(tierId: BoxingTierId) {
+    const ring = this.interior?.room.boxingRing;
+    if (!ring) return;
+    this.boxingModalOpen = false;
+    this.boxingMatch = createBoxingMatch(tierId, ring, this.player.hp);
+    const tier = this.boxingMatch.tier;
+    this.selectWeapon('fists');
+    // Put player in the Blue Corner facing the Opponent Boxer
+    this.player.x = ring.cx;
+    this.player.z = ring.cz + 1.5;
+    this.player.y = ring.y;
+    this.player.move.y = ring.y;
+    this.player.vx = 0; this.player.vy = 0; this.player.vz = 0;
+    this.player.yaw = Math.PI;
+    this.camYaw = Math.PI;
+    this.camPitch = 0.14;
+    // Find or revive the ring boxer NPC
+    const opp = this.peds.find((q) => q.indoor && q.indoorRole === 'boxer') ?? null;
+    if (opp) {
+      opp.dead = false;
+      opp.hp = this.boxingMatch.opponentMaxHp;
+      opp.maxHp = this.boxingMatch.opponentMaxHp;
+      opp.x = this.boxingMatch.opponentX;
+      opp.z = this.boxingMatch.opponentZ;
+      opp.y = ring.y;
+      opp.yaw = 0;
+      opp.state = 'idle';
+      opp.rig.root.rotation.set(0, 0, 0);
+      opp.rig.root.position.set(opp.x, opp.y, opp.z);
+    }
+    this.boxingOpponentPed = opp;
+    this.audio.beep(880, 0.16);
+    this.ev.onToast(`BELL RINGS! ${tier.title} vs ${tier.opponentName} ($${tier.purse} Purse)`, 'good');
+    if (!this.mobileMode) this.requestLock();
+    this.emitHud(true);
+  }
+  stopBoxingMatch(reason?: string) {
+    if (!this.boxingMatch) return;
+    this.boxingMatch = null;
+    this.boxingOpponentPed = null;
+    if (reason) this.ev.onToast(reason, 'info');
+    this.emitHud(true);
+  }
+  handleBoxingPlayerPunch(dmg: number, moveLabel: string): 'hit' | 'blocked' | 'miss' {
+    if (!this.boxingMatch || this.isBoxingFinished(this.boxingMatch)) return 'miss';
+    const isHeavy = /hook|uppercut|haymaker|kick|heavy/i.test(moveLabel);
+    const res = registerPlayerPunchOnBoxer(this.boxingMatch, this.player.x, this.player.z, this.player.yaw, dmg, isHeavy);
+    if (res.hit) {
+      if (this.boxingOpponentPed) {
+        this.boxingOpponentPed.flinchT = res.blocked ? 0.14 : 0.34;
+        this.fx.spark(this.boxingOpponentPed.x, this.boxingOpponentPed.y + 1.38, this.boxingOpponentPed.z, 0, 0.4, 0);
+      }
+      if (res.payoutCash > 0) {
+        this.player.money += res.payoutCash;
+        this.audio.cash();
+        this.ev.onToast(`KNOCKOUT VICTORY! Earned $${res.payoutCash.toLocaleString()} boxing purse!`, 'good');
+      }
+      if (res.knockdown) {
+        this.shake(0.35);
+        this.audio.beep(920, 0.18);
+      }
+      this.emitHud(true);
+      return res.blocked ? 'blocked' : 'hit';
+    }
+    return 'miss';
+  }
+  private updateBoxingMatch(dt: number) {
+    const match = this.boxingMatch;
+    const ring = this.interior?.room.boxingRing;
+    if (!match || !ring) return;
+    const finished = this.isBoxingFinished(match);
+    // Clamp player inside the ropes during active bout
+    if (!finished) {
+      const cl = clampInsideRing(ring, this.player.x, this.player.z, 0.35);
+      this.player.x = cl.x;
+      this.player.z = cl.z;
+      this.player.y = ring.y;
+      this.player.move.y = ring.y;
+      if (this.player.weapon !== 'fists') this.selectWeapon('fists');
+    }
+    const guarding = Boolean(this.input.aim || this.touch.aim);
+    const step = stepBoxingMatch(match, { playerX: this.player.x, playerZ: this.player.z, playerGuarding: guarding }, dt);
+    if (step.playerDamageTaken > 0) {
+      this.player.hp = Math.max(10, Math.round(match.playerHp));
+      this.player.hurtT = 0.45;
+      this.audio.punch();
+      this.shake(step.opponentHitBlocked ? 0.08 : 0.24);
+    }
+    const winner = this.boxingWinner(match);
+    const opp = this.boxingOpponentPed;
+    if (opp) {
+      opp.x = match.opponentX;
+      opp.z = match.opponentZ;
+      opp.y = ring.y;
+      opp.yaw = match.opponentYaw;
+      opp.hp = Math.max(0, Math.round(match.opponentHp));
+      opp.rig.root.position.set(opp.x, opp.y, opp.z);
+      if (this.isBoxingFinished(match) && winner === 'player') {
+        opp.rig.root.rotation.set(-Math.PI / 2, opp.yaw, 0);
+        opp.rig.root.position.y = ring.y + 0.16;
+      } else {
+        opp.rig.root.rotation.set(0, opp.yaw, 0);
+        animateHuman(opp.rig, dt, {
+          mode: 'stand',
+          speed: match.aiState === 'circle' || match.aiState === 'stalk' ? 2.4 : 0.2,
+          aim: 0,
+          aimPitch: 0,
+          punch: match.aiState === 'punch' ? 0.55 : match.aiState === 'windup' ? 0.18 : 0,
+          punchMove: 'cross_right',
+          boxingGuard: match.aiState === 'guard' ? 1 : 0.72,
+          flinch: opp.flinchT > 0 ? Math.min(1, opp.flinchT * 2.5) : 0,
+        });
+      }
+      if (opp.flinchT > 0) opp.flinchT = Math.max(0, opp.flinchT - dt);
+    }
+    if (step.bellRing) this.audio.beep(860, 0.14);
+    if (step.matchEnded) {
+      if (step.payoutCash > 0) {
+        this.player.money += step.payoutCash;
+        this.audio.cash();
+      }
+      this.ev.onToast(
+        winner === 'player'
+          ? `VICTORY! Earned $${step.payoutCash.toLocaleString()} boxing purse!`
+          : match.lastCallout,
+        winner === 'player' ? 'good' : 'warn',
+      );
+      this.emitHud(true);
+    }
   }
 
   private syncIndoorLightsElevation() {
@@ -2366,10 +2695,15 @@ export class Game {
   get playerAlive() { return this.player.alive; }
   get playerVehicle() { return this.player.vehicle; }
   inView(x: number, z: number, r: number) {
-    return this.frustum.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, 1, z), r));
+    this._frustumSphere.center.set(x, 1, z);
+    this._frustumSphere.radius = r;
+    return this.frustum.intersectsSphere(this._frustumSphere);
   }
   groundAt(x: number, z: number, curY = 0) {
-    return this.interior ? interiorFloorHeight(this.interior.room.elevation, x, z, curY) : groundHeight(x, z, curY);
+    if (this.interior) return interiorFloorHeight(this.interior.room.elevation, x, z, curY);
+    const gh = groundHeight(x, z, curY);
+    const rf = this.world.roofHeightAt(x, z, curY);
+    return rf > gh ? rf : gh;
   }
   panOf(x: number, z: number) {
     const dx = x - this.camX, dz = z - this.camZ;
@@ -2805,6 +3139,10 @@ export class Game {
 
   render() {
     if (this.renderer.getContext().isContextLost()) return;
+    if (this.renderer.shadowMap.enabled) {
+      this._shadowFrame = (this._shadowFrame + 1) & 1;
+      if (this._shadowFrame === 0) this.renderer.shadowMap.needsUpdate = true;
+    }
     const isUltra = this.qualityName === 'ultra';
     const dlssOn = this.dlssMode !== 'off';
     const usePost =
@@ -2867,7 +3205,7 @@ export class Game {
     if (this.speedBoostT > 0) this.speedBoostT = Math.max(0, this.speedBoostT - dt);
     if (this.milWarningCd > 0) this.milWarningCd = Math.max(0, this.milWarningCd - dt);
     // toggles (suppressed while typing in smartphone, bank modal, service shop, Gemini NPC talk, or online lobby/chat)
-    const uiBlockingKeys = this.phone.open || this.bankOpen || this.serviceShop !== null || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
+    const uiBlockingKeys = this.phone.open || this.bankOpen || this.serviceShop !== null || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
     if (!uiBlockingKeys && this.geminiNpcsEnabled && k.pressed.has('KeyV') && !p.vehicle) {
       this.openGeminiTalk();
     }
@@ -2890,17 +3228,35 @@ export class Game {
       if (p.vehicle) this.updateDriving(dt);
       else this.updateOnFoot(dt);
     } else this.syncDeadPlayer();
-    // simulation
-    for (const v of this.vehicles) v.step(dt, this);
-    this.collideVehicles();
-    this.pedVehicle(dt);
-    this.updateNpcLife(dt);
-    this.updateGeminiNpcs(dt);
-    for (const pd of this.peds) pd.update(dt, this);
-    for (const pr of this.props) pr.update(dt, this);
-    this.updatePickups(dt);
+    // simulation (skip heavy outdoor traffic/NPC/collision work while inside a building to drastically reduce lag!)
+    const isInInterior = Boolean(this.interior);
+    if (isInInterior !== this._wasIndoorVis) {
+      this._wasIndoorVis = isInInterior;
+      for (const v of this.vehicles) v.group.visible = !isInInterior;
+      for (const pd of this.peds) {
+        if (!pd.indoor) pd.rig.root.visible = !isInInterior;
+      }
+      for (const pr of this.props) pr.mesh.visible = !isInInterior;
+      for (const pk of this.pickups) pk.group.visible = !isInInterior;
+      this.glbLandmarkGroup.visible = !isInInterior;
+      this.glbPropCluster.visible = !isInInterior;
+    }
+    if (!isInInterior) {
+      for (const v of this.vehicles) v.step(dt, this);
+      this.collideVehicles();
+      this.pedVehicle(dt);
+      this.updateNpcLife(dt);
+      this.updateGeminiNpcs(dt);
+      for (const pd of this.peds) pd.update(dt, this);
+      for (const pr of this.props) pr.update(dt, this);
+      this.updatePickups(dt);
+      this.updateRandomEvents(dt);
+    } else {
+      for (const pd of this.peds) {
+        if (pd.indoor && pd !== this.boxingOpponentPed) pd.update(dt, this);
+      }
+    }
     this.updateBankHeist(dt);
-    this.updateRandomEvents(dt);
     if (!this.interior) {
       const distMult = getDistrictTrafficMultiplier(districtNameAt(p.x, p.z, p.y));
       this.trafficManager.update(this, dt, distMult);
@@ -2916,6 +3272,7 @@ export class Game {
       }
     } else {
       this.updateIndoorDynamics(dt);
+      this.updateBoxingMatch(dt);
       this.syncIndoorLightsElevation();
     }
     updatePolice(this, dt);
@@ -2928,7 +3285,7 @@ export class Game {
       rk.update(dt, this);
       if (rk.done) { this.scene.remove(rk.mesh); this.rocketList.splice(this.rocketList.indexOf(rk), 1); }
     }
-    this.updateHighwayCars(dt);
+    if (!isInInterior) this.updateHighwayCars(dt);
     this.allies = this.allies.filter((a) => this.peds.includes(a));
     this.updateWanted(dt);
     this.updateMissions(dt);
@@ -2944,8 +3301,7 @@ export class Game {
     this.updateFinder(dt);
     this.updateRoute(dt);
     this.updateLightsAndAudio(dt);
-    this.city.setGrassVisible(!this.interior);
-    this.city.update(dt, this.time);
+    this.city.update(dt, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, isInInterior);
     this.updateCamera(dt, false);
     if (this.onlineClient.connected) {
       this.pushOnlineState(false);
@@ -2961,7 +3317,7 @@ export class Game {
     this.updateMarkers();
     this.mapT -= dt;
     if (this.mapT <= 0) {
-      this.mapT = 1 / 24;
+      this.mapT = 1 / 12;
       if (this.minimap) this.mapR.drawMini(this.minimap, this);
       if (this.mapOpen && this.fullmap) this.mapR.drawFull(this.fullmap, this);
     }
@@ -3317,6 +3673,61 @@ export class Game {
     const boostMult = this.speedBoostT > 0 ? 1.18 : 1.0;
     p.vx = p.move.vx * boostMult; p.vy = p.move.vy; p.vz = p.move.vz * boostMult; p.y = p.move.y; p.onGround = p.move.onGround;
 
+    // Skydiving Freefall & Ram-Air Parachute Gliding (triggered when leaping off 750ft Cathedral broken fence or any tall rooftop!)
+    const skyRes = stepSkydiving(this.skydive, {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      vx: p.vx,
+      vy: p.vy,
+      vz: p.vz,
+      yaw: p.yaw,
+      camYaw: this.camYaw,
+      groundY: gh,
+      onGround: p.onGround,
+      forwardIn: iz,
+      strafeIn: ix,
+      deployPressed: k.pressed.has('Space') || k.pressed.has('KeyE'),
+      cutPressed: k.pressed.has('KeyF'),
+      inInterior: Boolean(this.interior),
+    }, dt);
+    if (skyRes.active) {
+      p.vx = skyRes.vx; p.vy = skyRes.vy; p.vz = skyRes.vz;
+      p.y = skyRes.y; p.yaw = skyRes.yaw; p.onGround = skyRes.onGround;
+      p.move.vx = p.vx; p.move.vy = p.vy; p.move.vz = p.vz; p.move.y = p.y; p.move.onGround = p.onGround;
+      if (skyRes.justEnteredFreefall) {
+        this.ev.onToast(
+          this.skydive.hasParachute
+            ? 'FREEFALL! Press SPACE or E to deploy your parachute!'
+            : 'FREEFALL! Grab a parachute from the rooftop closet next time!',
+          this.skydive.hasParachute ? 'info' : 'warn',
+        );
+      }
+      if (skyRes.justDeployed) {
+        this.audio.slide();
+        this.shake(0.18);
+        this.ev.onToast('Parachute Deployed! W/S Dive & Flare · A/D Steer to any rooftop or beach', 'good');
+      }
+      if (skyRes.justLanded) {
+        if (skyRes.fallDamage > 0) {
+          this.hurtPlayer(skyRes.fallDamage, 'impact');
+        } else if (skyRes.landedSoft) {
+          this.audio.footstep('pavement');
+          this.ev.onToast('Smooth parachute touchdown!', 'good');
+        }
+      }
+    }
+    if (this.parachuteGroup) {
+      const showCanopy = !this.interior && !p.vehicle && this.skydive.phase === 'gliding';
+      this.parachuteGroup.visible = showCanopy;
+      if (showCanopy) {
+        const s = 1 - this.skydive.deployT * 0.45;
+        this.parachuteGroup.scale.set(s, s, s);
+        this.parachuteGroup.position.set(p.x, p.y, p.z);
+        this.parachuteGroup.rotation.set(this.skydive.canopyTiltX, p.yaw, this.skydive.canopyTiltZ);
+      }
+    }
+
     const stepSurface: 'wood' | 'sand' | 'pavement' = this.interior ? 'wood' : sandF > 0.1 ? 'sand' : 'pavement';
     if (!wasSliding && mRes.sliding) this.audio.slide();
     if (mRes.landed) this.audio.footstep(stepSurface);
@@ -3566,7 +3977,16 @@ export class Game {
         this.openElevatorPanel();
         return;
       }
-      // City Services, Clothing Boutiques, Groceries, Bike/Moto Showrooms, Clinics & Cathedral Mall Shops
+      // Boxing Ring Bout Trigger when standing on or beside the Championship Boxing Ring!
+      if (room.boxingRing && Math.hypot(p.x - room.boxingRing.cx, p.z - room.boxingRing.cz) < 5.2) {
+        if (this.isBoxingMatchActive()) {
+          this.stopBoxingMatch('Stepped out of the boxing ring.');
+        } else {
+          this.openBoxingModal();
+        }
+        return;
+      }
+      // City Services, Clothing Boutiques, Restaurants, Nightclubs, Boxing Pro Shop, Barber, Arcade, Liquor & Cathedral Mall Shops
       if (preferBankOrEvent) {
         if (room.kind === 'cathedral') {
           const flNum = Math.max(1, Math.min(room.totalFloors, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight)) + 1));
@@ -3574,7 +3994,7 @@ export class Game {
           this.openServiceShop(mallKind, `${this.interior.name} · ${room.floorLabels?.[flNum - 1] ?? `Floor ${flNum}`}`);
           return;
         }
-        const svcCat = getServiceCatalog(room.kind);
+        const svcCat = getServiceCatalogForVenue(room.kind, this.interior.name);
         if (svcCat) {
           this.openServiceShop(svcCat.kind, this.interior.name);
           return;
@@ -3599,6 +4019,15 @@ export class Game {
           return;
         }
       }
+      return;
+    }
+    // 0. Rooftop Utility Closet Parachute Pickup (750ft Cathedral & Apartment Rooftops!)
+    const closet = this.findNearestParachuteCloset();
+    if (closet) {
+      const res = equipParachuteFromCloset(this.skydive);
+      this.audio.beep(780, 0.12);
+      this.ev.onToast(res.message, 'good');
+      this.emitHud(true);
       return;
     }
     // 1. Active Random World Event interaction
@@ -4145,7 +4574,7 @@ export class Game {
   grenadeList: Grenade[] = [];
   rocketList: Rocket[] = [];
   rooms: Room[] = [];
-  interior: { room: Room; back: { x: number; z: number; yaw: number }; name: string; doorKey: string } | null = null;
+  interior: { room: Room; back: { x: number; z: number; yaw: number }; name: string; doorKey: string; door: Door } | null = null;
   interiorStore = new InteriorPersistenceStore();
   indoorDynamicGroup = new THREE.Group();
   indoorDecalsGroup = new THREE.Group();
@@ -4580,8 +5009,10 @@ export class Game {
   doorNear(): { door: Door; d: number } | null {
     let best: { door: Door; d: number } | null = null;
     for (const d of this.city.doors) {
+      const dy = Math.abs((d.y ?? 0) - this.player.y);
+      if (dy > 3.4) continue;
       const dd = Math.hypot(d.x - this.player.x, d.z - this.player.z);
-      if (dd < 3.1 && (!best || dd < best.d)) best = { door: d, d: dd };
+      if (dd < 3.4 && (!best || dd < best.d)) best = { door: d, d: dd };
     }
     return best;
   }
@@ -4831,35 +5262,66 @@ export class Game {
     if (this.player.vehicle) return;
     const room = roomForDoor(door, this.rooms);
     const doorKey = makeBuildingKey(door);
-    const back = { x: door.x, z: door.z, yaw: door.yaw };
-    this.interior = { room, back, name: door.name, doorKey };
+    // If entering via a rooftop bulkhead door, preserve the street-level return door so exiting at 1F puts player on the street
+    let backDoor = door;
+    if (door.isRoofAccess) {
+      const streetMatch = this.city.doors.find((d) => !d.isRoofAccess && d.kind === door.kind && d.name === door.name);
+      if (streetMatch) backDoor = streetMatch;
+    }
+    const back = { x: backDoor.x, z: backDoor.z, yaw: backDoor.yaw };
+    this.interior = { room, back, name: door.name, doorKey, door: backDoor };
     this.elevatorOpen = false;
+    this.boxingModalOpen = false;
+    this.boxingMatch = null;
+    this.boxingOpponentPed = null;
     this.insideT = 0;
+    this.skydive.phase = 'none';
+    if (this.parachuteGroup) this.parachuteGroup.visible = false;
     resetPoliceBreach(this.policeBreach);
     this.policeBreachHud = null;
     const baseY = room.elevation.baseY;
-    this.player.x = room.spawn.x;
-    this.player.z = room.spawn.z;
-    this.player.y = baseY; this.player.vx = 0; this.player.vz = 0; this.player.vy = 0;
-    this.player.move.y = baseY; this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
+    // Entering from a rooftop bulkhead spawns player right by the top-floor elevator lobby!
+    if (door.isRoofAccess && room.elevatorPos && room.elevatorPos.floors.length > 0) {
+      const topFl = room.elevatorPos.floors[room.elevatorPos.floors.length - 1];
+      this.player.x = room.elevatorPos.x;
+      this.player.z = room.elevatorPos.z + 2.2;
+      this.player.y = topFl.y;
+      this.player.move.y = topFl.y;
+    } else {
+      this.player.x = room.spawn.x;
+      this.player.z = room.spawn.z;
+      this.player.y = baseY;
+      this.player.move.y = baseY;
+    }
+    this.player.vx = 0; this.player.vz = 0; this.player.vy = 0;
+    this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
     this.player.yaw = room.spawn.yaw;
     this.camYaw = room.spawn.yaw; this.camPitch = 0.14;
     this.world.boundsOff = true;
     this.scope = false;
     this.player.rig.root.visible = true;
     const tint = room.warmTint ?? 0xfff4e4;
+    const mood = room.mood ?? 'bright';
     this.intLights.forEach((l, i) => {
       const pos = room.pendantLights[i];
       if (pos) {
         l.position.set(pos[0], pos[1], pos[2]);
-        l.color.setHex(tint);
-        l.intensity = i < 6 ? 3.4 : 2.2;
+        if (mood === 'club') {
+          l.color.setHex(i % 2 === 0 ? 0xe879f9 : 0x38bdf8);
+          l.intensity = i < 4 ? 2.6 : 1.8;
+        } else if (mood === 'ring') {
+          l.color.setHex(i === 0 ? 0xfff4d6 : 0xffd7a8);
+          l.intensity = i === 0 ? 4.4 : 2.1;
+        } else {
+          l.color.setHex(tint);
+          l.intensity = i < 6 ? 3.2 : 2.0;
+        }
       } else {
         l.intensity = 0;
       }
     });
     this.syncIndoorLightsElevation();
-    this.renderer.toneMappingExposure = 1.00;
+    this.renderer.toneMappingExposure = mood === 'club' ? 0.88 : mood === 'ring' ? 0.96 : 1.00;
     const saved = this.interiorStore.get(doorKey);
     this.buildIndoorDynamicElements(room, saved?.doorAngles);
     this.clearGroup(this.indoorDecalsGroup);
@@ -5037,6 +5499,9 @@ export class Game {
     this.interior = null;
     this.elevatorOpen = false;
     this.serviceShop = null;
+    this.boxingModalOpen = false;
+    this.boxingMatch = null;
+    this.boxingOpponentPed = null;
     this.world.boundsOff = false;
     this.intLights.forEach((l) => (l.intensity = 0));
     this.clearGroup(this.indoorDynamicGroup);
@@ -5216,16 +5681,27 @@ export class Game {
       if (room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
         return `Press E — Push Elevator Buttons (${room.totalFloors} Floors)  |  [ / ] Quick Floor`;
       }
+      if (room.boxingRing && Math.hypot(p.x - room.boxingRing.cx, p.z - room.boxingRing.cz) < 5.2) {
+        return this.isBoxingMatchActive()
+          ? 'IN THE RING — [LMB] Punch  |  [RMB] Guard  |  [ESC] Step Out'
+          : 'Press E — Enter Boxing Ring Bout ($150–$900 Purse)';
+      }
       if (room.kind === 'casino') return 'Press E — Play High-Stakes Roulette / Blackjack ($250)';
       if (room.kind === 'cathedral') {
         const curFl = Math.max(1, Math.min(room.totalFloors, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight)) + 1));
         return curFl === 1
-          ? 'Press E — Mall Clothing & Shops  |  Press G — Elevator  |  Walk to Sliding Doors to Exit'
-          : `Floor ${curFl}F  |  Press E — Mall Shops  |  Press G — Elevator (Take 1F to Exit)`;
+          ? 'Press E — Mall Clothing & Shops  |  Press G — Elevator (Real 750ft Roof!)  |  Walk to Sliding Doors to Exit'
+          : `Floor ${curFl}F  |  Press E — Mall Shops  |  Press G — Elevator (Real 750ft Roof / 1F Exit)`;
       }
-      const svcCat = getServiceCatalog(room.kind);
-      if (svcCat) return `Press E — ${svcCat.title} (Buy Items & Services)`;
+      const svcCat = getServiceCatalogForVenue(room.kind, this.interior.name);
+      if (svcCat) return `Press E — ${svcCat.title} (Order Meals & Services)`;
       return null;
+    }
+    const closet = this.findNearestParachuteCloset();
+    if (closet) {
+      return this.skydive.hasParachute
+        ? 'Parachute Ready! Head to the Broken Fence & jump off (SPACE to deploy)'
+        : 'Press E — Grab Skydiving Parachute from Closet';
     }
     if (this.randomEvents.active) {
       const dEv = Math.hypot(this.randomEvents.active.x - p.x, this.randomEvents.active.z - p.z);
@@ -5237,6 +5713,7 @@ export class Game {
     for (const a of this.allies) if (!a.recruited && !a.dead && Math.hypot(a.x - p.x, a.z - p.z) < 2.8) return 'Press F — Recruit ally to your crew';
     const dn = this.doorNear();
     if (dn) {
+      if (dn.door.isRoofAccess) return `Press F — Return Inside ${dn.door.name}`;
       if (dn.door.kind === 'bank') return `Press F — Enter ${dn.door.name}  |  Press E — Quick Bank / Rob`;
       return `Press F — Enter ${dn.door.name}`;
     }
@@ -5453,6 +5930,31 @@ export class Game {
       dlssSharpness: this.dlssSharpness,
       dlssScale: DLSS_PRESETS[this.dlssMode].scale,
       cameraSettings: { ...this.cameraSettings },
+      skydive: {
+        hasParachute: this.skydive.hasParachute,
+        phase: this.skydive.phase,
+        altitudeFt: Math.max(0, Math.round(p.y * 3.28084)),
+        speedMph: Math.round(Math.hypot(p.vx, p.vy, p.vz) * 2.23694),
+      },
+      boxingModalOpen: this.boxingModalOpen,
+      boxingHud: this.boxingMatch
+        ? {
+            active: !this.isBoxingFinished(this.boxingMatch),
+            tierName: this.boxingMatch.tier.title,
+            opponentName: this.boxingMatch.tier.opponentName,
+            purse: this.boxingMatch.tier.purse,
+            round: this.boxingMatch.round,
+            maxRounds: this.boxingMatch.maxRounds,
+            roundTimer: Math.ceil(this.boxingMatch.roundTimeLeft),
+            playerHp: Math.max(0, Math.round(this.boxingMatch.playerHp)),
+            opponentHp: Math.max(0, Math.round(this.boxingMatch.opponentHp)),
+            opponentMaxHp: this.boxingMatch.opponentMaxHp,
+            playerHits: this.boxingMatch.playerPoints,
+            callout: this.boxingMatch.lastCallout,
+            finished: this.isBoxingFinished(this.boxingMatch),
+            winner: this.boxingWinner(this.boxingMatch),
+          }
+        : null,
       sideQuests: this.sideQuests.getSnapshot(),
       online: {
         connected: this.onlineClient.connected,

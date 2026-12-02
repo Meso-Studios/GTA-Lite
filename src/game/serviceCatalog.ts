@@ -5,6 +5,13 @@
 export type ServiceShopKind =
   | 'grocery'
   | 'diner'
+  | 'fastfood'
+  | 'cafe'
+  | 'nightclub'
+  | 'boxing'
+  | 'barber'
+  | 'arcade'
+  | 'liquor'
   | 'hospital'
   | 'shop'
   | 'clothing'
@@ -185,6 +192,88 @@ export const SERVICE_CATALOGS: Record<ServiceShopKind, ServiceCatalog> = {
       { id: 'clo_tactical', name: 'Kevlar-Lined Designer Trench Coat', subtitle: 'High-fashion graphite overcoat with +75 concealed body armor', price: 480, category: 'Armored', effect: 'outfit_change', armorAmt: 75, clearWantedStars: 2, outfitTopHex: 0x334155, outfitBottomHex: 0x0f172a },
     ],
   },
+  fastfood: {
+    kind: 'fastfood',
+    title: 'Quick-Serve Grill & Counter',
+    subtitle: 'Hot value combos, crispy fries, tacos & ice-cold fountain sodas',
+    accentHex: '#ea580c',
+    items: [
+      { id: 'ff_soda', name: 'Jumbo Citrus Fountain Soda', subtitle: 'Instant full stamina + 35s sugar rush speed boost', price: 7, category: 'Drink', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 35, healAmt: 8 },
+      { id: 'ff_fries', name: 'Loaded Chili Cheese Fries', subtitle: 'Crispy golden fries (+28 Health, +40 Stamina)', price: 11, category: 'Side', effect: 'heal', healAmt: 28, staminaAmt: 40 },
+      { id: 'ff_combo', name: 'Double Melt Value Combo', subtitle: 'Two patties, fries & drink (+52 Health, +60 Stamina)', price: 18, category: 'Combo', effect: 'heal', healAmt: 52, staminaAmt: 60 },
+      { id: 'ff_bucket', name: 'Family Crispy Box Feast', subtitle: 'Full 100 Health & Stamina restoration + 15 grit armor', price: 39, category: 'Box', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 15 },
+    ],
+  },
+  cafe: {
+    kind: 'cafe',
+    title: 'Artisan Espresso & Bakery Bar',
+    subtitle: 'Single-origin espresso, warm croissants & sweet bakery treats',
+    accentHex: '#92400e',
+    items: [
+      { id: 'caf_espresso', name: 'Triple Shot Coastal Espresso', subtitle: 'Full stamina + 55s caffeinated sprint boost (+12 Health)', price: 8, category: 'Espresso', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 55, healAmt: 12 },
+      { id: 'caf_pastry', name: 'Warm Guava & Cheese Pastelito', subtitle: 'Flaky Cuban bakery pastry (+32 Health, +45 Stamina)', price: 12, category: 'Pastry', effect: 'heal', healAmt: 32, staminaAmt: 45 },
+      { id: 'caf_latte', name: 'Iced Caramel Oat Latte & Croissant', subtitle: 'Smooth boost (+45 Health, full Stamina, 40s speed)', price: 19, category: 'Pairing', effect: 'stamina_boost', healAmt: 45, staminaAmt: 100, speedBoostSec: 40 },
+      { id: 'caf_brunch', name: 'Baker Table Brunch Box', subtitle: 'Restores 100% Health & Stamina', price: 34, category: 'Brunch', effect: 'full_restore', healAmt: 100, staminaAmt: 100 },
+    ],
+  },
+  nightclub: {
+    kind: 'nightclub',
+    title: 'VIP Lounge & Neon Bar',
+    subtitle: 'Signature cocktails, VIP bottle service & late-night energy',
+    accentHex: '#c026d3',
+    items: [
+      { id: 'clb_shot', name: 'Neon Vice Energy Mixer', subtitle: 'Full stamina + 50s adrenaline speed boost (+15 HP)', price: 24, category: 'Bar', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 50, healAmt: 15 },
+      { id: 'clb_mojito', name: 'San Nova Lime Mojito', subtitle: 'Chilled house cocktail (+40 Health, +50 Stamina)', price: 32, category: 'Cocktail', effect: 'heal', healAmt: 40, staminaAmt: 50 },
+      { id: 'clb_vip', name: 'VIP Booth Bottle Service', subtitle: 'Full 100 Health, Full Stamina & +25 swagger armor', price: 140, category: 'VIP', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 25 },
+      { id: 'clb_backdoor', name: 'VIP Bouncer Discretion', subtitle: 'Cool off inside the lounge — clears 1 wanted star', price: 190, category: 'VIP Access', effect: 'clear_apb', clearWantedStars: 1 },
+    ],
+  },
+  boxing: {
+    kind: 'boxing',
+    title: 'El Campeon Boxing Pro Shop',
+    subtitle: 'Fight fuel, hand wraps, protective headgear & corner recovery',
+    accentHex: '#dc2626',
+    items: [
+      { id: 'box_shake', name: 'Heavyweight Protein Shake', subtitle: 'Full stamina + 60s fighter conditioning (+40 Health)', price: 18, category: 'Nutrition', effect: 'stamina_boost', healAmt: 40, staminaAmt: 100, speedBoostSec: 60 },
+      { id: 'box_wraps', name: 'Pro Leather Gloves & Hand Wraps', subtitle: 'Adds +35 impact armor & restores +40 Health', price: 85, category: 'Gear', effect: 'heal', healAmt: 40, armorAmt: 35, staminaAmt: 80 },
+      { id: 'box_ice', name: 'Cornerman Cut & Recovery Session', subtitle: 'Full 100% Health & 100% Stamina between bouts', price: 65, category: 'Recovery', effect: 'full_restore', healAmt: 100, staminaAmt: 100 },
+      { id: 'box_headgear', name: 'Championship Sparring Vest & Guard', subtitle: 'Boosts Body Armor by +70 for tough ring bouts', price: 195, category: 'Protection', effect: 'armor', armorAmt: 70 },
+    ],
+  },
+  barber: {
+    kind: 'barber',
+    title: 'Classic Cuts & Grooming Lounge',
+    subtitle: 'Sharp fades, hot-towel shaves & disguise trims',
+    accentHex: '#2563eb',
+    items: [
+      { id: 'bar_fade', name: 'Sharp Skin Fade & Lineup', subtitle: 'Fresh new style — clears 1 police wanted star', price: 55, category: 'Haircut', effect: 'grooming', clearWantedStars: 1 },
+      { id: 'bar_shave', name: 'Hot Towel Straight-Razor Shave', subtitle: 'Refreshes +35 Health, full Stamina & drops 1 wanted star', price: 70, category: 'Grooming', effect: 'grooming', healAmt: 35, staminaAmt: 100, clearWantedStars: 1 },
+      { id: 'bar_full', name: 'Full Disguise Makeover & Suit', subtitle: 'Complete look change — clears up to 2 wanted stars', price: 180, category: 'Makeover', effect: 'outfit_change', clearWantedStars: 2, outfitTopHex: 0x0f172a, outfitBottomHex: 0x334155 },
+    ],
+  },
+  arcade: {
+    kind: 'arcade',
+    title: 'Pixel Palace Arcade & Prize Counter',
+    subtitle: 'Token bundles, neon slushies & retro prize counter swag',
+    accentHex: '#7c3aed',
+    items: [
+      { id: 'arc_slush', name: 'Blue Raspberry Hyper Slush', subtitle: 'Full stamina + 45s arcade reflex boost (+15 Health)', price: 9, category: 'Snack Bar', effect: 'stamina_boost', healAmt: 15, staminaAmt: 100, speedBoostSec: 45 },
+      { id: 'arc_pizza', name: 'Arcade Pepperoni Slice & Soda', subtitle: 'Classic cabinet fuel (+42 Health, +50 Stamina)', price: 15, category: 'Snack Bar', effect: 'heal', healAmt: 42, staminaAmt: 50 },
+      { id: 'arc_jacket', name: 'Prize Counter Retro Bomber', subtitle: 'Exclusive neon varsity jacket (+25 Armor, -1 star)', price: 150, category: 'Prizes', effect: 'outfit_change', armorAmt: 25, clearWantedStars: 1, outfitTopHex: 0x7c3aed, outfitBottomHex: 0x1e1b4b },
+    ],
+  },
+  liquor: {
+    kind: 'liquor',
+    title: 'Corner Spirits, Pawn & Convenience',
+    subtitle: 'Cold drinks, late-night snacks, backup armor & quick gear',
+    accentHex: '#b45309',
+    items: [
+      { id: 'liq_energy', name: '24oz Midnight Surge Can', subtitle: 'Instant full stamina + 40s sprint burst', price: 10, category: 'Cooler', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 40, healAmt: 8 },
+      { id: 'liq_sub', name: 'Grab-N-Go Cold Cut Sandwich', subtitle: 'Quick convenience meal (+40 Health, +45 Stamina)', price: 14, category: 'Snacks', effect: 'heal', healAmt: 40, staminaAmt: 45 },
+      { id: 'liq_bottle', name: 'Top-Shelf Reserve Bottle', subtitle: 'Liquid courage (+50 Health, +20 grit armor)', price: 48, category: 'Spirits', effect: 'heal', healAmt: 50, armorAmt: 20, staminaAmt: 40 },
+      { id: 'liq_vest', name: 'Pawned Security Kevlar Vest', subtitle: 'Second-hand tactical protection (+55 Body Armor)', price: 220, category: 'Pawn Case', effect: 'armor', armorAmt: 55 },
+    ],
+  },
 };
 
 export interface SpendResult {
@@ -225,4 +314,87 @@ export function getServiceCatalog(kind: string): ServiceCatalog | null {
     return SERVICE_CATALOGS[kind as ServiceShopKind];
   }
   return null;
+}
+
+/**
+ * Returns a venue-tailored catalog so pizzerias sell slices & pies, taco shops sell street tacos,
+ * sushi bars sell nigiri & ramen, steakhouses sell ribeyes, seafood spots sell ceviche & lobster,
+ * and every club, boxing gym, cafe, barber, arcade, and store has authentic items.
+ */
+export function getServiceCatalogForVenue(kind: string, venueName = ''): ServiceCatalog | null {
+  const base = getServiceCatalog(kind);
+  if (!base) return null;
+  const n = venueName.toUpperCase();
+  if (kind === 'diner' || kind === 'fastfood') {
+    if (/PIZZA|PASTA|TRATTORIA|SLICE|PIZZERIA|ITAL/.test(n)) {
+      return {
+        kind: base.kind,
+        title: venueName || 'Brick-Oven Pizzeria',
+        subtitle: 'Wood-fired slices, garlic knots, pasta bowls & Italian sodas',
+        accentHex: '#dc2626',
+        items: [
+          { id: 'piz_soda', name: 'Blood Orange Italian Soda', subtitle: 'Full stamina + 35s brisk walk boost (+10 HP)', price: 8, category: 'Drink', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 35, healAmt: 10 },
+          { id: 'piz_slice', name: 'Two Hot Pepperoni Slices', subtitle: 'Crisp New York fold (+40 Health, +45 Stamina)', price: 14, category: 'Slices', effect: 'heal', healAmt: 40, staminaAmt: 45 },
+          { id: 'piz_pasta', name: 'Baked Ziti & Garlic Knots', subtitle: 'Hearty oven-baked plate (+68 Health, +60 Stamina)', price: 26, category: 'Pasta', effect: 'heal', healAmt: 68, staminaAmt: 60 },
+          { id: 'piz_pie', name: 'Whole 18" Supreme Brick-Oven Pie', subtitle: 'Full 100 Health, 100 Stamina & +20 fortitude armor', price: 42, category: 'Whole Pie', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 20 },
+        ],
+      };
+    }
+    if (/TACO|BURRITO|TAQUERIA|CANTINA|ENCHILADA|MEX|SALSA|AREPA|EMPANADA|CUBAN|VENTANITA/.test(n)) {
+      return {
+        kind: base.kind,
+        title: venueName || 'San Nova Street Taqueria',
+        subtitle: 'Al pastor street tacos, loaded burritos, horchata & empanadas',
+        accentHex: '#d97706',
+        items: [
+          { id: 'tac_horchata', name: 'Iced Cinnamon Horchata', subtitle: 'Full stamina + 40s street sprint boost (+12 HP)', price: 8, category: 'Agua Fresca', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 40, healAmt: 12 },
+          { id: 'tac_trio', name: 'Carne Asada & Al Pastor Taco Trio', subtitle: 'Handmade corn tortillas (+45 Health, +50 Stamina)', price: 16, category: 'Tacos', effect: 'heal', healAmt: 45, staminaAmt: 50 },
+          { id: 'tac_burrito', name: 'Super Coastal Burrito & Guac', subtitle: 'Loaded foil-wrapped feast (+72 Health, +70 Stamina)', price: 23, category: 'Burrito', effect: 'heal', healAmt: 72, staminaAmt: 70 },
+          { id: 'tac_parrilla', name: 'Cantina Fajita Platter', subtitle: 'Full 100 Health, 100 Stamina & +20 armor', price: 44, category: 'Platter', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 20 },
+        ],
+      };
+    }
+    if (/SUSHI|RAMEN|NOODLE|POKE|WOK|DIM SUM|PHO|THAI|TERIYAKI|HIBACHI|BENTO/.test(n)) {
+      return {
+        kind: base.kind,
+        title: venueName || 'Coastal Sushi & Ramen Bar',
+        subtitle: 'Fresh nigiri rolls, steaming tonkotsu ramen & iced matcha',
+        accentHex: '#0f766e',
+        items: [
+          { id: 'sus_matcha', name: 'Iced Ceremonial Matcha Tonic', subtitle: 'Full stamina + 50s agile focus boost (+14 HP)', price: 10, category: 'Tea', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 50, healAmt: 14 },
+          { id: 'sus_roll', name: 'Spicy Tuna & Dragon Roll Set', subtitle: 'Fresh ocean catch (+48 Health, +55 Stamina)', price: 24, category: 'Sushi', effect: 'heal', healAmt: 48, staminaAmt: 55 },
+          { id: 'sus_ramen', name: 'Rich Tonkotsu Chashu Ramen', subtitle: 'Steaming broth & soft egg (+75 Health, +75 Stamina)', price: 28, category: 'Ramen', effect: 'heal', healAmt: 75, staminaAmt: 75 },
+          { id: 'sus_omakase', name: 'Chef Omakase Tasting Boat', subtitle: 'Full 100 Health, 100 Stamina & +25 armor', price: 64, category: 'Omakase', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 25 },
+        ],
+      };
+    }
+    if (/STEAK|CHOP|PRIME|BBQ|SMOKE|RIBS|GRILL|CHURRASCO/.test(n)) {
+      return {
+        kind: base.kind,
+        title: venueName || 'Prime Steakhouse & Smokehouse',
+        subtitle: 'Char-grilled ribeyes, smoked brisket & loaded baked potatoes',
+        accentHex: '#991b1b',
+        items: [
+          { id: 'stk_tea', name: 'Smoked Peach Sweet Tea', subtitle: 'Full stamina + 35s energy lift (+12 HP)', price: 9, category: 'Beverage', effect: 'stamina_boost', staminaAmt: 100, speedBoostSec: 35, healAmt: 12 },
+          { id: 'stk_brisket', name: 'Oak-Smoked Brisket Sandwich', subtitle: 'Thick sliced beef (+55 Health, +55 Stamina)', price: 24, category: 'Smokehouse', effect: 'heal', healAmt: 55, staminaAmt: 55 },
+          { id: 'stk_ribeye', name: '16oz Char-Grilled Prime Ribeye', subtitle: 'Sizzling steak & sides (+85 Health, +20 armor)', price: 48, category: 'Steak', effect: 'heal', healAmt: 85, armorAmt: 20, staminaAmt: 80 },
+          { id: 'stk_tomahawk', name: 'Tomahawk Surf & Turf Feast', subtitle: 'Full 100 Health, 100 Stamina & +35 armor', price: 88, category: 'Reserve', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 35 },
+        ],
+      };
+    }
+    if (/SEAFOOD|OYSTER|LOBSTER|CRAB|FISH|MARISCO|CEVICHE|SHRIMP|CLAM/.test(n)) {
+      return {
+        kind: base.kind,
+        title: venueName || 'Bayfront Seafood Kitchen',
+        subtitle: 'Fresh bay catch, lime ceviche, butter lobster rolls & chowder',
+        accentHex: '#0284c7',
+        items: [
+          { id: 'sea_ceviche', name: 'Citrus Snapper Ceviche Cup', subtitle: 'Chilled coastal appetizer (+36 Health, +50 Stamina)', price: 19, category: 'Raw Bar', effect: 'heal', healAmt: 36, staminaAmt: 50 },
+          { id: 'sea_roll', name: 'Warm Buttered Lobster Roll', subtitle: 'Toasted brioche & fries (+64 Health, +65 Stamina)', price: 32, category: 'Catch', effect: 'heal', healAmt: 64, staminaAmt: 65 },
+          { id: 'sea_platter', name: 'Captain Harbor Seafood Tower', subtitle: 'Full 100 Health, 100 Stamina & +30 armor', price: 74, category: 'Tower', effect: 'full_restore', healAmt: 100, staminaAmt: 100, armorAmt: 30 },
+        ],
+      };
+    }
+  }
+  return base;
 }

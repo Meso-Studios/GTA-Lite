@@ -15,11 +15,45 @@ import {
 import { BAY, FLOOR_H, FacadeStyle, signUV } from './textures';
 import { STORES, StoreDef } from './stores';
 import { World } from './world';
+import type { RooftopAnchor } from './skydiving';
 
 export interface MapRect { x0: number; z0: number; x1: number; z1: number; c: string }
-export interface Place { x: number; z: number; yaw?: number; r?: number }
+export interface Place { x: number; z: number; y?: number; yaw?: number; r?: number }
 export interface PropSpawn { kind: 'cone' | 'barrel' | 'xbarrel' | 'bin' | 'crate'; x: number; z: number }
-export interface Door { x: number; z: number; yaw: number; name: string; kind: 'shop' | 'clothing' | 'diner' | 'office' | 'apartment' | 'bank' | 'police' | 'hospital' | 'gun' | 'garage' | 'parking' | 'casino' | 'dealership' | 'cathedral' | 'house' | 'grocery' | 'bikeshop' }
+export interface Door {
+  x: number;
+  z: number;
+  y?: number;
+  yaw: number;
+  name: string;
+  isRoofAccess?: boolean;
+  rooftop?: RooftopAnchor;
+  kind:
+    | 'shop'
+    | 'clothing'
+    | 'diner'
+    | 'fastfood'
+    | 'cafe'
+    | 'nightclub'
+    | 'boxing'
+    | 'barber'
+    | 'arcade'
+    | 'liquor'
+    | 'office'
+    | 'apartment'
+    | 'bank'
+    | 'police'
+    | 'hospital'
+    | 'gun'
+    | 'garage'
+    | 'parking'
+    | 'casino'
+    | 'dealership'
+    | 'cathedral'
+    | 'house'
+    | 'grocery'
+    | 'bikeshop';
+}
 export interface BCtx {
   b: Batcher;
   world: World;
@@ -62,7 +96,8 @@ export function doorKind(name: string): Door['kind'] {
   if (name.includes('CATHEDRAL')) return 'cathedral';
   if (name.includes('CASINO')) return 'casino';
   if (name.includes('APEX MOTORS') || name.includes('AUTO GALLERY') || name.includes('DEALERSHIP') || name.includes('SHOWROOM')) return 'dealership';
-  if (/(CYCLES|BIKE|E-BIKE|\bMOTO\b)/i.test(name)) return 'bikeshop';
+  if (/(CYCLES|BIKE|E-BIKE|MOTORCYCLE|CHOPPER|\bMOTO\b)/i.test(name)) return 'bikeshop';
+  if (/(BOXING|GYM|FITNESS|DOJO|KARATE|MMA|FIGHT CLUB)/i.test(name)) return 'boxing';
   if (/(GROCERY|FRESHMART|SUPERMERCADO|BODEGA|MARKET|PRODUCE|CARNICERIA)/i.test(name)) return 'grocery';
   if (name === 'BANK' || name.includes('BANK') || name.includes('CAPITAL') || name.includes('CHECKS')) return 'bank';
   if (name === 'POLICE') return 'police';
@@ -70,10 +105,16 @@ export function doorKind(name: string): Door['kind'] {
   if (name === 'AMMO' || name.includes('GUN') || name.includes('TACTICAL') || name.includes('SURPLUS')) return 'gun';
   if (name.includes('PARKING')) return 'parking';
   if (name === 'PAY N SPRAY' || name.includes('CUSTOMS') || name.includes('MOTOR') || name.includes('AUTOS') || name.includes('GARAGE') || name.includes('HANGAR')) return 'garage';
-  if (/(PIZZA|DINER|CAFE|COFFEE|BURGER|SUSHI|TACO|NOODLE|RAMEN|CLUB|BAR|LOUNGE|BAKERY|GRILL|DELI|STEAK|SEAFOOD|BBQ|WAFFLE|DONUT|JUICE|TEA|GELATO|CANTINA|PUB|BISTRO|DISCO|TAPROOM|CHICKEN|WINGS|CLUCKIN|EMPANADA|AREPA|CEVICHE|BRUNCH|CREAM)/i.test(name)) return 'diner';
+  if (/(ARCADE|BOWLING|GAMING|VR ARENA|LASER TAG|BILLIARDS)/i.test(name)) return 'arcade';
+  if (/(BARBER|SALON|TATTOO|PIERCING|HAIR|KUTZ|\bSPA\b|TANNING)/i.test(name)) return 'barber';
+  if (/(LIQUOR|PAWN|SMOKE|VAPE|CIGAR|DISPENSARY|PHARMACY|FARMACIA|LOTTO|CORNER MART|FINE WINES)/i.test(name)) return 'liquor';
+  if (/(CAFE|COFFEE|ESPRESSO|CAFECITO|CORTADITO|BAKERY|PANADERIA|DULCERIA|DONUT|GELATO|ICE CREAM|FROYO|MOCHI|MATCHA|BOBA|JUICE|SMOOTHIE|CHURRO|PIE HOUSE|FUNNEL CAKE|ROASTERS|COLD BREW|SHAVED ICE)/i.test(name)) return 'cafe';
+  if (/(CLUB|LOUNGE|\bDISCO\b|NIGHTCLUB|SPEAKEASY|TAPROOM|CANTINA|SALOON|TAVERN|PUB|HOOKAH|CABANA|ROOFTOP|\bRUM BAR\b|\bALLEY BAR\b|\bNIGHTS BAR\b|\bBREEZE BAR\b|\bPALM BAR\b)/i.test(name)) return 'nightclub';
+  if (/(BURGER|PIZZA|TACO|CLUCKIN|PLUCKER|WINGS|CHICKEN|EMPANADA|AREPA|RAMEN|NOODLE|WOK|BBQ|TERIYAKI|GYRO|FALAFEL|POLLOS|BITE!|BUFFET|CURRY|THAI SPICE)/i.test(name)) return 'fastfood';
+  if (/(DINER|STEAK|SUSHI|BISTRO|SEAFOOD|GRILL|DELI|BRUNCH|WAFFLE|CEVICHE|CRAB|LOBSTER|OYSTER|CLAM|SANDWICH)/i.test(name)) return 'diner';
   if (/(FAMILY HOME|FARMHOUSE|HOUSE|VILLA|COTTAGE)/i.test(name)) return 'house';
   if (/(APARTMENT|RESIDENCES|CONDOS|LOFTS|HOTEL|MOTEL|INN|RESORT|SUITES|LODGE|PALACE)/i.test(name)) return 'apartment';
-  if (/(COUTURE|CLOTHING|APPAREL|BOUTIQUE|THREADS|FASHION|TAILOR|SNEAKERS|PONSONBYS|SUBURBAN|BINCO|WEAR|ATELIER)/i.test(name)) return 'clothing';
+  if (/(COUTURE|CLOTHING|APPAREL|BOUTIQUE|THREADS|FASHION|TAILOR|SNEAKERS|PONSONBYS|SUBURBAN|BINCO|WEAR|ATELIER|DIDIER SACHS|SESSANTA|DENIM|GUAYABERA|DISCOUNT STORE|DRIP CULTURE)/i.test(name)) return 'clothing';
   if (/(OFFICE|REALTY|LAW|NEWS|MEDIA|STUDIOS|TICKETS|TERMINAL|CHARTER|LOGISTICS|INSURANCE|TRAVEL|FLIGHT|AVIATION)/i.test(name)) return 'office';
   return 'shop';
 }
@@ -341,6 +382,26 @@ export function addBuilding(c: BCtx, o: BOpts) {
     c.b.add('emit', box(w + 0.5, 0.24, d + 0.5, cx, Math.min(H - 0.6, 4.7), cz, o.neonTrim), ch);
     if (H > 10) c.b.add('emit', box(w + 0.45, 0.22, d + 0.45, cx, H - 0.35, cz, o.neonTrim), ch);
   }
+  const roofY = y0 + H + 0.4;
+  const roofDoorX = style === 'apartment' && floors >= 4 && y0 === 0 ? cx - w * 0.22 : cx;
+  const roofDoorZ = style === 'apartment' && floors >= 4 && y0 === 0 ? cz - d * 0.18 + 2.5 : cz;
+  const buildingRooftop: RooftopAnchor | undefined = !o.noCollide && y0 === 0 && floors > 0
+    ? {
+        cx,
+        cz,
+        y: roofY,
+        x0: cx - w / 2,
+        x1: cx + w / 2,
+        z0: cz - d / 2,
+        z1: cz + d / 2,
+        doorX: roofDoorX,
+        doorZ: roofDoorZ,
+        doorYaw: 0,
+        ...(style === 'apartment' && floors >= 4
+          ? { closetX: cx - w * 0.22 + 2.55, closetZ: cz - d * 0.18 + 1.85 }
+          : {}),
+      }
+    : undefined;
   if (o.store && y0 === 0) {
     const st = r.pick(SHELLS);
     c.b.add('store', walls(w + 0.28, 3.85, d + 0.28, cx, 0, cz, st, [r.range(0, 1), r.range(0, 1), r.range(0, 1), r.range(0, 1)], 7, 3.85), ch);
@@ -379,6 +440,7 @@ export function addBuilding(c: BCtx, o: BOpts) {
           yaw: fi.yaw,
           name: unitName,
           kind: unitKind,
+          rooftop: buildingRooftop,
         });
       }
       if (r.chance(0.55) && !o.sign) awning(c, cx, cz, w, d, f, 3.25);
@@ -388,7 +450,14 @@ export function addBuilding(c: BCtx, o: BOpts) {
     doorDone = true;
     const f = [0, 1, 2, 3].find((q) => ((o.faces ?? 15) & [1, 2, 4, 8][q]) !== 0) ?? 0;
     const fi = faceInfo(cx, cz, w, d, f);
-    c.doors.push({ x: fi.px + fi.nx * 0.55, z: fi.pz + fi.nz * 0.55, yaw: fi.yaw, name: shopName, kind: doorKind(shopName) });
+    c.doors.push({
+      x: fi.px + fi.nx * 0.55,
+      z: fi.pz + fi.nz * 0.55,
+      yaw: fi.yaw,
+      name: shopName,
+      kind: doorKind(shopName),
+      rooftop: buildingRooftop,
+    });
   }
   if (o.store && floors >= 4) {
     // awnings, vents, downpipes and AC units on the shop block
@@ -568,15 +637,43 @@ export function addBuilding(c: BCtx, o: BOpts) {
       c.b.add('prop', box(w + 0.96, 0.58, d + 0.96, cx, H - 0.58, cz, 0x4b3d36), ch);
       c.b.add('prop', box(w * 0.52, 2.2, d * 0.52, cx, H + 0.4, cz, 0x8a5b4a), ch);
     } else if (style === 'apartment' && floors >= 4) {
-      // Multi-story apartment tower: vertical stairwell glass spine + rooftop terrace pergola & stairwell access bulkhead
+      // Multi-story apartment tower: vertical stairwell glass spine + real walkable rooftop terrace pergola, stairwell bulkhead & return door
+      const bhX = cx - w * 0.22;
+      const bhZ = cz - d * 0.18;
       c.b.add('prop', box(1.35, H + 2.2, 0.65, cx, 0.4, cz + d / 2 + 0.26, 0xf6efe6), ch);
-      c.b.add('prop', box(4.2, 3.1, 3.8, cx - w * 0.22, H + 0.4, cz - d * 0.18, 0xe8e2d8), ch);
-      c.b.add('propMetal', box(1.2, 2.2, 0.14, cx - w * 0.22, H + 0.4, cz - d * 0.18 + 1.94, 0x3b444e), ch);
+      c.b.add('prop', box(4.2, 3.1, 3.8, bhX, H + 0.4, bhZ, 0xe8e2d8), ch);
+      c.b.add('propMetal', box(1.2, 2.2, 0.14, bhX, H + 0.4, bhZ + 1.94, 0x3b444e), ch);
+      // Small rooftop utility locker beside stairwell bulkhead
+      c.b.add('propMetal', box(1.05, 1.95, 0.9, bhX + 2.65, H + 0.4, bhZ + 1.15, 0x4b5563), ch);
+      c.b.add('prop', box(0.42, 0.52, 0.24, bhX + 2.65, H + 1.15, bhZ + 1.48, 0xf97316), ch);
+      // Rooftop terrace pergola + lounge benches overlooking the live city
       c.b.add('wood', box(Math.min(7.5, w * 0.48), 0.18, Math.min(5.0, d * 0.36), cx + w * 0.16, H + 2.95, cz + d * 0.12, 0x825e3c), ch);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           c.b.add('wood', box(0.18, 2.55, 0.18, cx + w * 0.16 + sx * Math.min(3.4, w * 0.22), H + 0.4, cz + d * 0.12 + sz * Math.min(2.2, d * 0.16), 0x6e4e32), ch);
         }
+      }
+      // Perimeter glass-and-steel rooftop terrace rails
+      c.b.add('propMetal', box(w - 0.5, 0.08, 0.08, cx, H + 1.48, cz + d / 2 - 0.22, 0x2c3440), ch);
+      c.b.add('propMetal', box(w - 0.5, 0.08, 0.08, cx, H + 1.48, cz - d / 2 + 0.22, 0x2c3440), ch);
+      c.b.add('propMetal', box(0.08, 0.08, d - 0.5, cx - w / 2 + 0.22, H + 1.48, cz, 0x2c3440), ch);
+      c.b.add('propMetal', box(0.08, 0.08, d - 0.5, cx + w / 2 - 0.22, H + 1.48, cz, 0x2c3440), ch);
+      if (!o.noCollide) {
+        c.world.addBox(bhX - 2.15, bhX + 2.15, bhZ - 1.95, bhZ + 1.95, H + 3.6, 'rooftop_bulkhead', H + 0.4);
+        c.world.addBox(cx - w / 2, cx + w / 2, cz + d / 2 - 0.34, cz + d / 2, H + 1.52, 'rooftop_fence', H + 0.4);
+        c.world.addBox(cx - w / 2, cx + w / 2, cz - d / 2, cz - d / 2 + 0.34, H + 1.52, 'rooftop_fence', H + 0.4);
+        c.world.addBox(cx - w / 2, cx - w / 2 + 0.34, cz - d / 2, cz + d / 2, H + 1.52, 'rooftop_fence', H + 0.4);
+        c.world.addBox(cx + w / 2 - 0.34, cx + w / 2, cz - d / 2, cz + d / 2, H + 1.52, 'rooftop_fence', H + 0.4);
+        c.doors.push({
+          x: bhX,
+          y: H + 0.4,
+          z: bhZ + 2.5,
+          yaw: 0,
+          name: shopName,
+          kind: 'apartment',
+          isRoofAccess: true,
+          rooftop: buildingRooftop,
+        });
       }
     }
   }
@@ -601,7 +698,7 @@ export function addBuilding(c: BCtx, o: BOpts) {
       col.flush(c.b, cx - fi.nx * 0 + 0, cz - fi.nz * 0 + 0, fi.yaw, ch);
     }
   }
-  if (!o.noCollide) c.world.addBox(cx - w / 2 - 0.2, cx + w / 2 + 0.2, cz - d / 2 - 0.2, cz + d / 2 + 0.2, y0 + H);
+  if (!o.noCollide) c.world.addBox(cx - w / 2 - 0.2, cx + w / 2 + 0.2, cz - d / 2 - 0.2, cz + d / 2 + 0.2, y0 + H + 0.4);
   pushRect(c, cx, cz, w, d, mapCol(style));
   return { w, d, H };
 }
@@ -2092,27 +2189,166 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
     col.flush(c.b, bx, bz, yaw, ch);
   }
 
-  // 750-Foot Architectural Crown, Sky Observatory Lantern & Aviation Beacons
-  const topYaw = (TIERS - 1) * 0.044;
-  const crown = new Collector();
-  crown.add('propMetal', box(27.8, 1.2, 26.8, 0, 228.0, 0, steelDark));
-  crown.add('f_glass', box(21.5, 6.2, 20.5, 0, 228.8, 0, 0xbbe6ff));
-  crown.add('propMetal', box(28.2, 0.9, 27.2, 0, 234.8, 0, steelDark));
-  for (const sx of [-13.2, 13.2]) {
-    for (const sz of [-12.7, 12.7]) {
-      crown.add('propMetal', box(1.2, 7.6, 1.2, sx, 228.0, sz, steelDark));
-    }
-  }
-  crown.add('emit', box(28.5, 0.36, 27.5, 0, 235.6, 0, 0xffe082));
-  crown.add('propMetal', cyl(0.32, 0.65, 16, 0, 235.7, 0, 0x9aa6b4, 8));
-  crown.add('red', sph(0.55, 0, 251.9, 0, 0xff2626));
-  crown.flush(c.b, bx, bz, topYaw, ch);
+  // 750-Foot REAL Open-Air Observation Skydeck (true 360-degree San Nova view, Broken Fence Skydiving Gap & Parachute Closet!)
+  const deckY = 228.8;
+  const deckW = 29.2;
+  const deckD = 28.2;
+  const hw = deckW / 2;
+  const hd = deckD / 2;
+  const gapHalf = 2.6; // 5.2m broken-fence skydiving jump opening centered on the south ocean-facing rim
 
-  // Collider, minimap footprint, landmark place & enterable lobby door
-  c.world.addBox(bx - podiumW / 2 - 0.4, bx + podiumW / 2 + 0.4, bz - podiumD / 2 - 0.4, bz + podiumD / 2 + 0.4, 236.0, 'cathedral');
+  // Walkable travertine & charcoal steel observation platform deck
+  c.b.add('propMetal', box(deckW + 0.8, 1.4, deckD + 0.8, bx, deckY - 1.4, bz, steelDark), ch);
+  c.b.add('prop', box(deckW - 0.2, 0.08, deckD - 0.2, bx, deckY - 0.08, bz, 0xd8d2c6), ch);
+  c.b.add('emit', box(deckW + 0.9, 0.24, deckD + 0.9, bx, deckY - 0.55, bz, 0xffe082), ch);
+
+  // Perimeter waist-high glass & steel safety railings on North, West, East, and South (broken in the center of South!)
+  const railH = 1.26;
+  const addFenceSeg = (x0: number, z0: number, x1: number, z1: number, addCol = true) => {
+    const cxS = (x0 + x1) / 2;
+    const czS = (z0 + z1) / 2;
+    const segW = Math.max(0.14, Math.abs(x1 - x0));
+    const segD = Math.max(0.14, Math.abs(z1 - z0));
+    const isNS = segW >= segD;
+    c.b.add('glass', box(isNS ? segW : 0.08, railH - 0.16, isNS ? 0.08 : segD, cxS, deckY + 0.06, czS, 0xa8dcf4), ch);
+    c.b.add('propMetal', box(isNS ? segW + 0.06 : 0.14, 0.09, isNS ? 0.14 : segD + 0.06, cxS, deckY + railH - 0.05, czS, steelDark), ch);
+    c.b.add('propMetal', box(isNS ? segW + 0.06 : 0.12, 0.07, isNS ? 0.12 : segD + 0.06, cxS, deckY + 0.58, czS, steelFrame), ch);
+    const len = isNS ? segW : segD;
+    const posts = Math.max(2, Math.round(len / 3.4) + 1);
+    for (let pi = 0; pi < posts; pi++) {
+      const t = posts === 1 ? 0.5 : pi / (posts - 1);
+      const px = x0 + (x1 - x0) * t;
+      const pz = z0 + (z1 - z0) * t;
+      c.b.add('propMetal', box(0.12, railH + 0.04, 0.12, px, deckY, pz, steelDark), ch);
+    }
+    if (addCol) {
+      c.world.addBox(
+        Math.min(x0, x1) - 0.22,
+        Math.max(x0, x1) + 0.22,
+        Math.min(z0, z1) - 0.22,
+        Math.max(z0, z1) + 0.22,
+        deckY + railH + 0.22,
+        'rooftop_fence',
+        deckY,
+      );
+    }
+  };
+  const rimN = bz - hd + 0.35;
+  const rimS = bz + hd - 0.35;
+  const rimW = bx - hw + 0.35;
+  const rimE = bx + hw - 0.35;
+  addFenceSeg(rimW, rimN, rimE, rimN, true); // North railing
+  addFenceSeg(rimW, rimN, rimW, rimS, true); // West railing
+  addFenceSeg(rimE, rimN, rimE, rimS, true); // East railing
+  // South ocean-view railing split cleanly around the 5.2m BROKEN FENCE SKYDIVING GAP!
+  addFenceSeg(rimW, rimS, bx - gapHalf, rimS, true);
+  addFenceSeg(bx + gapHalf, rimS, rimE, rimS, true);
+
+  // === BROKEN FENCE SKYDIVING EASTER EGG (bent-outward rails, cracked tilted glass, yellow/black caution cones) ===
+  // Left snapped rail bent outward over the 750ft drop
+  c.b.add('propMetal', box(1.15, 0.09, 0.14, bx - gapHalf + 0.45, deckY + 1.05, rimS + 0.28, steelDark, -0.45, 0.22, -0.32), ch);
+  c.b.add('propMetal', box(0.12, 1.18, 0.12, bx - gapHalf - 0.02, deckY, rimS + 0.12, steelDark, 0, 0.28, -0.14), ch);
+  c.b.add('glass', box(0.95, 0.68, 0.07, bx - gapHalf + 0.35, deckY + 0.08, rimS + 0.18, 0x9cd4ee, -0.42, 0.28, -0.24), ch);
+  // Right snapped rail bent outward over the 750ft drop
+  c.b.add('propMetal', box(1.25, 0.09, 0.14, bx + gapHalf - 0.48, deckY + 0.96, rimS + 0.32, steelDark, 0.48, 0.26, 0.36), ch);
+  c.b.add('propMetal', box(0.12, 1.16, 0.12, bx + gapHalf + 0.02, deckY, rimS + 0.14, steelDark, 0, 0.32, 0.18), ch);
+  c.b.add('glass', box(0.85, 0.56, 0.07, bx + gapHalf - 0.32, deckY + 0.06, rimS + 0.16, 0x9cd4ee, 0.38, 0.22, 0.30), ch);
+  // Yellow/black painted floor caution stripe & bright orange safety cones flanking the broken fence gap
+  c.b.add('prop', box(gapHalf * 2 + 1.2, 0.03, 0.42, bx, deckY + 0.02, rimS - 0.55, 0xfacc15), ch);
+  for (const sx of [-gapHalf - 0.55, gapHalf + 0.55]) {
+    c.b.add('prop', box(0.46, 0.06, 0.46, bx + sx, deckY, rimS - 1.05, 0x18181b), ch);
+    c.b.add('prop', cone(0.20, 0.72, bx + sx, deckY + 0.06, rimS - 1.05, 0xf97316, 8), ch);
+    c.b.add('prop', cyl(0.12, 0.15, 0.14, bx + sx, deckY + 0.34, rimS - 1.05, 0xf8fafc, 8), ch);
+  }
+  // Viewing binoculars mounted along the intact south & west observation deck rims
+  for (const [bix, biz] of [[bx - 7.8, rimS - 0.85], [bx + 7.8, rimS - 0.85], [rimW + 0.9, bz + 1.2]] as [number, number][]) {
+    c.b.add('propMetal', cyl(0.08, 0.11, 1.38, bix, deckY, biz, 0x475569, 8), ch);
+    c.b.add('propMetal', box(0.36, 0.18, 0.42, bix, deckY + 1.38, biz, 0x94a3b8), ch);
+  }
+
+  // === ROOFTOP EXPRESS ELEVATOR BULKHEAD & ARCHITECTURAL CROWN SPIRE (North-West deck) ===
+  const elevX = bx - 4.2;
+  const elevZ = bz - 9.2;
+  c.b.add('propMetal', box(7.8, 4.4, 6.2, elevX, deckY, elevZ, steelDark), ch);
+  c.b.add('f_glass', box(6.6, 3.2, 0.18, elevX, deckY + 0.4, elevZ + 3.12, 0x8cc8e6), ch);
+  c.b.add('propMetal', box(2.2, 2.6, 0.16, elevX, deckY, elevZ + 3.16, 0x1e293b), ch);
+  c.b.add('emit', box(3.2, 0.24, 0.12, elevX, deckY + 2.95, elevZ + 3.18, 0xffe082), ch);
+  c.b.add('propMetal', box(8.6, 0.65, 6.9, elevX, deckY + 4.4, elevZ, steelFrame), ch);
+  c.b.add('emit', box(8.8, 0.26, 7.1, elevX, deckY + 5.05, elevZ, 0xffe082), ch);
+  // Iconic Cathedral rooftop spire + aviation beacon rising from elevator core
+  c.b.add('propMetal', cyl(0.28, 0.62, 18.5, elevX, deckY + 5.05, elevZ, 0x9aa6b4, 8), ch);
+  c.b.add('red', sph(0.55, elevX, deckY + 23.7, elevZ, 0xff2626), ch);
+  c.world.addBox(elevX - 4.0, elevX + 4.0, elevZ - 3.2, elevZ + 3.2, deckY + 5.4, 'rooftop_bulkhead', deckY);
+
+  // === ROOFTOP UTILITY CLOSET WITH SKYDIVING PARACHUTE PACK (North-East deck) ===
+  const clX = bx + 6.6;
+  const clZ = bz - 9.2;
+  // Back, left, right walls & ceiling of the closet (front open so player sees the parachute right inside!)
+  c.b.add('propMetal', box(3.4, 3.1, 0.24, clX, deckY, clZ - 1.35, 0x334155), ch);
+  c.b.add('propMetal', box(0.24, 3.1, 2.9, clX - 1.62, deckY, clZ, 0x334155), ch);
+  c.b.add('propMetal', box(0.24, 3.1, 2.9, clX + 1.62, deckY, clZ, 0x334155), ch);
+  c.b.add('propMetal', box(3.6, 0.28, 3.1, clX, deckY + 3.05, clZ, steelDark), ch);
+  // Ajar brushed-steel closet door swung wide open on the left jamb
+  c.b.add('propMetal', box(1.45, 2.45, 0.08, clX - 1.15, deckY, clZ + 1.98, 0x475569, -1.08), ch);
+  // Warm interior closet light strip & steel utility shelf
+  c.b.add('emit', box(2.2, 0.08, 0.22, clX, deckY + 2.92, clZ + 0.1, 0xfff3c4), ch);
+  c.b.add('propMetal', box(2.8, 0.08, 0.72, clX, deckY + 0.96, clZ - 0.82, 0x64748b), ch);
+  c.b.add('propMetal', box(2.8, 0.08, 0.72, clX, deckY + 1.92, clZ - 0.82, 0x64748b), ch);
+  // Sculpted High-Visibility Skydiving Parachute Rig resting prominently on the shelf!
+  c.b.add('prop', box(0.56, 0.72, 0.28, clX + 0.12, deckY + 1.04, clZ - 0.74, 0xf97316), ch);
+  c.b.add('prop', box(0.46, 0.24, 0.30, clX + 0.12, deckY + 1.54, clZ - 0.73, 0x1d4ed8), ch);
+  c.b.add('prop', box(0.10, 0.64, 0.06, clX - 0.06, deckY + 1.08, clZ - 0.58, 0x18181b), ch);
+  c.b.add('prop', box(0.10, 0.64, 0.06, clX + 0.30, deckY + 1.08, clZ - 0.58, 0x18181b), ch);
+  c.b.add('emit', box(0.14, 0.08, 0.08, clX + 0.32, deckY + 1.38, clZ - 0.55, 0xfef08a), ch); // Bright ripcord handle
+  // Safety helmet & emergency duffel on upper shelf
+  c.b.add('prop', sph(0.20, clX - 0.68, deckY + 2.18, clZ - 0.76, 0xe11d48, 1, 0.9, 1, 10), ch);
+  c.b.add('prop', box(0.86, 0.42, 0.44, clX + 0.52, deckY + 2.00, clZ - 0.78, 0x0f766e), ch);
+  c.world.addBox(clX - 1.75, clX + 1.75, clZ - 1.5, clZ - 0.45, deckY + 3.3, 'rooftop_closet', deckY);
+
+  // Walkable Cathedral deck + tower shaft collider (matching skydeck footprint so broken fence drops straight into 750ft freefall!) + lower 4-story podium collider
+  c.world.addBox(bx - podiumW / 2 - 0.4, bx + podiumW / 2 + 0.4, bz - podiumD / 2 - 0.4, bz + podiumD / 2 + 0.4, podiumH + 0.85, 'cathedral_podium');
+  c.world.addBox(bx - hw - 0.15, bx + hw + 0.15, bz - hd - 0.15, bz + hd + 0.15, deckY, 'cathedral');
   pushRect(c, bx, bz, podiumW, podiumD, '#3b82f6');
+
+  const cathedralRooftop: RooftopAnchor = {
+    cx: bx,
+    cz: bz,
+    y: deckY,
+    x0: bx - hw,
+    x1: bx + hw,
+    z0: bz - hd,
+    z1: bz + hd,
+    doorX: elevX,
+    doorZ: elevZ + 4.4,
+    doorYaw: 0,
+    hasBrokenFence: true,
+    closetX: clX,
+    closetZ: clZ + 1.6,
+  };
   c.places.cathedral = { x: bx, z: frontZ + 12 };
-  c.doors.push({ x: bx, z: frontZ + 1.8, yaw: 0, name: 'CATHEDRAL OF COMMERCE (750 FT)', kind: 'cathedral' });
+  c.places.cathedralRoof = { x: bx, y: deckY, z: bz + 3.2, yaw: 0 };
+  c.places.parachuteCloset = { x: clX, y: deckY, z: clZ + 1.6 };
+  c.places.brokenFence = { x: bx, y: deckY, z: rimS };
+
+  // Street-level Cathedral lobby door + real 750ft rooftop elevator bulkhead return door
+  c.doors.push({
+    x: bx,
+    z: frontZ + 1.8,
+    yaw: 0,
+    name: 'CATHEDRAL OF COMMERCE (750 FT)',
+    kind: 'cathedral',
+    rooftop: cathedralRooftop,
+  });
+  c.doors.push({
+    x: elevX,
+    y: deckY,
+    z: elevZ + 4.2,
+    yaw: 0,
+    name: 'CATHEDRAL OF COMMERCE (750 FT)',
+    kind: 'cathedral',
+    isRoofAccess: true,
+    rooftop: cathedralRooftop,
+  });
 }
 
 /**

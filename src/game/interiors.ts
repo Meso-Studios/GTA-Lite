@@ -18,6 +18,7 @@ import {
   computeWaitLineSlots,
 } from './interiorMath';
 import type { BCtx, Door } from './buildings';
+import type { BoxingRingBounds } from './boxingMatch';
 
 export type IndoorNpcRole =
   | 'clerk'
@@ -32,7 +33,13 @@ export type IndoorNpcRole =
   | 'chef'
   | 'attendant'
   | 'family_parent'
-  | 'family_kid';
+  | 'family_kid'
+  | 'boxer'
+  | 'trainer'
+  | 'dj'
+  | 'bartender'
+  | 'dancer'
+  | 'barber';
 
 export interface IndoorNpcSpot {
   x: number;
@@ -183,6 +190,55 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
     floorMat: 'intTile', floorTint: 0xe6eaef, wallCol: 0xf0f3f7, ceilCol: 0xf8fafc,
     beamMat: 'propMetal', beamCol: 0x262f3b, warmTint: 0xf5f9ff, shadeCol: 0xf97316,
   },
+  // Championship Boxing Gym (Elevated 6.4x6.4m Boxing Ring w/ Ropes & Steps, Heavy Bags, Speedbag, Weights, Bleachers & Pro Shop)
+  boxing: {
+    w: 24, d: 20, h: 4.8, mezzY: 2.8, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0x3b424c, wallCol: 0x6c4c3e, ceilCol: 0x2b313a,
+    beamMat: 'propMetal', beamCol: 0x252a32, warmTint: 0xffe4c4, shadeCol: 0xdc2626,
+  },
+  // Neon Nightclub & VIP Lounge (Glowing LED Dancefloor, Elevated DJ Stage, Backlit Cocktail Bar & Velvet VIP Booths)
+  nightclub: {
+    w: 26, d: 22, h: 5.2, mezzY: 3.0, mezzDepth: 0, stairSide: 'left',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intMarble', floorTint: 0x222533, wallCol: 0x221f32, ceilCol: 0x161524,
+    beamMat: 'propMetal', beamCol: 0x1d2030, warmTint: 0xf0b8ff, shadeCol: 0xc026d3,
+  },
+  // Quick-Serve Fast-Food Restaurant (Menu Boards, Fry & Grill Counter, Soda Fountain & Bolted Dining Booths)
+  fastfood: {
+    w: 22, d: 18, h: 3.7, mezzY: 2.6, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0xd8d2c6, wallCol: 0xe2d4c2, ceilCol: 0xeae5dc,
+    beamMat: 'propMetal', beamCol: 0xb91c1c, warmTint: 0xfff0d4, shadeCol: 0xea580c,
+  },
+  // Artisan Espresso Cafe & Bakery (Brass Espresso Bar, Glass Pastry Case, Chalkboard Menu & Cozy Bistro Seating)
+  cafe: {
+    w: 20, d: 16, h: 3.6, mezzY: 2.6, mezzDepth: 0, stairSide: 'left',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intFloorWood', floorTint: 0xb4865a, wallCol: 0xded2be, ceilCol: 0xe6dfd3,
+    beamMat: 'intWood', beamCol: 0x5c3c22, warmTint: 0xffe6c0, shadeCol: 0x92400e,
+  },
+  // Classic Barbershop & Salon (Checkered Floor, 4 Hydraulic Barber Chairs, Lit Mirrors, Barber Pole & Lounge)
+  barber: {
+    w: 18, d: 16, h: 3.6, mezzY: 2.6, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0xd6d4ce, wallCol: 0xd0dad2, ceilCol: 0xe4e8e4,
+    beamMat: 'intWood', beamCol: 0x4e3624, warmTint: 0xf8f4ec, shadeCol: 0x2563eb,
+  },
+  // Retro Neon Arcade & Prize Redemption Center (Rows of Glowing Upright Cabinets, Air Hockey & Prize Counter)
+  arcade: {
+    w: 24, d: 20, h: 4.4, mezzY: 2.8, mezzDepth: 0, stairSide: 'left',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0x26223a, wallCol: 0x26223e, ceilCol: 0x1a172c,
+    beamMat: 'propMetal', beamCol: 0x2a2648, warmTint: 0xd8b4fe, shadeCol: 0x7c3aed,
+  },
+  // Corner Liquor, Pawn & Convenience Mart (Walk-In Glass Coolers, Security Checkout Counter, Snack Aisles & Pawn Case)
+  liquor: {
+    w: 18, d: 16, h: 3.6, mezzY: 2.6, mezzDepth: 0, stairSide: 'right',
+    hasEscalator: false, hasBasement: false,
+    floorMat: 'intTile', floorTint: 0xc9c6bc, wallCol: 0xd8d0c2, ceilCol: 0xe2dfd6,
+    beamMat: 'propMetal', beamCol: 0x4b5563, warmTint: 0xfff0d8, shadeCol: 0xb45309,
+  },
 };
 
 export interface RoomElevatorSpec {
@@ -232,6 +288,8 @@ export interface Room {
   warmTint: number;
   vaultPos?: { x: number; z: number };
   tellerPos?: { x: number; z: number };
+  boxingRing?: BoxingRingBounds;
+  mood?: 'bright' | 'club' | 'ring' | 'warm';
 }
 
 const FLOOR_Y = 0.26;
@@ -241,15 +299,16 @@ const DOOR_H = 2.18;
 export function buildInteriors(c: BCtx): Room[] {
   const rooms: Room[] = [];
   const kinds: Door['kind'][] = [
-    'shop', 'clothing', 'diner', 'office', 'apartment', 'bank',
+    'shop', 'clothing', 'diner', 'fastfood', 'cafe', 'nightclub', 'boxing',
+    'barber', 'arcade', 'liquor', 'office', 'apartment', 'bank',
     'police', 'hospital', 'gun', 'garage', 'parking',
     'casino', 'dealership', 'cathedral', 'house', 'grocery', 'bikeshop',
   ];
   let idx = 0;
   for (const kind of kinds) {
     for (let variant = 0; variant < 2; variant++) {
-      const cx = 16400 + (idx % 6) * 60;
-      const cz = 16400 + Math.floor(idx / 6) * 60;
+      const cx = 16400 + (idx % 7) * 60;
+      const cz = 16400 + Math.floor(idx / 7) * 60;
       rooms.push(buildRoom(c, kind, cx, cz, idx, variant));
       idx++;
     }
@@ -265,13 +324,48 @@ export function roomForDoor(door: Door, rooms: Room[]): Room {
   return of[h % of.length];
 }
 
-function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: number, _variant: number): Room {
-  const spec = ROOM_SPECS[kind];
+function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: number, variant: number): Room {
+  const baseSpec = ROOM_SPECS[kind];
+  // Distinct variant 1 palette shift so two venues of the same category feel like genuinely different locations
+  const spec: RoomSpec = variant === 1
+    ? {
+        ...baseSpec,
+        wallCol:
+          kind === 'diner' ? 0xd2dad6 :
+          kind === 'fastfood' ? 0xded8cc :
+          kind === 'cafe' ? 0xd0d8ce :
+          kind === 'nightclub' ? 0x1b2434 :
+          kind === 'boxing' ? 0x4c5460 :
+          kind === 'clothing' ? 0xd4dae2 :
+          kind === 'barber' ? 0xdcd2c6 :
+          kind === 'arcade' ? 0x1d2638 :
+          kind === 'liquor' ? 0xd0d6cc :
+          baseSpec.wallCol,
+        shadeCol:
+          kind === 'diner' ? 0x0f766e :
+          kind === 'fastfood' ? 0xd97706 :
+          kind === 'cafe' ? 0x15803d :
+          kind === 'nightclub' ? 0x06b6d4 :
+          kind === 'boxing' ? 0x1d4ed8 :
+          kind === 'barber' ? 0xb91c1c :
+          kind === 'arcade' ? 0xec4899 :
+          baseSpec.shadeCol,
+      }
+    : baseSpec;
   const RW = spec.w;
   const RD = spec.d;
   const RH = spec.h;
   const MEZZ_Y = spec.mezzY;
   const ch = c.chunk(cx, cz);
+  let boxingRing: BoxingRingBounds | undefined;
+  const mood: Room['mood'] =
+    kind === 'nightclub' || kind === 'arcade'
+      ? 'club'
+      : kind === 'boxing'
+        ? 'ring'
+        : kind === 'cafe' || kind === 'diner'
+          ? 'warm'
+          : 'bright';
 
   const B = (mat: string, w: number, h: number, d: number, x: number, y: number, z: number, col = 0xffffff, ry = 0) =>
     c.b.add(mat, box(w, h, d, cx + x, y, cz + z, col, ry), ch);
@@ -2712,6 +2806,422 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     npcSpots.push({ x: cx - 8.9, z: cz + 2.4, yaw: -Math.PI / 2, role: 'customer' });
     npcSpots.push({ x: cx + 0.4, z: cz + 5.3, yaw: Math.PI, role: 'customer' });
     npcSpots.push({ x: cx + 11.2, z: cz + 4.4, yaw: -Math.PI / 2, role: 'seated' });
+  } else if (kind === 'boxing') {
+    // -----------------------------------------------------------------------
+    // CHAMPIONSHIP BOXING GYM: ELEVATED PLAYABLE RING, HEAVY BAGS, WEIGHTS & BLEACHERS
+    // -----------------------------------------------------------------------
+    const ringCX = -1.4;
+    const ringCZ = -0.5;
+    const ringSize = 6.4;
+    const ringHalf = ringSize / 2;
+    const ringY = FLOOR_Y + 0.65;
+
+    // Textured dark gym wall banner & industrial exposed steel ceiling trusses
+    addRoomSign(0, RH - 0.9, -RD / 2 + 0.22, 6.2, 0.85, 0, variant === 0 ? 'EL CAMPEON BOXING CLUB' : 'SAN NOVA FIGHT GYM', '#18181b', '#facc15');
+    for (const tz of [-5.5, 0, 5.5]) {
+      B('propMetal', RW - 0.8, 0.22, 0.24, 0, RH - 0.28, tz, 0x262c34);
+    }
+
+    // Elevated Championship Boxing Ring Platform (walkable via South steps!)
+    B('propMetal', ringSize + 0.5, 0.65, ringSize + 0.5, ringCX, FLOOR_Y, ringCZ, 0x1c2128);
+    B('prop', ringSize + 0.1, 0.04, ringSize + 0.1, ringCX, ringY - 0.04, ringCZ, variant === 0 ? 0xdbeafe : 0xe5e7eb);
+    // Ring apron trim skirt
+    B('prop', ringSize + 0.56, 0.44, 0.06, ringCX, FLOOR_Y + 0.12, ringCZ + ringHalf + 0.26, spec.shadeCol);
+    B('prop', ringSize + 0.56, 0.44, 0.06, ringCX, FLOOR_Y + 0.12, ringCZ - ringHalf - 0.26, spec.shadeCol);
+    mezzList.push({
+      x0: cx + ringCX - ringHalf - 0.15,
+      x1: cx + ringCX + ringHalf + 0.15,
+      z0: cz + ringCZ - ringHalf - 0.15,
+      z1: cz + ringCZ + ringHalf + 0.15,
+      y: ringY,
+    });
+    // South Entry Steps leading smoothly up onto the ring canvas
+    const stW = 1.9;
+    const stX0 = ringCX - stW / 2;
+    const stZ0 = ringCZ + ringHalf + 0.15;
+    const stZ1 = stZ0 + 1.35;
+    for (let s = 0; s < 3; s++) {
+      const sh = ((s + 1) / 3) * 0.65;
+      B('intWood', stW, sh, 0.45, ringCX, FLOOR_Y, stZ1 - 0.22 - s * 0.44, 0x5c3e26);
+    }
+    stairsList.push({ x0: cx + stX0, x1: cx + stX0 + stW, z0: cz + stZ0, z1: cz + stZ1, y0: FLOOR_Y, y1: ringY, axis: 'z', dir: -1 });
+
+    // 4 Corner Posts, Colored Turnbuckle Pads & 3 Tiers of Taut Ring Ropes
+    const corners: [number, number, number][] = [
+      [-ringHalf + 0.14, -ringHalf + 0.14, 0xdc2626], // Red Corner
+      [ringHalf - 0.14, ringHalf - 0.14, 0x2563eb],   // Blue Corner
+      [ringHalf - 0.14, -ringHalf + 0.14, 0xf8fafc],  // Neutral White
+      [-ringHalf + 0.14, ringHalf - 0.14, 0xf8fafc],  // Neutral White
+    ];
+    for (const [ox, oz, padCol] of corners) {
+      G('propMetal', cyl(0.08, 0.09, 1.55, ringCX + ox, ringY, ringCZ + oz, 0x334155, 10));
+      B('prop', 0.24, 1.12, 0.24, ringCX + ox * 0.92, ringY + 0.22, ringCZ + oz * 0.92, padCol);
+    }
+    const ropeHeights = [0.46, 0.86, 1.26];
+    const ropeCols = [0xdc2626, 0xf8fafc, 0x2563eb];
+    for (let ri = 0; ri < 3; ri++) {
+      const ry = ringY + ropeHeights[ri];
+      const rc = ropeCols[ri];
+      B('prop', ringSize - 0.28, 0.045, 0.045, ringCX, ry, ringCZ - ringHalf + 0.14, rc);
+      B('prop', ringSize - 0.28, 0.045, 0.045, ringCX, ry, ringCZ + ringHalf - 0.14, rc);
+      B('prop', 0.045, 0.045, ringSize - 0.28, ringCX - ringHalf + 0.14, ry, ringCZ, rc);
+      B('prop', 0.045, 0.045, ringSize - 0.28, ringCX + ringHalf - 0.14, ry, ringCZ, rc);
+    }
+    // Overhead Ring Halogen Spotlight Rig
+    B('propMetal', 4.6, 0.16, 4.6, ringCX, RH - 0.72, ringCZ, 0x1e242c);
+    B('emit', 4.2, 0.10, 4.2, ringCX, RH - 0.78, ringCZ, 0xfff4d6);
+    addLight(ringCX, RH - 0.9, ringCZ);
+    addLight(ringCX - 2.2, RH - 0.9, ringCZ - 2.0);
+    addLight(ringCX + 2.2, RH - 0.9, ringCZ + 2.0);
+    addLight(6.5, RH - 0.6, 3.5);
+
+    boxingRing = {
+      cx: cx + ringCX,
+      cz: cz + ringCZ,
+      halfW: ringHalf - 0.45,
+      halfD: ringHalf - 0.45,
+      y: ringY,
+    };
+
+    // Row of 4 Hanging Leather Heavy Punching Bags along the West Wall
+    for (let bi = 0; bi < 4; bi++) {
+      const bz = -6.0 + bi * 3.6;
+      const bx = -RW / 2 + 2.1;
+      G('propMetal', cyl(0.025, 0.025, 1.8, bx, FLOOR_Y + 2.45, bz, 0x94a3b8, 6));
+      G('prop', cyl(0.24, 0.25, 1.48, bx, FLOOR_Y + 0.98, bz, bi % 2 === 0 ? 0xb91c1c : 0x18181b, 12));
+      P(0.62, 2.2, 0.62, bx, FLOOR_Y, bz);
+    }
+    // Speedbag Platform & Free-Weight Dumbbell Rack + Bench along North Wall
+    B('intWood', 1.3, 0.10, 1.3, -6.5, FLOOR_Y + 2.15, -RD / 2 + 1.1, 0x7c5432);
+    G('prop', sph(0.18, -6.5, FLOOR_Y + 1.85, -RD / 2 + 1.1, 0xdc2626, 0.85, 1.25, 0.85, 10));
+    B('propMetal', 4.8, 0.82, 0.68, 1.8, FLOOR_Y, -RD / 2 + 1.25, 0x262c34);
+    for (let di = 0; di < 6; di++) {
+      G('propMetal', cyl(0.12, 0.12, 0.36, -0.2 + di * 0.8, FLOOR_Y + 0.84, -RD / 2 + 1.22, 0x111827, 8));
+    }
+    P(5.0, 1.2, 0.9, 1.8, FLOOR_Y, -RD / 2 + 1.25);
+
+    // Wooden Spectator Bleachers along the East Wall + Pro Shop Reception Counter (South-East)
+    for (let tier = 0; tier < 3; tier++) {
+      B('intWood', 0.62, 0.42 + tier * 0.38, 7.6, RW / 2 - 2.2 + tier * 0.68, FLOOR_Y, -2.0, 0x8a603a);
+    }
+    P(2.2, 1.4, 7.8, RW / 2 - 1.5, FLOOR_Y, -2.0);
+    // Gym Pro Shop Counter
+    B('intWood', 3.6, 1.02, 0.88, 7.4, FLOOR_Y, 6.2, 0x3f2e22);
+    B('propMetal', 3.7, 0.08, 0.96, 7.4, FLOOR_Y + 1.02, 6.2, 0x1e242c);
+    B('prop', 0.55, 0.35, 0.35, 6.4, FLOOR_Y + 1.10, 6.2, 0xdc2626); // Display boxing gloves
+    P(3.8, 1.1, 1.0, 7.4, FLOOR_Y, 6.2);
+    tellerPos = { x: cx + 7.4, z: cz + 7.4 };
+
+    // Live Gym Cast: Opponent Boxer waiting in the Red Corner of the Ring, Trainer ringside & Pro Shop Clerk
+    npcSpots.push({ x: cx + ringCX - 0.8, z: cz + ringCZ - 1.4, y: ringY, yaw: 0.25, role: 'boxer' });
+    npcSpots.push({ x: cx + ringCX + 4.4, z: cz + ringCZ + 0.8, yaw: -Math.PI / 2, role: 'trainer' });
+    npcSpots.push({ x: cx + 7.4, z: cz + 5.2, yaw: 0, role: 'clerk' });
+    npcSpots.push({ x: cx - 7.8, z: cz - 1.8, yaw: -Math.PI / 2, role: 'customer' });
+  } else if (kind === 'nightclub') {
+    // -----------------------------------------------------------------------
+    // NEON NIGHTCLUB & VIP LOUNGE: LED DANCEFLOOR, DJ STAGE, COCKTAIL BAR & VIP BOOTHS
+    // -----------------------------------------------------------------------
+    const accentA = variant === 0 ? 0xe879f9 : 0x22d3ee;
+    const accentB = variant === 0 ? 0x38bdf8 : 0xf43f5e;
+    const accentC = variant === 0 ? 0xc026d3 : 0xa855f7;
+
+    // Illuminated Checkered LED Dance Floor Grid (raised 0.028m cleanly above base floor — zero z-fighting!)
+    const tileS = 1.65;
+    for (let gx = -2; gx <= 2; gx++) {
+      for (let gz = -2; gz <= 2; gz++) {
+        const col = (gx + gz) % 2 === 0 ? accentA : (gx % 2 === 0 ? accentB : 0x1e1b2e);
+        const mat = (gx + gz) % 2 === 0 ? 'emit' : 'intMarble';
+        B(mat, tileS - 0.08, 0.03, tileS - 0.08, gx * tileS, FLOOR_Y + 0.026, 1.2 + gz * tileS, col);
+      }
+    }
+    // Overhead Neon Light Truss Grid above Dance Floor
+    B('propMetal', 8.6, 0.16, 8.6, 0, RH - 0.55, 1.2, 0x181a24);
+    B('emit', 8.4, 0.08, 0.12, 0, RH - 0.62, -3.0, accentA);
+    B('emit', 8.4, 0.08, 0.12, 0, RH - 0.62, 5.4, accentB);
+    B('emit', 0.12, 0.08, 8.4, -4.2, RH - 0.62, 1.2, accentC);
+    B('emit', 0.12, 0.08, 8.4, 4.2, RH - 0.62, 1.2, accentC);
+    addLight(0, RH - 0.85, 1.2);
+    addLight(-7.5, RH - 0.85, 0);
+    addLight(7.5, RH - 0.85, 0);
+    addLight(0, RH - 0.85, -7.2);
+
+    // Elevated DJ Booth Stage on the North Wall + Twin Subwoofer Speaker Towers + Equalizer Backdrop
+    const stageY = FLOOR_Y + 0.72;
+    B('propMetal', 9.2, 0.72, 3.8, 0, FLOOR_Y, -RD / 2 + 2.2, 0x161822);
+    B('emit', 9.24, 0.08, 0.08, 0, stageY - 0.06, -RD / 2 + 4.12, accentA);
+    P(9.3, 1.2, 3.9, 0, FLOOR_Y, -RD / 2 + 2.2);
+    // DJ Console & Glowing Turntables
+    B('propMetal', 3.4, 1.05, 0.92, 0, stageY, -RD / 2 + 3.2, 0x11131a);
+    B('emit', 3.2, 0.14, 0.06, 0, stageY + 0.86, -RD / 2 + 3.68, accentB);
+    G('propMetal', cyl(0.28, 0.28, 0.06, -0.7, stageY + 1.06, -RD / 2 + 3.2, 0xd1d5db, 14));
+    G('propMetal', cyl(0.28, 0.28, 0.06, 0.7, stageY + 1.06, -RD / 2 + 3.2, 0xd1d5db, 14));
+    // Giant Club Equalizer Wall Columns & Twin Speaker Stacks
+    for (let eq = -4; eq <= 4; eq++) {
+      const hEq = 1.2 + Math.abs(Math.sin(eq * 1.1)) * 1.9;
+      B('emit', 0.42, hEq, 0.08, eq * 0.72, stageY + 0.35, -RD / 2 + 0.26, eq % 2 === 0 ? accentA : accentB);
+    }
+    for (const sx of [-5.8, 5.8]) {
+      B('prop', 1.6, 3.4, 1.3, sx, FLOOR_Y, -RD / 2 + 1.8, 0x12141c);
+      G('propMetal', cyl(0.46, 0.46, 0.1, sx, FLOOR_Y + 1.1, -RD / 2 + 2.48, 0x334155, 12));
+      G('propMetal', cyl(0.46, 0.46, 0.1, sx, FLOOR_Y + 2.4, -RD / 2 + 2.48, 0x334155, 12));
+      P(1.7, 3.5, 1.4, sx, FLOOR_Y, -RD / 2 + 1.8);
+    }
+
+    // Long Glowing Cocktail Bar & Backlit Bottle Wall along West Side
+    B('propMetal', 1.1, 1.06, 10.6, -RW / 2 + 3.1, FLOOR_Y, 1.0, 0x1b1e2b);
+    B('intMarble', 1.28, 0.08, 10.8, -RW / 2 + 3.1, FLOOR_Y + 1.06, 1.0, 0x312e48);
+    B('emit', 0.08, 0.10, 10.5, -RW / 2 + 3.70, FLOOR_Y + 0.96, 1.0, accentB);
+    P(1.3, 1.15, 10.8, -RW / 2 + 3.1, FLOOR_Y, 1.0);
+    // Illuminated liquor bottle wall shelves behind bartender
+    B('emit', 0.10, 2.2, 8.8, -RW / 2 + 0.32, FLOOR_Y + 1.1, 1.0, accentC);
+    for (let st = 0; st < 6; st++) {
+      const sz = -2.8 + st * 1.5;
+      G('propMetal', cyl(0.05, 0.18, 0.72, -RW / 2 + 4.35, FLOOR_Y, sz, 0x94a3b8, 10));
+      G('prop', cyl(0.22, 0.22, 0.09, -RW / 2 + 4.35, FLOOR_Y + 0.72, sz, accentC, 12));
+    }
+    tellerPos = { x: cx - RW / 2 + 4.9, z: cz + 1.0 };
+
+    // Velvet VIP Lounge Booths & Low Glowing Bottle-Service Tables along East Wall
+    for (const vz of [-3.2, 1.8, 6.6]) {
+      addSofa(RW / 2 - 2.1, vz, -Math.PI / 2, variant === 0 ? 0x6b1d4a : 0x1e3a5f, 2.6);
+      B('propMetal', 1.1, 0.46, 1.6, RW / 2 - 4.1, FLOOR_Y, vz, 0x181c28);
+      B('emit', 1.02, 0.04, 1.52, RW / 2 - 4.1, FLOOR_Y + 0.46, vz, accentA);
+      P(1.2, 0.55, 1.7, RW / 2 - 4.1, FLOOR_Y, vz);
+    }
+
+    npcSpots.push({ x: cx, z: cz - RD / 2 + 2.3, y: stageY, yaw: 0, role: 'dj' });
+    npcSpots.push({ x: cx - RW / 2 + 1.7, z: cz + 1.0, yaw: Math.PI / 2, role: 'bartender' });
+    npcSpots.push({ x: cx - 1.5, z: cz + 0.8, yaw: 0.4, role: 'dancer' });
+    npcSpots.push({ x: cx + 1.7, z: cz + 2.1, yaw: -0.6, role: 'dancer' });
+    npcSpots.push({ x: cx + 0.2, z: cz - 0.8, yaw: 0.1, role: 'dancer' });
+    npcSpots.push({ x: cx + 2.6, z: cz + RD / 2 - 2.5, yaw: Math.PI, role: 'guard' });
+  } else if (kind === 'fastfood') {
+    // -----------------------------------------------------------------------
+    // QUICK-SERVE FAST-FOOD RESTAURANT: MENU BOARDS, ORDER COUNTER, FRYERS & BOOTHS
+    // -----------------------------------------------------------------------
+    const brandCol = variant === 0 ? 0xdc2626 : 0xd97706;
+    const brandTrim = variant === 0 ? 0xfacc15 : 0x15803d;
+
+    // Bright Front Storefront Windows & Ceiling LED Troffers
+    addCurtainWallX(-RW / 2 + 0.8, -1.8, RD / 2 - 0.22, FLOOR_Y + 0.55, RH - 0.45, -1);
+    addCurtainWallX(1.8, RW / 2 - 0.8, RD / 2 - 0.22, FLOOR_Y + 0.55, RH - 0.45, -1);
+    for (const [lx, lz] of [[-5.5, -3.2], [0, -3.2], [5.5, -3.2], [-5.5, 3.2], [5.5, 3.2]]) {
+      addLedTroffer(lx, lz, RH, 1.6, 0.52, 0xfff8ec);
+      addLight(lx, RH - 0.45, lz);
+    }
+
+    // Long Quick-Serve Order Counter with 3 POS Registers & Glowing Overhead Menu Boards
+    B('prop', 10.6, 1.04, 1.05, 0, FLOOR_Y, -3.4, 0xf4f0e8);
+    B('prop', 10.66, 0.22, 1.08, 0, FLOOR_Y + 0.18, -3.4, brandCol);
+    B('propMetal', 10.8, 0.08, 1.15, 0, FLOOR_Y + 1.04, -3.4, 0xd4d8de);
+    for (const rx of [-3.0, 0, 3.0]) {
+      B('propMetal', 0.46, 0.34, 0.36, rx, FLOOR_Y + 1.12, -3.35, 0x1f2937);
+      B('emit', 0.40, 0.24, 0.04, rx, FLOOR_Y + 1.24, -3.16, 0x38bdf8);
+    }
+    P(10.8, 1.15, 1.2, 0, FLOOR_Y, -3.4);
+    tellerPos = { x: cx, z: cz - 1.8 };
+
+    // Illuminated Overhead Fast-Food Menu Board Panels
+    for (let mi = -1; mi <= 1; mi++) {
+      B('propMetal', 2.8, 1.15, 0.14, mi * 3.1, FLOOR_Y + 2.35, -5.8, 0x18181b);
+      B('emit', 2.6, 0.96, 0.06, mi * 3.1, FLOOR_Y + 2.44, -5.71, mi === 0 ? brandTrim : 0xfff5db);
+    }
+    // Open Stainless Steel Kitchen Behind Counter (Fryers, Flat-Top Grill & Exhaust Hood)
+    B('propMetal', 9.4, 0.92, 0.95, 0, FLOOR_Y, -RD / 2 + 1.15, 0x94a3b8);
+    B('propMetal', 9.6, 0.72, 1.25, 0, FLOOR_Y + 2.25, -RD / 2 + 1.25, 0xcbd5e1);
+    P(9.6, 1.1, 1.1, 0, FLOOR_Y, -RD / 2 + 1.15);
+
+    // Self-Serve Fountain Soda Machine & Condiment Island (West Side)
+    B('propMetal', 2.8, 1.0, 0.85, -RW / 2 + 1.2, FLOOR_Y, -0.5, 0x374151);
+    B('propMetal', 1.15, 0.86, 0.62, -RW / 2 + 1.1, FLOOR_Y + 1.0, -0.5, brandCol);
+    P(3.0, 1.8, 1.0, -RW / 2 + 1.2, FLOOR_Y, -0.5);
+
+    // 6 Bolted Diner-Style Fast-Food Booths on Left & Right Dining Sides
+    for (const side of [-1, 1]) {
+      for (const bz of [1.2, 4.4, 7.2]) {
+        const bx = side * (RW / 2 - 2.6);
+        B('prop', 1.65, 0.76, 0.92, bx, FLOOR_Y, bz, 0xf2eee6);
+        B('prop', 1.65, 0.92, 0.44, bx, FLOOR_Y, bz - 0.86, brandCol);
+        B('prop', 1.65, 0.92, 0.44, bx, FLOOR_Y, bz + 0.86, brandCol);
+        P(1.85, 0.95, 2.2, bx, FLOOR_Y, bz);
+      }
+    }
+
+    npcSpots.push({ x: cx - 1.5, z: cz - 4.45, yaw: 0, role: 'clerk' });
+    npcSpots.push({ x: cx + 2.0, z: cz - 6.8, yaw: 0, role: 'chef' });
+    npcSpots.push({ x: cx - 4.2, z: cz + 1.4, yaw: Math.PI / 2, role: 'customer' });
+    npcSpots.push({ x: cx + 4.4, z: cz + 4.4, yaw: -Math.PI / 2, role: 'seated' });
+  } else if (kind === 'cafe') {
+    // -----------------------------------------------------------------------
+    // ARTISAN ESPRESSO CAFE & BAKERY: ESPRESSO BAR, PASTRY CASE & COZY LOUNGE
+    // -----------------------------------------------------------------------
+    addCurtainWallX(-RW / 2 + 0.8, -1.6, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.45, -1);
+    addCurtainWallX(1.6, RW / 2 - 0.8, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.45, -1);
+    for (const [lx, lz] of [[-4.2, -2.5], [4.2, -2.5], [-4.2, 2.8], [4.2, 2.8]]) {
+      addLight(lx, RH - 0.55, lz);
+      G('emit', sph(0.18, lx, RH - 0.62, lz, 0xffe6b8, 1, 1, 1, 10));
+    }
+
+    // Warm Timber Slat Accent Wall & Chalkboard Espresso Menu
+    for (let sl = -7; sl <= 7; sl++) {
+      B('intWood', 0.14, RH - 0.6, 0.08, sl * 0.62, FLOOR_Y, -RD / 2 + 0.26, 0x6e4a2a);
+    }
+    addRoomSign(0, FLOOR_Y + 2.25, -RD / 2 + 0.34, 4.4, 0.95, 0, variant === 0 ? 'COASTAL ROASTERS & BAKERY' : 'CAFECITO & PASTELITOS', '#1c2420', '#fef3c7');
+
+    // Oak & Marble Espresso Bar + Glass Bakery Pastry Display Case
+    B('intWood', 7.4, 1.02, 1.0, -0.6, FLOOR_Y, -3.2, 0x5c3c22);
+    B('intMarble', 7.55, 0.08, 1.12, -0.6, FLOOR_Y + 1.02, -3.2, 0xf2ece0);
+    // Brass Espresso Machine
+    B('propMetal', 1.15, 0.56, 0.62, -2.2, FLOOR_Y + 1.10, -3.3, 0xb45309);
+    // Illuminated Glass Pastry Display Case with Warm Pastries
+    B('glass', 2.2, 0.68, 0.84, 1.4, FLOOR_Y + 1.08, -3.15, 0xd8eef8);
+    for (let pi = 0; pi < 4; pi++) {
+      B('prop', 0.36, 0.12, 0.42, 0.65 + pi * 0.5, FLOOR_Y + 1.14, -3.15, pi % 2 === 0 ? 0xd97706 : 0xb45309);
+    }
+    P(7.6, 1.4, 1.15, -0.6, FLOOR_Y, -3.2);
+    tellerPos = { x: cx - 0.6, z: cz - 1.65 };
+
+    // Cozy Round Cafe Bistro Tables + Leather Reading Lounge Sofa
+    for (const [tx, tz] of [[-5.6, 1.5], [-5.6, 4.8], [5.4, 0.6], [5.4, 4.2]] as [number, number][]) {
+      G('propMetal', cyl(0.06, 0.24, 0.74, tx, FLOOR_Y, tz, 0x262c34, 10));
+      G('intWood', cyl(0.58, 0.58, 0.06, tx, FLOOR_Y + 0.74, tz, 0x8a5e38, 14));
+      addModernChair(tx - 0.85, tz, Math.PI / 2, 0x3f4e45);
+      addModernChair(tx + 0.85, tz, -Math.PI / 2, 0x3f4e45);
+      P(1.4, 0.85, 1.4, tx, FLOOR_Y, tz);
+    }
+    addSofa(0, 2.2, 0, variant === 0 ? 0x7c4a2d : 0x2f4f4f, 2.5);
+    addPlant(-8.2, 6.2);
+    addPlant(8.2, 6.2);
+
+    npcSpots.push({ x: cx - 1.0, z: cz - 4.35, yaw: 0, role: 'server' });
+    npcSpots.push({ x: cx + 5.4, z: cz + 3.2, yaw: 0, role: 'seated' });
+    npcSpots.push({ x: cx - 3.6, z: cz + 1.5, yaw: 0.4, role: 'customer' });
+  } else if (kind === 'barber') {
+    // -----------------------------------------------------------------------
+    // CLASSIC BARBERSHOP & GROOMING LOUNGE: BARBER CHAIRS, MIRRORS & POLE
+    // -----------------------------------------------------------------------
+    addCurtainWallX(-RW / 2 + 0.8, -1.5, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.45, -1);
+    addCurtainWallX(1.5, RW / 2 - 0.8, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.45, -1);
+    for (const [lx, lz] of [[-3.8, -2.6], [3.8, -2.6], [-3.8, 2.8], [3.8, 2.8]]) {
+      addLedTroffer(lx, lz, RH, 1.4, 0.45, 0xf8fbff);
+      addLight(lx, RH - 0.45, lz);
+    }
+
+    // Iconic Striped Red/White/Blue Barber Pole inside Front Window
+    G('prop', cyl(0.18, 0.18, 1.25, -4.4, FLOOR_Y + 0.9, RD / 2 - 0.65, 0xf8fafc, 12));
+    G('prop', cyl(0.19, 0.19, 0.35, -4.4, FLOOR_Y + 1.05, RD / 2 - 0.65, 0xdc2626, 12));
+    G('prop', cyl(0.19, 0.19, 0.35, -4.4, FLOOR_Y + 1.65, RD / 2 - 0.65, 0x2563eb, 12));
+    G('propMetal', cyl(0.20, 0.20, 0.14, -4.4, FLOOR_Y + 2.15, RD / 2 - 0.65, 0xcbd5e1, 12));
+
+    // 4 Barber Stations with Backlit Wall Mirrors, Counters & Hydraulic Leather Barber Chairs along West Wall
+    for (let i = 0; i < 4; i++) {
+      const sz = -5.1 + i * 3.1;
+      B('intWood', 0.62, 0.88, 2.1, -RW / 2 + 0.55, FLOOR_Y, sz, 0x4e3522);
+      B('glass', 0.08, 1.35, 1.65, -RW / 2 + 0.26, FLOOR_Y + 1.05, sz, 0xb8dce8);
+      B('emit', 0.06, 0.06, 1.65, -RW / 2 + 0.28, FLOOR_Y + 2.46, sz, 0xfff8e6);
+      // Hydraulic Leather Barber Chair
+      G('propMetal', cyl(0.32, 0.36, 0.42, -RW / 2 + 2.35, FLOOR_Y, sz, 0x94a3b8, 12));
+      B('prop', 0.66, 0.54, 0.66, -RW / 2 + 2.35, FLOOR_Y + 0.42, sz, variant === 0 ? 0x7c1d24 : 0x1e293b);
+      B('prop', 0.16, 0.68, 0.64, -RW / 2 + 2.66, FLOOR_Y + 0.68, sz, variant === 0 ? 0x7c1d24 : 0x1e293b);
+      P(0.95, 1.2, 0.95, -RW / 2 + 2.35, FLOOR_Y, sz);
+    }
+
+    // Reception Desk & Waiting Bench along East Wall
+    B('intWood', 1.05, 1.04, 3.2, RW / 2 - 1.9, FLOOR_Y, -4.4, 0x4e3522);
+    B('intMarble', 1.15, 0.08, 3.3, RW / 2 - 1.9, FLOOR_Y + 1.04, -4.4, 0xf2ede4);
+    P(1.2, 1.1, 3.4, RW / 2 - 1.9, FLOOR_Y, -4.4);
+    tellerPos = { x: cx + RW / 2 - 3.3, z: cz - 4.4 };
+    addSofa(RW / 2 - 1.6, 2.2, -Math.PI / 2, 0x3b4d63, 3.0);
+    addPlant(RW / 2 - 1.4, 5.8);
+
+    npcSpots.push({ x: cx - RW / 2 + 3.4, z: cz - 2.0, yaw: -Math.PI / 2, role: 'barber' });
+    npcSpots.push({ x: cx - RW / 2 + 3.4, z: cz + 1.1, yaw: -Math.PI / 2, role: 'barber' });
+    npcSpots.push({ x: cx + RW / 2 - 1.0, z: cz - 4.4, yaw: -Math.PI / 2, role: 'clerk' });
+    npcSpots.push({ x: cx + RW / 2 - 2.2, z: cz + 2.2, yaw: -Math.PI / 2, role: 'seated' });
+  } else if (kind === 'arcade') {
+    // -----------------------------------------------------------------------
+    // RETRO NEON ARCADE & PRIZE COUNTER: ROWS OF CABINETS & AIR HOCKEY
+    // -----------------------------------------------------------------------
+    const cabCols = [0xec4899, 0x38bdf8, 0xa855f7, 0x22c55e, 0xf97316];
+    // Overhead Neon Strip Ceiling
+    for (const lz of [-5.2, 0, 5.2]) {
+      B('emit', RW - 4.2, 0.08, 0.14, 0, RH - 0.35, lz, lz === 0 ? 0x38bdf8 : 0xe879f9);
+      addLight(0, RH - 0.65, lz);
+    }
+    addLight(-6.5, RH - 0.65, 0);
+    addLight(6.5, RH - 0.65, 0);
+
+    // Two Double-Sided Back-to-Back Rows of Sculpted Upright Arcade Cabinets!
+    for (const rowX of [-5.4, 5.4]) {
+      for (let ci = 0; ci < 5; ci++) {
+        const cz0 = -5.2 + ci * 2.15;
+        const cCol = cabCols[(ci + (rowX > 0 ? 2 : 0)) % cabCols.length];
+        for (const face of [-1, 1]) {
+          const cx0 = rowX + face * 0.56;
+          B('prop', 0.88, 1.88, 0.92, cx0, FLOOR_Y, cz0, 0x161826);
+          B('emit', 0.06, 0.56, 0.72, cx0 + face * 0.46, FLOOR_Y + 1.02, cz0, cCol); // Glowing CRT screen
+          B('emit', 0.08, 0.24, 0.82, cx0 + face * 0.44, FLOOR_Y + 1.66, cz0, cCol); // Marquee topper
+          B('propMetal', 0.22, 0.06, 0.82, cx0 + face * 0.52, FLOOR_Y + 0.88, cz0, 0x334155); // Joystick deck
+        }
+      }
+      P(2.2, 1.95, 11.2, rowX, FLOOR_Y, -0.9);
+    }
+
+    // Center Neon Air-Hockey Table
+    B('propMetal', 1.45, 0.84, 2.6, 0, FLOOR_Y, 1.6, 0x1e293b);
+    B('emit', 1.25, 0.04, 2.38, 0, FLOOR_Y + 0.84, 1.6, 0xbae6fd);
+    P(1.55, 0.9, 2.7, 0, FLOOR_Y, 1.6);
+
+    // Illuminated Prize Redemption Counter along North Wall
+    B('propMetal', 8.2, 1.04, 1.0, 0, FLOOR_Y, -RD / 2 + 2.4, 0x1e1b38);
+    B('emit', 8.26, 0.08, 1.06, 0, FLOOR_Y + 1.02, -RD / 2 + 2.4, 0xa855f7);
+    P(8.4, 1.15, 1.1, 0, FLOOR_Y, -RD / 2 + 2.4);
+    addRoomSign(0, FLOOR_Y + 2.55, -RD / 2 + 0.24, 5.4, 0.78, 0, 'PIXEL PALACE PRIZE COUNTER', '#1e1b4b', '#38bdf8');
+    tellerPos = { x: cx, z: cz - RD / 2 + 3.9 };
+
+    npcSpots.push({ x: cx, z: cz - RD / 2 + 1.35, yaw: 0, role: 'clerk' });
+    npcSpots.push({ x: cx - 3.4, z: cz - 1.2, yaw: -Math.PI / 2, role: 'customer' });
+    npcSpots.push({ x: cx + 3.4, z: cz + 1.0, yaw: Math.PI / 2, role: 'customer' });
+    npcSpots.push({ x: cx, z: cz + 3.5, yaw: Math.PI, role: 'customer' });
+  } else if (kind === 'liquor') {
+    // -----------------------------------------------------------------------
+    // CORNER LIQUOR, PAWN & CONVENIENCE MART: WALK-IN COOLERS, CAGE COUNTER & AISLES
+    // -----------------------------------------------------------------------
+    addCurtainWallX(-RW / 2 + 0.8, -1.5, RD / 2 - 0.22, FLOOR_Y + 0.45, RH - 0.45, -1);
+    for (const [lx, lz] of [[-4.0, -2.8], [4.0, -2.8], [-4.0, 2.6], [4.0, 2.6]]) {
+      addLedTroffer(lx, lz, RH, 1.6, 0.45, 0xf8fbff);
+      addLight(lx, RH - 0.45, lz);
+    }
+
+    // Back Wall of Illuminated Walk-In Glass Beverage Coolers
+    B('propMetal', RW - 2.4, 2.45, 0.95, 0, FLOOR_Y, -RD / 2 + 0.75, 0x262c34);
+    for (let ci = -3; ci <= 3; ci++) {
+      B('emit', 1.62, 1.95, 0.06, ci * 2.02, FLOOR_Y + 0.34, -RD / 2 + 1.25, ci % 2 === 0 ? 0xdbeafe : 0xfef3c7);
+      B('glass', 1.68, 2.02, 0.08, ci * 2.02, FLOOR_Y + 0.30, -RD / 2 + 1.29, 0xa8d6ea);
+    }
+    P(RW - 2.2, 2.5, 1.1, 0, FLOOR_Y, -RD / 2 + 0.75);
+
+    // 3 Stocked Convenience Snack & Bottle Gondola Aisles (Center & West)
+    const prodCols = [0xdc2626, 0xf59e0b, 0x16a34a, 0x2563eb];
+    for (let ai = 0; ai < 3; ai++) {
+      const ax = -5.6 + ai * 3.2;
+      B('propMetal', 0.92, 1.65, 6.4, ax, FLOOR_Y, 0.8, 0x374151);
+      for (let sh = 0; sh < 3; sh++) {
+        B('prop', 0.98, 0.26, 5.8, ax, FLOOR_Y + 0.38 + sh * 0.46, 0.8, prodCols[(ai + sh) % prodCols.length]);
+      }
+      P(1.02, 1.7, 6.5, ax, FLOOR_Y, 0.8);
+    }
+
+    // Security-Glass Checkout Counter & Glass Pawn Display Case (East Side)
+    B('intWood', 1.15, 1.02, 5.2, RW / 2 - 2.3, FLOOR_Y, 1.2, 0x5c3e26);
+    B('glass', 0.08, 1.18, 4.9, RW / 2 - 2.84, FLOOR_Y + 1.02, 1.2, 0xb8dce8);
+    B('propMetal', 0.14, 1.24, 0.14, RW / 2 - 2.84, FLOOR_Y + 1.02, -1.2, 0x334155);
+    B('propMetal', 0.14, 1.24, 0.14, RW / 2 - 2.84, FLOOR_Y + 1.02, 3.6, 0x334155);
+    P(1.3, 2.2, 5.4, RW / 2 - 2.3, FLOOR_Y, 1.2);
+    tellerPos = { x: cx + RW / 2 - 3.9, z: cz + 1.2 };
+
+    npcSpots.push({ x: cx + RW / 2 - 1.2, z: cz + 1.2, yaw: -Math.PI / 2, role: 'clerk' });
+    npcSpots.push({ x: cx - 3.8, z: cz - 1.2, yaw: 0.3, role: 'customer' });
   } else {
     // -----------------------------------------------------------------------
     // BRIGHT MODERN LUXURY CAR DEALERSHIP SHOWROOM + 3 TURNTABLES + OFFICES
@@ -2867,5 +3377,7 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     warmTint: spec.warmTint,
     vaultPos,
     tellerPos,
+    boxingRing,
+    mood,
   };
 }
