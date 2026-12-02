@@ -1,7 +1,7 @@
 // Building generators (all merged into batches via the Batcher).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Batcher, Collector, box, cone, cyl, finish, flat, gable, place, sign, sph, walls } from './geo';
+import { Batcher, Collector, box, cone, curbFrame, cyl, finish, flat, gable, place, ringFlat, sign, sph, walls } from './geo';
 import {
   DECK,
   INNER_HALF,
@@ -702,8 +702,8 @@ export function addHouse(c: BCtx, lotCx: number, lotZFront: number, dirZ: number
   col.add('prop', box(4.6, 0.3, d * 0.8 + 0.6, gx, 3.2, -d * 0.1, roofCol));
   col.add('prop', box(3.9, 2.4, 0.1, gx, 0.16, d * 0.3 + 0.05, 0x8f9498));
   for (let k = 0; k < 4; k++) col.add('prop', box(3.9, 0.04, 0.12, gx, 0.55 + k * 0.55, d * 0.3 + 0.07, 0xaaaaaa));
-  // driveway
-  col.add('conc', flat(gx - 2, d / 2 - 2, gx + 2, d / 2 + 7.5, 0.185, (x, z) => [x / 4, z / 4]));
+  // driveway (clean +5.5cm above grass yard at 0.16)
+  col.add('conc', flat(gx - 2, d / 2 - 2, gx + 2, d / 2 + 7.5, 0.215, (x, z) => [x / 4, z / 4]));
   // fence along front
   const fz = d / 2 + 6;
   const fw = 21;
@@ -717,8 +717,8 @@ export function addHouse(c: BCtx, lotCx: number, lotZFront: number, dirZ: number
   // mailbox
   col.add('prop', box(0.4, 0.3, 0.25, doorX + 3, 1.0, fz + 0.5, 0x2a4a8a));
   col.add('prop', box(0.08, 1.0, 0.08, doorX + 3, 0.16, fz + 0.5, 0x555555));
-  // pool in some backyards
-  if (r.chance(0.18)) col.add('pool', flat(-w / 2 + 1, -d / 2 - 12, w / 2 - 1, -d / 2 - 4, 0.19, () => [0, 0]));
+  // pool in some backyards (clean +6.5cm above lawn)
+  if (r.chance(0.18)) col.add('pool', flat(-w / 2 + 1, -d / 2 - 12, w / 2 - 1, -d / 2 - 4, 0.225, () => [0, 0]));
   if (y0 !== 0) {
     for (const it of col.items) it[1].translate(0, y0, 0);
   }
@@ -877,7 +877,7 @@ export function addHospital(c: BCtx, bx: number, bz: number) {
   c.b.add('prop', box(4.8, 1.5, 0.28, cx - 26, 15.15, frontZ + 0.2, 0xd62828), ch);
   c.places.hospital = { x: bx, z: bz + 44.5 };
   for (const [tx, tz] of [[-38, 36], [38, 36], [-20, 38], [20, 38]]) addTree(c, bx + tx, bz + tz, 0);
-  c.b.add('prop', box(9, 0.02, 4, bx + 25, 0.19, bz + 30, 0x444444), ch);
+  c.b.add('prop', box(9, 0.03, 4, bx + 25, 0.20, bz + 30, 0x444444), ch);
 }
 export function addPolice(c: BCtx, bx: number, bz: number) {
   const cx = bx, cz = bz - 14;
@@ -890,8 +890,8 @@ export function addPolice(c: BCtx, bx: number, bz: number) {
   for (const sx of [-4.8, 4.8]) c.b.add('prop', box(0.32, 3.65, 0.32, cx + sx, 0.16, frontZ + 3.9, 0xd4dbe2), ch);
   c.b.add('prop', box(0.25, 14, 0.25, cx + 30, 0.16, frontZ + 6, 0xdddddd), ch);
   c.b.add('prop', box(4, 2.4, 0.06, cx + 32, 11.4, frontZ + 6, 0x3355aa), ch);
-  c.b.add('prop', box(r.w, 0.02, 20, cx, 0.19, bz + 28, 0x45464a), ch);
-  for (let i = 0; i < 6; i++) c.b.add('prop', box(0.12, 0.02, 5, cx - 25 + i * 10, 0.2, bz + 30, 0xf2f2f2), ch);
+  c.b.add('prop', box(r.w, 0.03, 20, cx, 0.195, bz + 28, 0x45464a), ch);
+  for (let i = 0; i < 6; i++) c.b.add('prop', box(0.14, 0.025, 5, cx - 25 + i * 10, 0.228, bz + 30, 0xf2f2f2), ch);
   c.places.police = { x: bx, z: bz + 22 };
 }
 export function addGas(c: BCtx, bx: number, bz: number) {
@@ -923,14 +923,14 @@ export function addPaySpray(c: BCtx, bx: number, bz: number) {
   c.b.add('prop', box(12, 6.4, 0.3, bx, 0.3, front - 0.4, 0xc9a227), ch);
   for (let k = 0; k < 12; k++) c.b.add('prop', box(12, 0.06, 0.32, bx, 0.5 + k * 0.5, front - 0.42, 0x8a6f12), ch);
   c.b.add('sign', sign(10, 2.5, bx, 8.4, front - 0.6, Math.PI, signUV('PAY N SPRAY')), ch);
-  c.b.add('prop', box(40, 0.02, 24, bx, 0.185, bz + 5, 0x4a4b4e), ch);
+  c.b.add('prop', box(40, 0.03, 24, bx, 0.20, bz + 5, 0x4a4b4e), ch);
   c.places.payspray = { x: bx, z: front - 7, r: 7 };
 }
 export function addGunShop(c: BCtx, bx: number, bz: number) {
   const ch = c.chunk(bx, bz);
   const r = addBuilding(c, { cx: bx, cz: bz - 42 + 8.75, w: 31.5, d: 17.5, floors: 2, style: 'brick', tint: 0xb89080, store: true, faces: 4, sign: 'AMMO', roof: 'small' });
   c.places.gunshop = { x: bx, z: bz - 44.5 };
-  c.b.add('prop', box(2.4, 0.04, 2.4, bx, 0.19, bz - 44.5, 0xc0392b), ch);
+  c.b.add('prop', box(2.4, 0.04, 2.4, bx, 0.20, bz - 44.5, 0xc0392b), ch);
   void r;
 }
 
@@ -951,14 +951,14 @@ export function addParkingGarage(c: BCtx, bx: number, bz: number) {
   const LEVEL_H = 4.2;
   const totalH = LEVELS * LEVEL_H;
 
-  // Paved asphalt entry apron & painted parking lot markings around entrance
-  c.b.add('g_asph', flat(bx - 42, bz - 42, bx + 42, bz + 42, 0.19, (px, pz) => [px / 6, pz / 6]), ch);
+  // Paved asphalt entry apron flush with sidewalk ring (owns full inner pad — zero duplicate slab below!)
+  c.b.add('g_asph', flat(bx - 42, bz - 42, bx + 42, bz + 42, 0.16, (px, pz) => [px / 6, pz / 6]), ch);
   for (let i = 0; i < 6; i++) {
-    c.b.add('prop', box(0.16, 0.025, 5.2, cx - 24 + i * 9.6, 0.2, front + 12, 0xf2f4f6), ch);
+    c.b.add('prop', box(0.16, 0.03, 5.2, cx - 24 + i * 9.6, 0.175, front + 12, 0xf2f4f6), ch);
   }
   // Yellow entrance directional lane bars
-  c.b.add('prop', box(0.24, 0.025, 9.0, cx - 5.2, 0.2, front + 5.5, 0xf2c94c), ch);
-  c.b.add('prop', box(0.24, 0.025, 9.0, cx + 5.2, 0.2, front + 5.5, 0xf2c94c), ch);
+  c.b.add('prop', box(0.24, 0.03, 9.0, cx - 5.2, 0.175, front + 5.5, 0xf2c94c), ch);
+  c.b.add('prop', box(0.24, 0.03, 9.0, cx + 5.2, 0.175, front + 5.5, 0xf2c94c), ch);
 
   // Dark interior core shadow recess (creates crisp architectural depth behind the open concrete decks)
   c.b.add('prop', box(W - 3.6, totalH - 0.6, D - 3.6, cx, 0.25, cz, 0x262a31), ch);
@@ -1091,9 +1091,9 @@ export function addCasino(c: BCtx, bx: number, bz: number, name = 'ROYAL PALMS C
   const podiumH = 11.5;
   const front = cz + D / 2;
 
-  // Travertine stone plaza + red carpet valet approach
-  c.b.add('intMarble', flat(bx - 42, bz - 42, bx + 42, bz + 42, 0.20, (x, z) => [x / 4, z / 4], 0xe8e0d0), ch);
-  c.b.add('carpet', flat(cx - 5.5, front, cx + 5.5, bz + 42, 0.22, (x, z) => [x / 2, z / 2], 0x8f1d28), ch);
+  // Travertine stone plaza flush with sidewalk ring (owns full inner pad!) + red carpet valet approach (+5cm)
+  c.b.add('intMarble', flat(bx - 42, bz - 42, bx + 42, bz + 42, 0.16, (x, z) => [x / 4, z / 4], 0xe8e0d0), ch);
+  c.b.add('carpet', flat(cx - 5.5, front, cx + 5.5, bz + 42, 0.21, (x, z) => [x / 2, z / 2], 0x8f1d28), ch);
 
   // Main Grand Casino Podium (creamy limestone + brass fluted columns + deep window bays)
   c.b.add('f_stone', walls(W, podiumH, D, cx, 0.2, cz, 0xf2e8d4, [0, 0.25, 0.5, 0.75]), ch);
@@ -1170,8 +1170,8 @@ export function addCarDealership(c: BCtx, bx: number, bz: number, name = 'APEX M
   const H = 9.2;
   const front = cz + D / 2;
 
-  // Clean slate-gray paved display forecourt
-  c.b.add('g_asph', flat(bx - 42, bz - 42, bx + 42, bz + 42, 0.19, (x, z) => [x / 5, z / 5], 0xd8dde2), ch);
+  // Clean slate-gray paved display forecourt flush with sidewalk ring (owns full inner pad!)
+  c.b.add('g_asph', flat(bx - 42, bz - 42, bx + 42, bz + 42, 0.16, (x, z) => [x / 5, z / 5], 0xd8dde2), ch);
 
   // Rear architectural showroom core + wraparound double-height curtain-wall glass front
   c.b.add('f_office', walls(W - 4, H - 0.6, D - 10, cx, 0.2, cz - 4.5, 0xf2f4f7, [0, 0.25, 0.5, 0.75]), ch);
@@ -1240,11 +1240,11 @@ export function addSurfaceParkingLot(c: BCtx, lot: Lot) {
   const d = Math.max(14, lot.z1 - lot.z0);
   const ch = c.chunk(cx, cz);
 
-  // Asphalt lot surface + perimeter low curb rails
-  c.b.add('g_asph', flat(lot.x0 + 0.3, lot.z0 + 0.3, lot.x1 - 0.3, lot.z1 - 0.3, 0.19, (px, pz) => [px / 5, pz / 5]), ch);
-  c.b.add('conc', box(w - 0.6, 0.24, 0.36, cx, 0.18, lot.z0 + 0.5, 0xa8aeb4), ch);
-  c.b.add('conc', box(0.36, 0.24, d - 0.6, lot.x0 + 0.5, 0.18, cz, 0xa8aeb4), ch);
-  c.b.add('conc', box(0.36, 0.24, d - 0.6, lot.x1 - 0.5, 0.18, cz, 0xa8aeb4), ch);
+  // Asphalt lot surface (+5cm above base inner pad) + perimeter low curb rails
+  c.b.add('g_asph', flat(lot.x0 + 0.3, lot.z0 + 0.3, lot.x1 - 0.3, lot.z1 - 0.3, 0.21, (px, pz) => [px / 5, pz / 5]), ch);
+  c.b.add('conc', box(w - 0.6, 0.24, 0.36, cx, 0.20, lot.z0 + 0.5, 0xa8aeb4), ch);
+  c.b.add('conc', box(0.36, 0.24, d - 0.6, lot.x0 + 0.5, 0.20, cz, 0xa8aeb4), ch);
+  c.b.add('conc', box(0.36, 0.24, d - 0.6, lot.x1 - 0.5, 0.20, cz, 0xa8aeb4), ch);
 
   // Painted parking stalls along top & bottom rows + concrete wheel stops
   const stallSpacing = 3.4;
@@ -1255,13 +1255,13 @@ export function addSurfaceParkingLot(c: BCtx, lot: Lot) {
 
   for (let i = 0; i <= cols; i++) {
     const sx = startX + i * stallSpacing;
-    c.b.add('prop', box(0.12, 0.025, 4.8, sx, 0.205, lot.z0 + 3.4, 0xf1f5f9), ch);
+    c.b.add('prop', box(0.12, 0.03, 4.8, sx, 0.225, lot.z0 + 3.4, 0xf1f5f9), ch);
     if (d > 20) {
-      c.b.add('prop', box(0.12, 0.025, 4.8, sx, 0.205, lot.z1 - 3.4, 0xf1f5f9), ch);
+      c.b.add('prop', box(0.12, 0.03, 4.8, sx, 0.225, lot.z1 - 3.4, 0xf1f5f9), ch);
     }
     if (i < cols) {
       const midX = sx + stallSpacing * 0.5;
-      c.b.add('conc', box(1.85, 0.14, 0.22, midX, 0.2, lot.z0 + 1.35, 0xb8bec6), ch);
+      c.b.add('conc', box(1.85, 0.14, 0.22, midX, 0.22, lot.z0 + 1.35, 0xb8bec6), ch);
       if (c.rng.chance(0.48)) {
         const col = carCols[(i + Math.floor(Math.abs(cx))) % carCols.length];
         c.b.add('propMetal', box(1.92, 0.6, 4.15, midX, 0.42, lot.z0 + 3.45, col), ch);
@@ -1273,13 +1273,13 @@ export function addSurfaceParkingLot(c: BCtx, lot: Lot) {
         c.world.addBox(midX - 1.05, midX + 1.05, lot.z0 + 1.3, lot.z0 + 5.6, 1.65);
       }
       if (d > 20) {
-        c.b.add('conc', box(1.85, 0.14, 0.22, midX, 0.2, lot.z1 - 1.35, 0xb8bec6), ch);
+        c.b.add('conc', box(1.85, 0.14, 0.22, midX, 0.22, lot.z1 - 1.35, 0xb8bec6), ch);
       }
     }
   }
 
   // Yellow center driving lane divider + Pay-to-Park Kiosk + Lot Light Standards
-  c.b.add('prop', box(Math.max(4, w - 6), 0.025, 0.16, cx, 0.205, cz, 0xfacc15), ch);
+  c.b.add('prop', box(Math.max(4, w - 6), 0.03, 0.16, cx, 0.225, cz, 0xfacc15), ch);
   for (const lx of [lot.x0 + 2.4, lot.x1 - 2.4]) {
     c.b.add('propMetal', cyl(0.1, 0.13, 6.2, lx, 0.19, cz, 0x3b424c, 8), ch);
     c.b.add('propMetal', box(1.2, 0.14, 0.4, lx, 6.3, cz, 0x262c34), ch);
@@ -1296,13 +1296,15 @@ export function addPark(c: BCtx, bx: number, bz: number) {
   const r = c.rng;
   const ch = c.chunk(bx, bz);
   const I = INNER_HALF;
-  c.b.add('conc', flat(bx - 2.5, bz - I, bx + 2.5, bz + I, 0.2, (x, z) => [x / 4, z / 4]), ch);
-  c.b.add('conc', flat(bx - I, bz - 2.5, bx + I, bz + 2.5, 0.2, (x, z) => [x / 4, z / 4]), ch);
-  // pond
+  // Disjoint park walkways (N-S continuous + split E-W arms — zero center overlap!)
+  c.b.add('conc', flat(bx - 2.5, bz - I, bx + 2.5, bz + I, 0.215, (x, z) => [x / 4, z / 4]), ch);
+  c.b.add('conc', flat(bx - I, bz - 2.5, bx - 2.5, bz + 2.5, 0.215, (x, z) => [x / 4, z / 4]), ch);
+  c.b.add('conc', flat(bx + 2.5, bz - 2.5, bx + I, bz + 2.5, 0.215, (x, z) => [x / 4, z / 4]), ch);
+  // pond (+7.5cm above park grass, +2cm above paths)
   const pg = new THREE.CircleGeometry(13, 28);
   pg.rotateX(-Math.PI / 2);
   pg.scale(1.4, 1, 1);
-  c.b.add('water', finish(pg, 0xffffff, { x: bx - 22, y: 0.22, z: bz - 20 }), ch);
+  c.b.add('water', finish(pg, 0xffffff, { x: bx - 22, y: 0.235, z: bz - 20 }), ch);
   c.world.addCircle(bx - 22, bz - 20, 12, 2, 'pond');
   // gazebo
   const gx = bx + 22, gz = bz + 22;
@@ -1380,10 +1382,10 @@ export function addStripMallBlock(c: BCtx, bx: number, bz: number) {
   const r = c.rng;
   const ch = c.chunk(bx, bz);
   const neonCols = [0xff3d9a, 0x29e8ff, 0xffd23d, 0x6dff6a, 0xff7a2a];
-  // Asphalt plaza lot + parking stripes
-  c.b.add('g_asph', flat(bx - 40, bz - 40, bx + 40, bz + 40, 0.2, (px, pz) => [px / 6, pz / 6]), ch);
+  // Asphalt plaza lot (+5cm above base slab) + parking stripes
+  c.b.add('g_asph', flat(bx - 40, bz - 40, bx + 40, bz + 40, 0.21, (px, pz) => [px / 6, pz / 6]), ch);
   for (let sx = -24; sx <= 24; sx += 4) {
-    c.b.add('prop', box(0.14, 0.03, 5.2, bx + sx, 0.21, bz + 16, 0xebedf0), ch);
+    c.b.add('prop', box(0.14, 0.03, 5.2, bx + sx, 0.225, bz + 16, 0xebedf0), ch);
   }
   // North main strip building (70m wide -> 6 distinct side-by-side strip-mall stores!)
   const northW = 70, northD = 17.5, northZ = bz - 27;
@@ -1519,35 +1521,37 @@ export function addAirport(c: BCtx) {
   const cx = (ap.x0 + ap.x1) / 2; // 2250
   const ch = c.chunk(cx, -520);
 
-  // Expansive airport tarmac apron & expressway connector south to I-95 East (Exit 12)
-  c.b.add('g_asph', flat(ap.x0, ap.z0, ap.x1, ap.z1, 0.05, (px, pz) => [px / 14, pz / 14]), ch);
-  c.b.add('g_asph', flat(1415, ap.z1, 1485, 16, 0.06, (px, pz) => [px / 8, pz / 8]), ch);
+  // Expansive airport tarmac apron & disjoint expressway connector south to I-95 East (Exit 12)
+  c.b.add('g_asph', flat(ap.x0, ap.z0, ap.x1, ap.z1, 0.04, (px, pz) => [px / 14, pz / 14]), ch);
+  c.b.add('g_asph', flat(1415, ap.z1, 1485, 16, 0.04, (px, pz) => [px / 8, pz / 8]), ch);
 
   // Build all 3 San Nova International Runways (28L/10R, 28R/10L, Crosswind 04/22)
   const buildRunwayStrip = (rx: number, rz: number, len: number, w: number, yaw: number) => {
     const rCh = c.chunk(rx, rz);
     const cosY = Math.cos(yaw - Math.PI / 2);
     const sinY = Math.sin(yaw - Math.PI / 2);
-    // Use oriented thin box for rotated crosswind runway or crisp UV flat strip for E-W runways
-    if (Math.abs(yaw - Math.PI / 2) < 0.02) {
-      c.b.add('runway', flat(rx - len / 2, rz - w / 2, rx + len / 2, rz + w / 2, 0.09, (px, pz) => [(pz - (rz - w / 2)) / w, (px - (rx - len / 2)) / 36]), rCh);
+    const isEW = Math.abs(yaw - Math.PI / 2) < 0.02;
+    // Clean elevation separation: Apron 0.04 < Taxiways 0.10 < E-W Runways 0.14 < Diagonal Runway 0.18
+    if (isEW) {
+      c.b.add('runway', flat(rx - len / 2, rz - w / 2, rx + len / 2, rz + w / 2, 0.14, (px, pz) => [(pz - (rz - w / 2)) / w, (px - (rx - len / 2)) / 36]), rCh);
     } else {
-      c.b.add('prop', box(len, 0.14, w, rx, 0.02, rz, 0x262a30, yaw - Math.PI / 2), rCh);
+      c.b.add('prop', box(len, 0.14, w, rx, 0.04, rz, 0x262a30, yaw - Math.PI / 2), rCh);
       // Centerline dashes along diagonal runway
       for (let d = -len * 0.44; d <= len * 0.44; d += 34) {
         const dx = rx + d * cosY;
         const dz = rz - d * sinY;
-        c.b.add('prop', box(18, 0.06, 1.3, dx, 0.11, dz, 0xf2f5f8, yaw - Math.PI / 2), rCh);
+        c.b.add('prop', box(18, 0.04, 1.3, dx, 0.185, dz, 0xf2f5f8, yaw - Math.PI / 2), rCh);
       }
     }
     // Threshold piano keys & cyan/amber edge lighting beacons
+    const keyY = isEW ? 0.15 : 0.185;
     for (const endSign of [-1, 1]) {
       const ex = rx + endSign * (len * 0.47) * cosY;
       const ez = rz - endSign * (len * 0.47) * sinY;
       for (let k = -4; k <= 4; k++) {
         const kx = ex + k * 4.5 * sinY;
         const kz = ez + k * 4.5 * cosY;
-        c.b.add('prop', box(15, 0.05, 2.1, kx, 0.12, kz, 0xf5f7fa, yaw - Math.PI / 2), rCh);
+        c.b.add('prop', box(15, 0.035, 2.1, kx, keyY, kz, 0xf5f7fa, yaw - Math.PI / 2), rCh);
       }
       // Approach light bar (bright emerald threshold beacons)
       for (let k = -2; k <= 2; k++) {
@@ -1570,13 +1574,20 @@ export function addAirport(c: BCtx) {
   buildRunwayStrip(2250, -520, 1640, 52, Math.PI / 2);
   buildRunwayStrip(2100, -840, 1120, 44, Math.PI / 2 - 0.34);
 
-  // Connecting Paved Taxiways & Yellow Centerlines between Runways 28L, 28R, and 04/22
-  for (const tx of [1460, 1880, 2320, 2760, 3040]) {
-    c.b.add('prop', box(24, 0.05, 310, tx, 0.06, -380, 0x30363e), c.chunk(tx, -380));
-    c.b.add('prop', box(0.9, 0.07, 290, tx, 0.08, -380, 0xf2c94c), c.chunk(tx, -380));
+  // Disjoint Connecting Paved Taxiways & Yellow Centerlines strictly between Runway 28R (z=-494) & Runway 28L (z=-266)
+  const taxiXs = [1460, 1880, 2320, 2760, 3040];
+  for (const tx of taxiXs) {
+    c.b.add('prop', box(24, 0.08, 228, tx, 0.04, -380, 0x30363e), c.chunk(tx, -380));
+    c.b.add('prop', box(0.95, 0.04, 218, tx, 0.122, -380, 0xf2c94c), c.chunk(tx, -380));
   }
-  c.b.add('prop', box(1580, 0.05, 24, 2250, 0.06, -380, 0x30363e), ch);
-  c.b.add('prop', box(1560, 0.07, 0.9, 2250, 0.08, -380, 0xf2c94c), ch);
+  for (let i = 0; i < taxiXs.length - 1; i++) {
+    const x0 = taxiXs[i] + 12;
+    const x1 = taxiXs[i + 1] - 12;
+    const segW = x1 - x0;
+    const midX = (x0 + x1) * 0.5;
+    c.b.add('prop', box(segW, 0.08, 24, midX, 0.04, -380, 0x30363e), c.chunk(midX, -380));
+    c.b.add('prop', box(Math.max(4, (taxiXs[i + 1] - taxiXs[i]) - 4), 0.04, 0.95, midX, 0.122, -380, 0xf2c94c), c.chunk(midX, -380));
+  }
 
   // Main International Glass Passenger Terminal A (between 28R and Crosswind ramp, z = -640)
   const termX = 2240, termZ = -635, termW = 240, termD = 32;
@@ -1668,10 +1679,10 @@ export function beachProps(c: BCtx, pierX: number) {
     for (const [lx, lz] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) c.b.add('prop', box(0.15, 2.4, 0.15, x + lx, 0, z + lz, 0x8a6a45), ch(x, z));
     c.world.addBox(x - 1.7, x + 1.7, z - 1.7, z + 1.7, 5);
   }
-  // pier
+  // pier (substructure top sits at 0.38, cleanly 7cm below the 0.45 timber deck — zero z-fighting!)
   const z0 = 606, z1 = 705;
   c.b.add('wood', flat(pierX - 4.5, z0, pierX + 4.5, z1, 0.45, (x, z) => [x / 4, z / 4]), ch(pierX, 650));
-  c.b.add('prop', box(9.4, 0.4, z1 - z0, pierX, 0.05, (z0 + z1) / 2, 0x5a4026), ch(pierX, 650));
+  c.b.add('prop', box(9.4, 0.36, z1 - z0, pierX, 0.02, (z0 + z1) / 2, 0x5a4026), ch(pierX, 650));
   for (let z = z0 + 4; z < z1; z += 8) {
     for (const s of [-1, 1]) {
       c.b.add('prop', cyl(0.28, 0.28, 3.5, pierX + s * 4.3, -2.6, z, 0x4a3a2a, 6), ch(pierX, 650));
@@ -1696,20 +1707,38 @@ export function addSuburbanDistrict(c: BCtx, zone: SuburbanZone) {
   const ox = (zone.x0 + zone.x1) / 2 - (cols * step) / 2;
   const oz = (zone.z0 + zone.z1) / 2 - (rows * step) / 2;
 
-  // Paved suburban avenues & cross-streets
+  // Disjoint paved suburban avenues, cross-streets, and intersections all at y = 0.03 (zero coplanar crossing overlap!)
+  const hasNS = (i: number) => !(Math.abs(ox + i * step) < 28 && zone.z1 < -650);
+  const hasEW = (j: number) => !(Math.abs(oz + j * step) < 28 && zone.x1 < -650);
   for (let i = 0; i <= cols; i++) {
+    if (!hasNS(i)) continue;
     const sx = ox + i * step;
-    if (Math.abs(sx) < 28 && zone.z1 < -650) continue; // keep North Expressway clear
     const ch = c.chunk(sx, (zone.z0 + zone.z1) / 2);
-    c.b.add('g_asph', flat(sx - roadHalf, oz - roadHalf, sx + roadHalf, oz + rows * step + roadHalf, 0.03, (px, pz) => [px / 6, pz / 6]), ch);
+    for (let j = 0; j < rows; j++) {
+      const segZ0 = oz + j * step + roadHalf;
+      const segZ1 = oz + (j + 1) * step - roadHalf;
+      c.b.add('g_asph', flat(sx - roadHalf, segZ0, sx + roadHalf, segZ1, 0.03, (px, pz) => [px / 6, pz / 6]), ch);
+    }
     c.mapRects.push({ x0: sx - roadHalf, z0: oz - roadHalf, x1: sx + roadHalf, z1: oz + rows * step + roadHalf, c: '#32363e' });
   }
   for (let j = 0; j <= rows; j++) {
+    if (!hasEW(j)) continue;
     const sz = oz + j * step;
-    if (Math.abs(sz) < 28 && zone.x1 < -650) continue; // keep West Expressway clear
     const ch = c.chunk((zone.x0 + zone.x1) / 2, sz);
-    c.b.add('g_asph', flat(ox - roadHalf, sz - roadHalf, ox + cols * step + roadHalf, sz + roadHalf, 0.035, (px, pz) => [px / 6, pz / 6]), ch);
+    for (let i = 0; i < cols; i++) {
+      const segX0 = ox + i * step + roadHalf;
+      const segX1 = ox + (i + 1) * step - roadHalf;
+      c.b.add('g_asph', flat(segX0, sz - roadHalf, segX1, sz + roadHalf, 0.03, (px, pz) => [px / 6, pz / 6]), ch);
+    }
     c.mapRects.push({ x0: ox - roadHalf, z0: sz - roadHalf, x1: ox + cols * step + roadHalf, z1: sz + roadHalf, c: '#32363e' });
+  }
+  for (let i = 0; i <= cols; i++) {
+    for (let j = 0; j <= rows; j++) {
+      if (!hasNS(i) && !hasEW(j)) continue;
+      const sx = ox + i * step;
+      const sz = oz + j * step;
+      c.b.add('g_asph', flat(sx - roadHalf, sz - roadHalf, sx + roadHalf, sz + roadHalf, 0.03, (px, pz) => [px / 6, pz / 6]), c.chunk(sx, sz));
+    }
   }
 
   let blockIdx = 0;
@@ -1723,10 +1752,16 @@ export function addSuburbanDistrict(c: BCtx, zone: SuburbanZone) {
       const halfPad = step / 2 - roadHalf; // 43m
       const innerPad = halfPad - 4.2;      // 38.8m lawn inside concrete sidewalk
 
-      // Curb slab + concrete sidewalk apron + suburban green grass yard
-      c.b.add('prop', box(halfPad * 2, 0.16, halfPad * 2, bx, 0, bz, 0x9b9b96), ch);
-      c.b.add('g_sidewalk', flat(bx - halfPad, bz - halfPad, bx + halfPad, bz + halfPad, 0.16, (px, pz) => [px / 4, pz / 4]), ch);
-      c.b.add('g_grass', flat(bx - innerPad, bz - innerPad, bx + innerPad, bz + innerPad, 0.175, (px, pz) => [px / 6, pz / 6]), ch);
+      // Vertical curb walls + disjoint sidewalk ring + disjoint green lawn pad (zero stacked coplanar planes!)
+      c.b.add('prop', curbFrame(bx - halfPad, bz - halfPad, bx + halfPad, bz + halfPad, -0.18, 0.16, 0x9b9b96), ch);
+      for (const sw of ringFlat(
+        bx - halfPad, bz - halfPad, bx + halfPad, bz + halfPad,
+        bx - innerPad, bz - innerPad, bx + innerPad, bz + innerPad,
+        0.16, (px, pz) => [px / 4, pz / 4],
+      )) {
+        c.b.add('g_sidewalk', sw, ch);
+      }
+      c.b.add('g_grass', flat(bx - innerPad, bz - innerPad, bx + innerPad, bz + innerPad, 0.16, (px, pz) => [px / 6, pz / 6]), ch);
       c.mapRects.push({ x0: bx - halfPad, z0: bz - halfPad, x1: bx + halfPad, z1: bz + halfPad, c: '#5c784c' });
 
       // Corner neighborhood market / diner on every 5th suburban block so suburbs feel lived-in
@@ -1736,9 +1771,9 @@ export function addSuburbanDistrict(c: BCtx, zone: SuburbanZone) {
           cx: bx - 16, cz: bz - 16, w: 24.5, d: 17.5, floors: 1, style: 'brick',
           store: true, faces: 1 | 2, sign: sDef.name, roof: 'small', district: 'strip',
         });
-        c.b.add('g_asph', flat(bx - 34, bz + 2, bx + 34, bz + 34, 0.19, (px, pz) => [px / 6, pz / 6]), ch);
+        c.b.add('g_asph', flat(bx - 34, bz + 2, bx + 34, bz + 34, 0.21, (px, pz) => [px / 6, pz / 6]), ch);
         for (let sx = -20; sx <= 20; sx += 5) {
-          c.b.add('prop', box(0.14, 0.03, 4.8, bx + sx, 0.21, bz + 24, 0xeaecef), ch);
+          c.b.add('prop', box(0.14, 0.03, 4.8, bx + sx, 0.225, bz + 24, 0xeaecef), ch);
         }
         // Small neighborhood mini-park + shade trees on the east half
         addTree(c, bx + 18, bz - 18, 0, 1.1);
@@ -1779,11 +1814,11 @@ export function addRuralGasStation(c: BCtx, st: RuralGasStationDef) {
     st.z - lx * sin + lz * cos,
   ];
 
-  // Grounded asphalt forecourt slab + concrete skirt so edges never float on rural hills
-  col.add('prop', box(78, 0.55, 62, 0, -0.45, 0, 0x5c6066));
+  // Grounded asphalt forecourt slab + concrete skirt (top at 0.04, cleanly 8cm below 0.12 forecourt!)
+  col.add('prop', box(78, 0.56, 62, 0, -0.52, 0, 0x5c6066));
   col.add('g_asph', flat(-38, -30, 38, 30, 0.12, (px, pz) => [px / 6, pz / 6]));
-  // Driveway apron linking directly toward the adjacent highway (+Z local)
-  col.add('g_asph', flat(-16, 28, 16, 52, 0.12, (px, pz) => [px / 6, pz / 6]));
+  // Disjoint driveway apron linking cleanly from z=30 toward the adjacent highway (+Z local)
+  col.add('g_asph', flat(-16, 30, 16, 52, 0.12, (px, pz) => [px / 6, pz / 6]));
   // Parking lines
   for (let px = -28; px <= -14; px += 3.5) {
     col.add('prop', box(0.14, 0.03, 5.2, px, 0.135, -8, 0xebedf0));

@@ -73,6 +73,54 @@ export function flat(x0: number, z0: number, x1: number, z1: number, y: number, 
   }
   return finish(g, color);
 }
+/**
+ * 4 vertical curb perimeter side walls (no coplanar top or bottom cap!) from y0 up to yTop.
+ * Eliminates giant horizontal coplanar faces directly beneath sidewalk/block flats.
+ */
+export function curbFrame(x0: number, z0: number, x1: number, z1: number, y0: number, yTop: number, color: THREE.ColorRepresentation = 0x9d9d99) {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const addQuad = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number, len: number) => {
+    const u1 = len / 4;
+    const h = yTop - y0;
+    const pts = [
+      [ax, y0, az, 0, 0], [bx, y0, bz, u1, 0], [bx, yTop, bz, u1, h],
+      [ax, y0, az, 0, 0], [bx, yTop, bz, u1, h], [ax, yTop, az, 0, h],
+    ];
+    for (const p of pts) {
+      pos.push(p[0], p[1], p[2]);
+      nor.push(nx, 0, nz);
+      uv.push(p[3], p[4]);
+    }
+  };
+  const w = x1 - x0, d = z1 - z0;
+  addQuad(x0, z1, x1, z1, 0, 1, w);   // South (+Z)
+  addQuad(x1, z1, x1, z0, 1, 0, d);   // East (+X)
+  addQuad(x1, z0, x0, z0, 0, -1, w);  // North (-Z)
+  addQuad(x0, z0, x0, z1, -1, 0, d);  // West (-X)
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return finish(g, color);
+}
+/**
+ * 4 non-overlapping horizontal perimeter strips around an inner cutout [ix0..ix1, iz0..iz1].
+ * Keeps sidewalks completely disjoint from inner grass/concrete/asphalt pads so stacked flat planes never z-fight.
+ */
+export function ringFlat(
+  x0: number, z0: number, x1: number, z1: number,
+  ix0: number, iz0: number, ix1: number, iz1: number,
+  y: number, uvFn: (x: number, z: number) => [number, number], color: THREE.ColorRepresentation = 0xffffff,
+): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  if (iz0 > z0 + 0.01) out.push(flat(x0, z0, x1, iz0, y, uvFn, color));         // North strip
+  if (z1 > iz1 + 0.01) out.push(flat(x0, iz1, x1, z1, y, uvFn, color));         // South strip
+  if (ix0 > x0 + 0.01) out.push(flat(x0, iz0, ix0, iz1, y, uvFn, color));       // West strip
+  if (x1 > ix1 + 0.01) out.push(flat(ix1, iz0, x1, iz1, y, uvFn, color));       // East strip
+  return out;
+}
 /** Horizontal quad facing down (ceilings, overhangs). uv in world meters / scale */
 export function flatDown(x0: number, z0: number, x1: number, z1: number, y: number, uvFn: (x: number, z: number) => [number, number], color: THREE.ColorRepresentation = 0xffffff) {
   const g = new THREE.PlaneGeometry(1, 1);

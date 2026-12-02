@@ -41,6 +41,10 @@ import {
   applySandFootPhysics,
   createMovementState,
   stepMovementState,
+  OCEAN_WATER_Y,
+  signedCoastDistanceAt,
+  oceanSeabedYAt,
+  shouldIncludeOceanQuad,
   WEAPONS,
   WEAPON_ORDER,
   WEAPON_SHOP_ORDER,
@@ -275,10 +279,11 @@ test('15 mi x 15 mi coastal world bounds span -12000..+12000 on both axes', () =
 });
 
 test('terrainHeightAt keeps core city flat while sculpting dunes, north hills, ocean, and Nova Keys Island', () => {
-  // Core city downtown & beachfront stay flat at 0
+  // Core city downtown stays flat at 0; Ocean Beachfront gently slopes down toward the water
   assert.equal(terrainHeightAt(0, 0), 0);
   assert.equal(terrainHeightAt(350, -350), 0);
-  assert.equal(terrainHeightAt(-100, 560), 0);
+  const beachH = terrainHeightAt(-100, 560);
+  assert.ok(beachH > OCEAN_WATER_Y && beachH <= 0.02, `Expected dry beach slope above water at (-100, 560), got ${beachH}`);
 
   // Western Golden Dunes have rolling positive elevation off highways
   const duneH = terrainHeightAt(-2500, 1200);
@@ -288,9 +293,9 @@ test('terrainHeightAt keeps core city flat while sculpting dunes, north hills, o
   const northHillH = terrainHeightAt(600, -3500);
   assert.ok(northHillH > 10, `Expected high northern hill elevation, got ${northHillH}`);
 
-  // Open ocean bay is submerged
+  // Open ocean bay is deeply submerged so seabed never z-fights the water surface
   assert.equal(isOceanAt(0, 1200), true);
-  assert.equal(terrainHeightAt(0, 1200), -1.2);
+  assert.ok(terrainHeightAt(0, 1200) <= -1.2, `Expected deeply submerged ocean floor at (0, 1200), got ${terrainHeightAt(0, 1200)}`);
 
   // Nova Keys Resort Island rises above sea level
   assert.equal(isOceanAt(DECK.ISLAND.cx, DECK.ISLAND.cz), false);
@@ -2688,8 +2693,82 @@ test('Crest forests densely pack all hill crests, Redwood Crest, and Mount Nova 
   assert.ok(foliageHues.size >= 16, `Expected rich foliage color variation (>=16 hues), got ${foliageHues.size}`);
 });
 
+test('Land and sea never overlap: ocean mesh excludes deep inland quads, seabed drops cleanly offshore, and coastline slopes smoothly into OCEAN_WATER_Y', () => {
+  // 1. signedCoastDistanceAt sign matches isOceanAt across inland, shore, islands, and open ocean
+  const samples: [number, number][] = [
+    [0, 0],
+    [2250, -380],
+    [MILITARY_BASE.cx, MILITARY_BASE.cz],
+    [MOUNT_NOVA.cx, MOUNT_NOVA.cz],
+    [0, 1500],
+    [-1600, 1800],
+    [4000, 1500],
+    [COASTAL_ISLETS[0].cx, COASTAL_ISLETS[0].cz],
+    [DECK.ISLAND.cx, DECK.ISLAND.cz],
+    [-680, 600],
+    [-330, 588],
+  ];
+  for (const [x, z] of samples) {
+    const ocean = isOceanAt(x, z);
+    const sd = signedCoastDistanceAt(x, z);
+    if (ocean) {
+      assert.ok(sd <= 0, `Ocean point (${x}, ${z}) must have non-positive signedCoastDistanceAt, got ${sd}`);
+      assert.ok(
+        terrainHeightAt(x, z) <= OCEAN_WATER_Y + 0.02,
+        `Ocean point (${x}, ${z}) must never pop above OCEAN_WATER_Y (${OCEAN_WATER_Y}), got ${terrainHeightAt(x, z)}`,
+      );
+    } else {
+      assert.ok(sd >= 0, `Dry land point (${x}, ${z}) must have non-negative signedCoastDistanceAt, got ${sd}`);
+    }
+  }
 
+  // 2. Previously bugged downtown edge ocean points (z <= 610 where coast bends north) must stay underwater
+  for (let x = -710; x <= 680; x += 25) {
+    const cz = coastlineZAt(x);
+    assert.equal(isOceanAt(x, cz + 6), true, `Point 6m seaward of downtown coast at x=${x} must be ocean`);
+    assert.ok(
+      terrainHeightAt(x, cz + 6) < OCEAN_WATER_Y,
+      `Seabed 6m seaward of downtown coast at x=${x} must be strictly below water surface (${OCEAN_WATER_Y}), got ${terrainHeightAt(x, cz + 6)}`,
+    );
+    assert.ok(
+      terrainHeightAt(x, cz - 14) > OCEAN_WATER_Y,
+      `Dry sand 14m inland of downtown coast at x=${x} must be above water surface`,
+    );
+  }
 
+  // 3. Deep offshore seabed drops cleanly below -10m so seabed triangles never z-fight ocean water from afar
+  assert.ok(oceanSeabedYAt(0, 1400) <= -10, `Offshore seabed at (0, 1400) must be <= -10m, got ${oceanSeabedYAt(0, 1400)}`);
+  assert.ok(oceanSeabedYAt(4200, 2600) <= -10, `Offshore seabed at (4200, 2600) must be <= -10m, got ${oceanSeabedYAt(4200, 2600)}`);
 
+  // 4. Land-excluded ocean quad predicate skips deep inland quads (downtown, airport, military base, Mount Nova)
+  assert.equal(shouldIncludeOceanQuad(-100, -100, 100, 100, 160), false, 'Downtown center must not have ocean triangles underneath');
+  assert.equal(shouldIncludeOceanQuad(2100, -500, 2300, -300, 160), false, 'Airport tarmac must not have ocean triangles underneath');
+  assert.equal(
+    shouldIncludeOceanQuad(MILITARY_BASE.cx - 100, MILITARY_BASE.cz - 100, MILITARY_BASE.cx + 100, MILITARY_BASE.cz + 100, 160),
+    false,
+    'Fort Nova Military Base must not have ocean triangles underneath',
+  );
+  assert.equal(
+    shouldIncludeOceanQuad(MOUNT_NOVA.cx - 100, MOUNT_NOVA.cz - 100, MOUNT_NOVA.cx + 100, MOUNT_NOVA.cz + 100, 160),
+    false,
+    'Mount Nova must not have ocean triangles underneath',
+  );
+  // Open ocean & shoreline quads MUST be included
+  assert.equal(shouldIncludeOceanQuad(-100, 1200, 100, 1400, 160), true, 'Open ocean south of beach must include ocean quads');
+  assert.equal(shouldIncludeOceanQuad(-100, 500, 100, 700, 160), true, 'Downtown shoreline transition must include ocean quads');
 
-
+  // 5. All ground OUTER_HIGHWAYS segments stay strictly on dry land (no highway driving into Sunset Cove ocean)
+  for (const hw of OUTER_HIGHWAYS) {
+    const steps = 40;
+    for (let i = 0; i <= steps; i++) {
+      const a = hw.a0 + ((hw.a1 - hw.a0) * i) / steps;
+      const x = hw.axis === 'x' ? a : hw.fixed;
+      const z = hw.axis === 'z' ? a : hw.fixed;
+      assert.equal(
+        isOceanAt(x, z),
+        false,
+        `Ground highway ${hw.id} (${hw.name}) overlaps ocean at (${x.toFixed(0)}, ${z.toFixed(0)})`,
+      );
+    }
+  }
+});

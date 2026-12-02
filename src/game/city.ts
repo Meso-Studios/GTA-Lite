@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BEACH_ZONES, BLOCK_HALF, CAMPSITE_ZONE, COASTAL_ISLETS, DECK, DISTRICTS, FARM_ZONES, FOREST_ZONES, HALF, INNER_HALF, MILITARY_BASE, MOUNT_NOVA, NATIONAL_PARKS, NB, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
-  SIDEWALK_Y, SUBURBAN_ZONES, VILLAGE_ZONES, WORLD_HALF, beachAt, blockCenter, farmAt, farmCropFieldAt, forestAt, groundHeight, isInCampsite, isInMilitaryBase, isInSuburbanZone, isOceanAt, isOnOuterHighway,
-  nationalParkAt, nearestRuralGasStation, roadLine, signalState, surfaceAt, terrainHeightAt, villageAt,
+  BEACH_ZONES, BLOCK_HALF, CAMPSITE_ZONE, COASTAL_ISLETS, DECK, DISTRICTS, FARM_ZONES, FOREST_ZONES, HALF, INNER_HALF, MILITARY_BASE, MOUNT_NOVA, NATIONAL_PARKS, NB, OCEAN_WATER_Y, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
+  SIDEWALK_Y, SUBURBAN_ZONES, VILLAGE_ZONES, WORLD_HALF, beachAt, blockCenter, coastlineZAt, farmAt, farmCropFieldAt, forestAt, groundHeight, isInCampsite, isInMilitaryBase, isInSuburbanZone, isOceanAt, isOnOuterHighway,
+  nationalParkAt, nearestRuralGasStation, roadLine, shouldIncludeOceanQuad, signalState, signedCoastDistanceAt, surfaceAt, terrainHeightAt, villageAt,
 } from './config';
-import { Batcher, box, cyl, finish, flat, sph } from './geo';
+import { Batcher, box, curbFrame, cyl, finish, flat, ringFlat, sph } from './geo';
 import * as T from './textures';
 import { World } from './world';
 import {
@@ -135,6 +135,9 @@ export function buildCity(): CityData {
     roughness: 0.97,
     metalness: 0.0,
     envMapIntensity: 0.10,
+    polygonOffset: true,
+    polygonOffsetFactor: -1.5,
+    polygonOffsetUnits: -1.5,
   });
   mats.carpet2 = new THREE.MeshStandardMaterial({
     map: upholsteryTex,
@@ -144,6 +147,9 @@ export function buildCity(): CityData {
     roughness: 0.94,
     metalness: 0.0,
     envMapIntensity: 0.12,
+    polygonOffset: true,
+    polygonOffsetFactor: -1.5,
+    polygonOffsetUnits: -1.5,
   });
   mats.intExitSign = new THREE.MeshStandardMaterial({
     map: exitSignTex,
@@ -156,28 +162,28 @@ export function buildCity(): CityData {
   mats.intExitSign.userData.cast = false;
   const intTileTex = T.makeInteriorTile();
   intTileTex.repeat.set(1, 1);
-  mats.intTile = new THREE.MeshStandardMaterial({ map: intTileTex, vertexColors: true, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.18 });
+  mats.intTile = new THREE.MeshStandardMaterial({ map: intTileTex, vertexColors: true, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   mats.intTile.userData.cast = false;
   const marbleTex = T.makeInteriorMarble();
   marbleTex.repeat.set(1, 1);
-  mats.intMarble = new THREE.MeshStandardMaterial({ map: marbleTex, color: 0xf4f0e8, vertexColors: true, roughness: 0.52, metalness: 0.02, envMapIntensity: 0.24 });
+  mats.intMarble = new THREE.MeshStandardMaterial({ map: marbleTex, color: 0xf4f0e8, vertexColors: true, roughness: 0.52, metalness: 0.02, envMapIntensity: 0.24, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   mats.intMarble.userData.cast = false;
   const gravel = T.makeGravel();
   mats.roof = new THREE.MeshStandardMaterial({ map: gravel, vertexColors: true, roughness: 0.98, envMapIntensity: 0.14 });
   mats.prop = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02, envMapIntensity: 0.18 });
   mats.propMetal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.56, envMapIntensity: 0.45 });
   mats.red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 0.12, 0.08), toneMapped: false });
-  const gSidewalk = new THREE.MeshStandardMaterial({ map: T.makeSidewalk(), bumpMap: T.makeSidewalkBump(), bumpScale: 0.11, vertexColors: true, roughness: 0.94, envMapIntensity: 0.16 });
-  const gConc = new THREE.MeshStandardMaterial({ map: T.makeConcrete(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.16 });
-  const gAsph = new THREE.MeshStandardMaterial({ map: T.makeAsphaltLot(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.18 });
-  const gGrass = new THREE.MeshStandardMaterial({ map: T.makeGrass(), vertexColors: true, roughness: 0.98, envMapIntensity: 0.12 });
+  const gSidewalk = new THREE.MeshStandardMaterial({ map: T.makeSidewalk(), bumpMap: T.makeSidewalkBump(), bumpScale: 0.11, vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
+  const gConc = new THREE.MeshStandardMaterial({ map: T.makeConcrete(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
+  const gAsph = new THREE.MeshStandardMaterial({ map: T.makeAsphaltLot(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.45, polygonOffsetUnits: 0.45 });
+  const gGrass = new THREE.MeshStandardMaterial({ map: T.makeGrass(), vertexColors: true, roughness: 0.98, envMapIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: 0.4, polygonOffsetUnits: 0.4 });
   const gSand = new THREE.MeshStandardMaterial({ map: T.makeSand(), bumpMap: T.makeSandBump(), bumpScale: 0.16, vertexColors: true, roughness: 0.97, envMapIntensity: 0.14 });
-  const gWood = new THREE.MeshStandardMaterial({ map: T.makeWood(), vertexColors: true, roughness: 0.88, envMapIntensity: 0.18 });
-  const runwayMat = new THREE.MeshStandardMaterial({ map: T.makeRunwayTexture(), bumpMap: T.makeRoadBump(), bumpScale: 0.08, vertexColors: true, roughness: 0.92, envMapIntensity: 0.18 });
+  const gWood = new THREE.MeshStandardMaterial({ map: T.makeWood(), vertexColors: true, roughness: 0.88, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.2, polygonOffsetUnits: 0.2 });
+  const runwayMat = new THREE.MeshStandardMaterial({ map: T.makeRunwayTexture(), bumpMap: T.makeRoadBump(), bumpScale: 0.08, vertexColors: true, roughness: 0.92, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -0.25, polygonOffsetUnits: -0.25 });
   for (const m of [gSidewalk, gConc, gAsph, gGrass, gSand, gWood, runwayMat]) m.userData.cast = false;
   Object.assign(mats, { g_sidewalk: gSidewalk, conc: gConc, g_asph: gAsph, g_grass: gGrass, g_sand: gSand, wood: gWood, runway: runwayMat });
-  mats.water = new THREE.MeshPhysicalMaterial({ color: 0x2c7ea6, roughness: 0.16, metalness: 0.14, clearcoat: 0.35, clearcoatRoughness: 0.18, vertexColors: true, envMapIntensity: 0.72 });
-  mats.pool = new THREE.MeshPhysicalMaterial({ color: 0x35c4e6, roughness: 0.12, metalness: 0.08, clearcoat: 0.32, emissive: 0x0a4a5a, emissiveIntensity: 0.45, envMapIntensity: 0.65 });
+  mats.water = new THREE.MeshPhysicalMaterial({ color: 0x2c7ea6, roughness: 0.16, metalness: 0.14, clearcoat: 0.35, clearcoatRoughness: 0.18, vertexColors: true, envMapIntensity: 0.72, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
+  mats.pool = new THREE.MeshPhysicalMaterial({ color: 0x35c4e6, roughness: 0.12, metalness: 0.08, clearcoat: 0.32, emissive: 0x0a4a5a, emissiveIntensity: 0.45, envMapIntensity: 0.65, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
   mats.water.userData.cast = false; mats.pool.userData.cast = false;
   const roadBump = T.makeRoadBump();
   const roadRough = T.makeRoadRoughness();
@@ -186,24 +192,27 @@ export function buildCity(): CityData {
     map: T.makeRoad(), bumpMap: roadBump, bumpScale: 0.11,
     roughnessMap: roadRough, roughness: 0.95, metalness: 0.0,
     clearcoat: 0.0, clearcoatRoughness: 0.85, envMapIntensity: 0.18, vertexColors: true,
+    polygonOffset: true, polygonOffsetFactor: 0.25, polygonOffsetUnits: 0.25,
   });
   const interMat = new THREE.MeshPhysicalMaterial({
     map: T.makeIntersection(), bumpMap: roadBump, bumpScale: 0.11,
     roughnessMap: roadRough, roughness: 0.95, metalness: 0.0,
     clearcoat: 0.0, clearcoatRoughness: 0.85, envMapIntensity: 0.18, vertexColors: true,
+    polygonOffset: true, polygonOffsetFactor: 0.15, polygonOffsetUnits: 0.15,
   });
-  const xwMat = new THREE.MeshStandardMaterial({ map: T.makeCrosswalk(), vertexColors: true, roughness: 0.88, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const xwMat = new THREE.MeshStandardMaterial({ map: T.makeCrosswalk(), vertexColors: true, roughness: 0.88, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2.0, polygonOffsetUnits: -2.0 });
   for (const m of [roadMat, interMat, xwMat]) m.userData.cast = false;
   Object.assign(mats, { road: roadMat, inter: interMat, xwalk: xwMat });
   microtextures.registerCityMaterials(mats);
 
-  // ---------------------------------------------------------------- 15 mi x 15 mi continuous terrain mesh (matches terrainHeightAt 1:1)
+  // ---------------------------------------------------------------- 15 mi x 15 mi continuous shoreline-focused terrain mesh (matches terrainHeightAt 1:1)
   {
-    const SIZE = WORLD_HALF * 2 + 1600; // 25,600m x 25,600m
-    const SEG = 260;
-    const tGeo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
+    const HALF_SPAN = WORLD_HALF + 800; // 12,800m half-span -> 25,600m x 25,600m
+    const SEG = 300;
+    const tGeo = new THREE.PlaneGeometry(2, 2, SEG, SEG);
     tGeo.rotateX(-Math.PI / 2);
     const pos = tGeo.attributes.position;
+    const uvAttr = tGeo.attributes.uv;
     const colors = new Float32Array(pos.count * 3);
     const cGrass = new THREE.Color(0x6fa14f);
     const cLushMeadow = new THREE.Color(0x558a3e);
@@ -227,23 +236,44 @@ export function buildCity(): CityData {
     const cCityBase = new THREE.Color(0x647a52);
     const cSeabed = new THREE.Color(0x1f566b);
     const cc = new THREE.Color();
+    const ap = DECK.AIRPORT;
+    // Cubic warp concentrates ~35m vertex resolution around downtown, beaches, coves & islands while reaching 12.8km seamlessly
+    const warpCoord = (u: number) => HALF_SPAN * (0.42 * u + 0.58 * u * u * u);
     for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vz = pos.getZ(i);
+      const vx = warpCoord(pos.getX(i));
+      const vz = warpCoord(pos.getZ(i));
       const h = terrainHeightAt(vx, vz);
-      // Slight -0.06 offset in flat core/suburbs/gas-pads/military/villages so crisp roads/sidewalks never z-fight
-      const flatCore = Math.abs(vx) <= 700 && vz >= -700 && vz <= 630;
-      const inSuburb = isInSuburbanZone(vx, vz, 16) !== null;
-      const inGasPad = nearestRuralGasStation(vx, vz).dist <= 60;
-      const inMil = isInMilitaryBase(vx, vz, 12);
-      const inVil = villageAt(vx, vz, 8) !== null;
-      pos.setY(i, flatCore || inSuburb || inGasPad || inMil || inVil ? -0.06 : h - 0.04);
+      const oceanPt = isOceanAt(vx, vz);
+      let vy = h;
+      if (!oceanPt) {
+        // Depress strictly dry paved footprints (-0.24m) so roads, sidewalks, tarmacs & runways never z-fight terrain
+        const flatCore = Math.abs(vx) <= 680 && vz >= -680 && vz <= 522;
+        const inSuburb = isInSuburbanZone(vx, vz, 16) !== null;
+        const inGasPad = nearestRuralGasStation(vx, vz).dist <= 60;
+        const inMil = isInMilitaryBase(vx, vz, 12);
+        const inVil = villageAt(vx, vz, 8) !== null;
+        const inAirport = vx >= ap.x0 - 20 && vx <= ap.x1 + 20 && vz >= ap.z0 - 20 && vz <= ap.z1 + 30;
+        const inDowntownBeach = Math.abs(vx) <= 650 && vz > 522 && vz <= coastlineZAt(vx) + 4;
+        if (flatCore || inSuburb || inGasPad || inMil || inVil || inAirport) {
+          vy = -0.24;
+        } else if (inDowntownBeach) {
+          // Sit cleanly beneath the high-res shoreline-conforming downtown beach strip
+          vy = Math.min(h - 0.16, OCEAN_WATER_Y - 0.18);
+        } else if (isOnOuterHighway(vx, vz, 20)) {
+          vy = h - 0.16;
+        }
+      }
+      pos.setXYZ(i, vx, vy, vz);
+      uvAttr.setXY(i, vx / 40, vz / 40);
 
-      if (isOceanAt(vx, vz)) {
-        // Turquoise shallow shoal near coast fading into deep ocean bed
-        const shoal = Math.min(1, Math.max(0, (h + 4.5) / 4.2));
+      if (oceanPt) {
+        const sd = signedCoastDistanceAt(vx, vz);
+        const shoal = Math.min(1, Math.max(0, 1 + sd / 140));
         cc.copy(cSeabed).lerp(cWetSand, shoal * 0.48);
       } else {
+        const inMil = isInMilitaryBase(vx, vz, 12);
+        const inSuburb = isInSuburbanZone(vx, vz, 16) !== null;
+        const flatCore = Math.abs(vx) <= 680 && vz >= -680 && vz <= 522;
         const surf = surfaceAt(vx, vz, h);
         const fz = forestAt(vx, vz);
         const np = nationalParkAt(vx, vz);
@@ -268,7 +298,6 @@ export function buildCity(): CityData {
             const m = 0.5 + 0.5 * Math.sin(vx * 0.02 + vz * 0.018);
             cc.copy(cWarmPasture).lerp(cLushMeadow, m * 0.45);
           } else {
-            // Alternating furrowed agricultural soil & crop bands
             const furrow = 0.5 + 0.5 * Math.sin((farmPlot.plotIndex % 2 === 0 ? vz : vx) * 0.36);
             const cropTone = farmPlot.farm.crop === 'wheat' ? cFarmWheat : cFarmCropGreen;
             cc.copy(cFarmDirt).lerp(cropTone, 0.35 + furrow * 0.55);
@@ -283,7 +312,6 @@ export function buildCity(): CityData {
           cc.copy(baseF).lerp(cLushMeadow, mossVar * 0.22);
           cc.lerp(cRock, Math.min(1, Math.max(0, (h - 32) / 54)) * 0.65);
         } else {
-          // Sunlit rolling coastal hills, multi-tone rural meadows, granite alpine ridges & snow-capped Mount Nova!
           const meadowMix = 0.5 + 0.5 * Math.sin(vx * 0.0018 + vz * 0.0014);
           const cloverMottle = 0.5 + 0.5 * Math.cos(vx * 0.012 - vz * 0.0095);
           cc.copy(cGrass).lerp(cLushMeadow, meadowMix * 0.5).lerp(cWarmPasture, cloverMottle * 0.25);
@@ -293,7 +321,6 @@ export function buildCity(): CityData {
             cc.lerp(cRock, Math.min(1, (h - 55) / 70) * 0.85);
           }
         }
-        // High-altitude Mount Nova alpine granite & crisp snow-cap bands (applies cleanly above treeline!)
         if (h > 130) {
           cc.lerp(cGranite, Math.min(1, (h - 130) / 75) * 0.82);
         }
@@ -309,51 +336,156 @@ export function buildCity(): CityData {
     tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     tGeo.computeVertexNormals();
     const sandDetail = T.makeSand();
-    sandDetail.repeat.set(640, 640);
+    sandDetail.repeat.set(1, 1);
     const sandBump = T.makeSandBump();
-    sandBump.repeat.set(640, 640);
+    sandBump.repeat.set(1, 1);
     const terrainMesh = new THREE.Mesh(
       tGeo,
       new THREE.MeshStandardMaterial({
         map: sandDetail, bumpMap: sandBump, bumpScale: 0.14, vertexColors: true, roughness: 0.94, metalness: 0.01,
+        polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
       }),
     );
     terrainMesh.receiveShadow = true;
     group.add(terrainMesh);
   }
 
-  // Dedicated crisp beachfront sand strip right south of downtown for ultra-sharp local sand ripples
+  // Single continuous shoreline-conforming Ocean Beach mesh (tracks coastlineZAt(x) 1:1 & slopes seamlessly into OCEAN_WATER_Y!)
   {
+    const xMin = -650, xMax = 570;
+    const nx = 84, nz = 12;
+    const bGeo = new THREE.PlaneGeometry(1, 1, nx, nz);
+    bGeo.rotateX(-Math.PI / 2);
+    const bPos = bGeo.attributes.position;
+    const bUv = bGeo.attributes.uv;
+    const bCol = new Float32Array(bPos.count * 3);
+    const cDry = new THREE.Color(0xf4ead0);
+    const cWet = new THREE.Color(0xa69468);
+    const cShoal = new THREE.Color(0x52888c);
+    const tmpC = new THREE.Color();
+    for (let iz = 0; iz <= nz; iz++) {
+      const tz = iz / nz;
+      for (let ix = 0; ix <= nx; ix++) {
+        const idx = iz * (nx + 1) + ix;
+        const tx = ix / nx;
+        const vx = xMin + (xMax - xMin) * tx;
+        const cz = coastlineZAt(vx);
+        const zStart = 524;
+        const zEnd = cz + 22;
+        const vz = zStart + (zEnd - zStart) * tz;
+        // Smooth beach profile: flat dry beach -> wet surf slope passing through OCEAN_WATER_Y at exact cz -> submerged shoal
+        let vy: number;
+        if (vz <= cz - 22) {
+          vy = 0.01;
+        } else if (vz <= cz) {
+          const u = (vz - (cz - 22)) / 22;
+          const s = u * u * (3 - 2 * u);
+          vy = 0.01 + (OCEAN_WATER_Y - 0.01) * s;
+        } else {
+          const u = Math.min(1, (vz - cz) / 22);
+          vy = OCEAN_WATER_Y - u * 0.95;
+        }
+        bPos.setXYZ(idx, vx, vy, vz);
+        bUv.setXY(idx, vx / 8.5, vz / 8.5);
+        if (vz < cz - 18) {
+          tmpC.copy(cDry);
+        } else if (vz < cz + 2) {
+          const w = Math.min(1, Math.max(0, (vz - (cz - 18)) / 20));
+          tmpC.copy(cDry).lerp(cWet, w);
+        } else {
+          const w = Math.min(1, Math.max(0, (vz - (cz + 2)) / 18));
+          tmpC.copy(cWet).lerp(cShoal, w);
+        }
+        bCol[idx * 3] = tmpC.r; bCol[idx * 3 + 1] = tmpC.g; bCol[idx * 3 + 2] = tmpC.b;
+      }
+    }
+    bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+    bGeo.computeVertexNormals();
     const sandTex = T.makeSand();
-    sandTex.repeat.set(160, 14);
+    sandTex.repeat.set(1, 1);
     const sandB = T.makeSandBump();
-    sandB.repeat.set(160, 14);
+    sandB.repeat.set(1, 1);
     const beachStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(1420, 108).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: sandTex, bumpMap: sandB, bumpScale: 0.16, roughness: 0.96 }),
+      bGeo,
+      new THREE.MeshStandardMaterial({
+        map: sandTex, bumpMap: sandB, bumpScale: 0.16, vertexColors: true, roughness: 0.94,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      }),
     );
-    beachStrip.position.set(-40, -0.018, 526 + 54);
     beachStrip.receiveShadow = true;
     group.add(beachStrip);
-    const wet = new THREE.Mesh(
-      new THREE.PlaneGeometry(1420, 14).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0xa49266, roughness: 0.48, metalness: 0.08 }),
-    );
-    wet.position.set(-40, -0.012, 606);
-    group.add(wet);
   }
 
-  // Expansive shimmering ocean wrapping ALL rugged natural coastlines (north, south, east, west & offshore islets)
+  // Land-excluded subdivided coastal ocean mesh: zero ocean triangles exist beneath inland landmasses, eliminating land/sea bleed at all distances!
   const waterNormal = T.makeWaterNormal(256);
-  waterNormal.repeat.set(960, 960);
+  waterNormal.repeat.set(1, 1);
+  const oceanGeo = (() => {
+    const INNER_HALF_OCEAN = WORLD_HALF + 800; // 12,800m
+    const OUTER_HALF_OCEAN = 22000;
+    const N = 192;
+    const step = (INNER_HALF_OCEAN * 2) / N;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let j = 0; j <= N; j++) {
+      const z = -INNER_HALF_OCEAN + j * step;
+      for (let i = 0; i <= N; i++) {
+        const x = -INNER_HALF_OCEAN + i * step;
+        positions.push(x, 0, z);
+        normals.push(0, 1, 0);
+        uvs.push(x / 42, z / 42);
+      }
+    }
+    const row = N + 1;
+    for (let j = 0; j < N; j++) {
+      const z0 = -INNER_HALF_OCEAN + j * step;
+      const z1 = z0 + step;
+      for (let i = 0; i < N; i++) {
+        const x0 = -INNER_HALF_OCEAN + i * step;
+        const x1 = x0 + step;
+        if (!shouldIncludeOceanQuad(x0, z0, x1, z1, 160)) continue;
+        const a = j * row + i;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    // Outer open-sea horizon frame extending seamlessly from ±12.8km out to ±22km
+    const addSeaStrip = (x0: number, z0: number, x1: number, z1: number) => {
+      const base = positions.length / 3;
+      const pts: [number, number][] = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]];
+      for (const [px, pz] of pts) {
+        positions.push(px, 0, pz);
+        normals.push(0, 1, 0);
+        uvs.push(px / 42, pz / 42);
+      }
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    };
+    const I = INNER_HALF_OCEAN, O = OUTER_HALF_OCEAN;
+    addSeaStrip(-O, -O, O, -I);  // Far North sea
+    addSeaStrip(-O, I, O, O);    // Far South sea
+    addSeaStrip(-O, -I, -I, I);  // Far West sea
+    addSeaStrip(I, -I, O, I);    // Far East sea
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(indices);
+    g.computeBoundingSphere();
+    return g;
+  })();
   const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(38000, 38000).rotateX(-Math.PI / 2),
+    oceanGeo,
     new THREE.MeshPhysicalMaterial({
       color: 0x137ca0, roughness: 0.16, metalness: 0.20, clearcoat: 0.32, clearcoatRoughness: 0.18,
       normalMap: waterNormal, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 1.05,
+      polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 0.5,
     }),
   );
-  ocean.position.set(0, -0.42, 0);
+  ocean.position.set(0, OCEAN_WATER_Y, 0);
   group.add(ocean);
 
   // Distant mountain silhouette peaks ringing the far 15-mile northern/eastern/western horizon
@@ -401,18 +533,18 @@ export function buildCity(): CityData {
   for (let k = 0; k <= NB; k++)
     for (let l = 0; l < NB; l++) {
       const x = roadLine(k), z0 = roadLine(l) + RW, z1 = roadLine(l + 1) - RW;
-      roadG.push(flat(x - RW, z0, x + RW, z1, 0.01, (px, pz) => [(px - (x - RW)) / ROAD_W, (pz - z0) / T.ROAD_TILE_LEN]));
+      roadG.push(flat(x - RW, z0, x + RW, z1, 0.02, (px, pz) => [(px - (x - RW)) / ROAD_W, (pz - z0) / T.ROAD_TILE_LEN]));
     }
   for (let l = 0; l <= NB; l++)
     for (let k = 0; k < NB; k++) {
       const z = roadLine(l), x0 = roadLine(k) + RW, x1 = roadLine(k + 1) - RW;
-      roadG.push(flat(x0, z - RW, x1, z + RW, 0.01, (px, pz) => [(pz - (z - RW)) / ROAD_W, (px - x0) / T.ROAD_TILE_LEN]));
+      roadG.push(flat(x0, z - RW, x1, z + RW, 0.02, (px, pz) => [(pz - (z - RW)) / ROAD_W, (px - x0) / T.ROAD_TILE_LEN]));
     }
   for (let k = 0; k <= NB; k++)
     for (let l = 0; l <= NB; l++) {
       const x = roadLine(k), z = roadLine(l);
-      interG.push(flat(x - RW, z - RW, x + RW, z + RW, 0.012, (px, pz) => [(px - (x - RW)) / ROAD_W, (pz - (z - RW)) / ROAD_W]));
-      const y = 0.03;
+      interG.push(flat(x - RW, z - RW, x + RW, z + RW, 0.024, (px, pz) => [(px - (x - RW)) / ROAD_W, (pz - (z - RW)) / ROAD_W]));
+      const y = 0.055;
       if (k < NB) xwG.push(flat(x + 11, z - RW, x + 14, z + RW, y, (px, pz) => [(px - (x + 11)) / 3, (pz - (z - RW)) / ROAD_W]));
       if (k > 0) xwG.push(flat(x - 14, z - RW, x - 11, z + RW, y, (px, pz) => [(px - (x - 14)) / 3, (pz - (z - RW)) / ROAD_W]));
       if (l < NB) xwG.push(flat(x - RW, z + 11, x + RW, z + 14, y, (px, pz) => [(pz - (z + 11)) / 3, (px - (x - RW)) / ROAD_W]));
@@ -430,13 +562,13 @@ export function buildCity(): CityData {
   for (let k = 0; k <= NB; k++) mapRects.push({ x0: roadLine(k) - RW, z0: -HALF - RW, x1: roadLine(k) + RW, z1: HALF + RW, c: '#2a2d33' });
   for (let l = 0; l <= NB; l++) mapRects.push({ x0: -HALF - RW, z0: roadLine(l) - RW, x1: HALF + RW, z1: roadLine(l) + RW, c: '#2a2d33' });
 
-  // Open outer sidewalk ring around the core city (NO enclosing perimeter walls — seamless transition into the 10km world!)
+  // Open outer sidewalk ring around the core city (vertical curb walls without coplanar top caps — zero z-fighting!)
   {
     const o = HALF + 10, e = HALF + 16;
     const strips: [number, number, number, number][] = [[-e, -e, e, -o], [-e, o, e, e], [-e, -o, -o, o], [o, -o, e, o]];
     for (const [x0, z0, x1, z1] of strips) {
       batch.add('g_sidewalk', flat(x0, z0, x1, z1, SIDEWALK_Y, (px, pz) => [px / 4, pz / 4]));
-      batch.add('prop', box(x1 - x0, 0.15, z1 - z0, (x0 + x1) / 2, 0, (z0 + z1) / 2, 0x9a9a96));
+      batch.add('prop', curbFrame(x0, z0, x1, z1, -0.18, SIDEWALK_Y, 0x9a9a96));
     }
   }
 
@@ -449,12 +581,23 @@ export function buildCity(): CityData {
       const t = DISTRICTS[bj][bi];
       const ch = chunk(bx, bz);
       mapRects.push({ x0: bx - BLOCK_HALF, z0: bz - BLOCK_HALF, x1: bx + BLOCK_HALF, z1: bz + BLOCK_HALF, c: mapColors[t] ?? '#555' });
-      batch.add('prop', box(SLAB_W, 0.15, SLAB_W, bx, 0, bz, 0x9d9d99), ch);
-      batch.add('g_sidewalk', flat(bx - BLOCK_HALF, bz - BLOCK_HALF, bx + BLOCK_HALF, bz + BLOCK_HALF, SIDEWALK_Y, (px, pz) => [px / 4, pz / 4]), ch);
+      // Vertical curb walls + disjoint 4-strip sidewalk perimeter ring + disjoint inner pad (ZERO stacked coplanar planes!)
+      batch.add('prop', curbFrame(bx - BLOCK_HALF, bz - BLOCK_HALF, bx + BLOCK_HALF, bz + BLOCK_HALF, -0.18, SIDEWALK_Y, 0x9d9d99), ch);
+      for (const sw of ringFlat(
+        bx - BLOCK_HALF, bz - BLOCK_HALF, bx + BLOCK_HALF, bz + BLOCK_HALF,
+        bx - INNER_HALF, bz - INNER_HALF, bx + INNER_HALF, bz + INNER_HALF,
+        SIDEWALK_Y, (px, pz) => [px / 4, pz / 4],
+      )) {
+        batch.add('g_sidewalk', sw, ch);
+      }
       const innerMat = t === 'R' || t === 'P' ? 'g_grass' : t === 'I' || t === 'K' || t === 'S' || t === 'Y' ? 'g_asph' : 'conc';
-      const inner = (x0: number, z0: number, x1: number, z1: number, m = innerMat, y = 0.18) =>
+      const inner = (x0: number, z0: number, x1: number, z1: number, m = innerMat, y = SIDEWALK_Y) =>
         batch.add(m, flat(x0, z0, x1, z1, y, (px, pz) => [px / (m === 'g_grass' ? 6 : 4), pz / (m === 'g_grass' ? 6 : 4)]), ch);
-      inner(bx - INNER_HALF, bz - INNER_HALF, bx + INNER_HALF, bz + INNER_HALF);
+      // Blocks whose landmark function lays its own full-inner-pad plaza/asphalt skip the duplicate base inner slab!
+      const ownsFullInnerPad = t === 'V' || t === 'A' || t === 'L';
+      if (!ownsFullInnerPad) {
+        inner(bx - INNER_HALF, bz - INNER_HALF, bx + INNER_HALF, bz + INNER_HALF);
+      }
       const lotsOf = (cols: number, rows: number, gap: number) => splitLots(rng, cols, rows, gap).map((l) => shift(l, bx, bz));
       const styleMid = (): FacadeStyle => rng.pick(['brick', 'office', 'stone', 'apartment', 'brick']);
       switch (t) {
@@ -472,9 +615,9 @@ export function buildCity(): CityData {
           if (bi === 2 && bj === 4) {
             addFlagshipShop(ctx, bx - 18, bz - 10, 'grocery');
             addFlagshipShop(ctx, bx + 18, bz - 10, 'bikeshop');
-            batch.add('g_asph', flat(bx - 38, bz + 8, bx + 38, bz + 38, 0.19, (px, pz) => [px / 6, pz / 6]), ch);
+            batch.add('g_asph', flat(bx - 38, bz + 8, bx + 38, bz + 38, 0.21, (px, pz) => [px / 6, pz / 6]), ch);
             for (let sx = -26; sx <= 26; sx += 6.5) {
-              batch.add('prop', box(0.14, 0.03, 5.2, bx + sx, 0.21, bz + 26, 0xebedf0), ch);
+              batch.add('prop', box(0.14, 0.03, 5.2, bx + sx, 0.225, bz + 26, 0xebedf0), ch);
             }
             break;
           }
@@ -810,11 +953,14 @@ export function buildCity(): CityData {
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0x555555, toneMapped: false });
   const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, Math.max(1, ctx.lampBulbs.length));
   const glow = T.makeGlow();
-  const poolMat = new THREE.MeshBasicMaterial({ map: glow, color: 0xffcf8a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: glow, color: 0xffcf8a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
   const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2), poolMat, Math.max(1, ctx.lampBulbs.length));
   ctx.lampBulbs.forEach((b, i) => {
     bulbs.setMatrixAt(i, m4.makeTranslation(b.x, b.y, b.z));
-    const py = Math.max(0.035, groundHeight(b.x, b.z) + 0.035);
+    const py = Math.max(0.08, groundHeight(b.x, b.z) + 0.08);
     pools.setMatrixAt(i, m4.makeTranslation(b.x, py, b.z));
   });
   bulbs.frustumCulled = false;
@@ -1153,5 +1299,3 @@ function buildNaturalForestsAndBeaches(_b: Batcher, c: BCtx, rng: Rng) {
     addTree(c, rx, rz, kind, rng.range(0.95, 1.85));
   }
 }
-
-const SLAB_W = 94;

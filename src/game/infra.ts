@@ -52,16 +52,16 @@ function gantrySign(c: BCtx, axis: 'x' | 'z', x: number, y: number, z: number, s
 function straight(c: BCtx, axis: 'x' | 'z', fixed: number, a0: number, a1: number, skip: [number, number][], bridge = false) {
   const ch = c.chunk(axis === 'x' ? (a0 + a1) / 2 : fixed, axis === 'x' ? fixed : (a0 + a1) / 2);
   const len = a1 - a0, mid = (a0 + a1) / 2;
-  const yDeck = axis === 'z' ? H + 0.035 : H + 0.01;
+  const yDeck = H + 0.02;
   const deckGeo = new THREE.BoxGeometry(axis === 'x' ? len : W, 0.9, axis === 'x' ? W : len);
-  deckGeo.translate(axis === 'x' ? mid : fixed, H - 0.45, axis === 'x' ? fixed : mid);
+  deckGeo.translate(axis === 'x' ? mid : fixed, H - 0.53, axis === 'x' ? fixed : mid);
   c.b.add('prop', finish(deckGeo, CONC), ch);
   if (axis === 'x') c.b.add('road', flat(a0, fixed - W / 2, a1, fixed + W / 2, yDeck, (px, pz) => [(pz - fixed + W / 2) / W, px / 12]), ch);
   else c.b.add('road', flat(fixed - W / 2, a0, fixed + W / 2, a1, yDeck, (px, pz) => [(px - fixed + W / 2) / W, pz / 12]), ch);
   // lane paint (cleanly lifted above deck surface)
   const paint = (off: number, color: number) => {
-    if (axis === 'x') c.b.add('prop', box(len, 0.02, 0.22, mid, yDeck + 0.02, fixed + off, color), ch);
-    else c.b.add('prop', box(0.22, 0.02, len, fixed + off, yDeck + 0.02, mid, color), ch);
+    if (axis === 'x') c.b.add('prop', box(len, 0.025, 0.22, mid, yDeck + 0.03, fixed + off, color), ch);
+    else c.b.add('prop', box(0.22, 0.025, len, fixed + off, yDeck + 0.03, mid, color), ch);
   };
   paint(0, YEL); paint(-0.5, YEL); paint(-6, 0xdedede); paint(6, 0xdedede);
   // barriers + guardrails with openings for ramps/interchanges/bridge
@@ -267,7 +267,7 @@ function buildOuterHighways(c: BCtx) {
         const mx = hw.axis === 'x' ? sm : hw.fixed;
         const mz = hw.axis === 'x' ? hw.fixed : sm;
         const ch = c.chunk(mx, mz);
-        const y = Math.max(0.12, terrainHeightAt(mx, mz) + (hw.axis === 'z' ? 0.165 : 0.14));
+        const y = Math.max(0.18, terrainHeightAt(mx, mz) + 0.22);
 
         if (hw.axis === 'x') {
           c.b.add('road', flat(s0, hw.fixed - hw.halfW, s1, hw.fixed + hw.halfW, y, (px, pz) => [(pz - hw.fixed + hw.halfW) / hwW, px / 14]), ch);
@@ -324,9 +324,9 @@ function buildOuterHighways(c: BCtx) {
   // Lay crisp single-layer intersection aprons at every highway-to-highway crossing (zero overlapping stripes!)
   for (const cr of crossings) {
     const ch = c.chunk(cr.x, cr.z);
-    const y = Math.max(0.14, terrainHeightAt(cr.x, cr.z) + 0.18);
-    const pw = cr.halfWx + 2.2;
-    const pd = cr.halfWz + 2.2;
+    const y = Math.max(0.20, terrainHeightAt(cr.x, cr.z) + 0.24);
+    const pw = cr.halfWx + 2.0;
+    const pd = cr.halfWz + 2.0;
     c.b.add('inter', flat(cr.x - pw, cr.z - pd, cr.x + pw, cr.z + pd, y, (px, pz) => [(px - (cr.x - pw)) / (pw * 2), (pz - (cr.z - pd)) / (pd * 2)]), ch);
   }
 
@@ -338,18 +338,18 @@ function buildOuterHighways(c: BCtx) {
 function buildHighwayExits(c: BCtx) {
   for (const ex of HIGHWAY_EXITS) {
     const ch = c.chunk(ex.x, ex.z);
-    const y = Math.max(0.12, terrainHeightAt(ex.x, ex.z) + 0.15);
+    const y = Math.max(0.18, terrainHeightAt(ex.x, ex.z) + 0.22);
     // Overhead green interstate exit gantry 42m ahead of the off-ramp spur
     const gx = ex.axis === 'x' ? ex.x - 42 : ex.x;
     const gz = ex.axis === 'z' ? ex.z + 42 : ex.z;
     gantrySign(c, ex.axis, gx, y, gz, 30, ex.panelIdx);
 
-    // Paved off-ramp apron branching smoothly off the expressway shoulder
+    // Paved off-ramp apron branching smoothly off the expressway shoulder (starts cleanly at shoulder edge — zero overlap!)
     if (ex.axis === 'x') {
       const zStart = ex.z + ex.rampDir * 15;
       const zEnd = ex.z + ex.rampDir * 78;
       const z0 = Math.min(zStart, zEnd), z1 = Math.max(zStart, zEnd);
-      c.b.add('road', flat(ex.x - 14, z0, ex.x + 14, z1, y + 0.01, (px, pz) => [(px - (ex.x - 14)) / 28, pz / 12]), ch);
+      c.b.add('road', flat(ex.x - 14, z0, ex.x + 14, z1, y, (px, pz) => [(px - (ex.x - 14)) / 28, pz / 12]), ch);
       // Striped yellow/black gore chevron posts marking the exit split
       for (let k = 0; k < 4; k++) {
         c.b.add('prop', box(0.28, 1.3, 0.28, ex.x - 15.5 + k * 2.2, y, ex.z + ex.rampDir * (16 + k * 3.2), 0xfbbf24), ch);
@@ -359,7 +359,7 @@ function buildHighwayExits(c: BCtx) {
       const xStart = ex.x + ex.rampDir * 15;
       const xEnd = ex.x + ex.rampDir * 78;
       const x0 = Math.min(xStart, xEnd), x1 = Math.max(xStart, xEnd);
-      c.b.add('road', flat(x0, ex.z - 14, x1, ex.z + 14, y + 0.01, (px, pz) => [(pz - (ex.z - 14)) / 28, px / 12]), ch);
+      c.b.add('road', flat(x0, ex.z - 14, x1, ex.z + 14, y, (px, pz) => [(pz - (ex.z - 14)) / 28, px / 12]), ch);
       for (let k = 0; k < 4; k++) {
         c.b.add('prop', box(0.28, 1.3, 0.28, ex.x + ex.rampDir * (16 + k * 3.2), y, ex.z - 15.5 + k * 2.2, 0xfbbf24), ch);
       }
@@ -703,8 +703,8 @@ export function buildInfrastructure(c: BCtx) {
   // Crisp single-layer elevated corner junction slabs at all 4 ring corners (zero overlapping asphalt or guardrails!)
   for (const [cx, cz] of [[R.w, R.n], [R.e, R.n], [R.w, R.s], [R.e, R.s]] as [number, number][]) {
     const cCh = c.chunk(cx, cz);
-    c.b.add('prop', box(W, 0.9, W, cx, H - 0.9, cz, CONC), cCh);
-    c.b.add('inter', flat(cx - hwR, cz - hwR, cx + hwR, cz + hwR, H + 0.045, (px, pz) => [(px - (cx - hwR)) / W, (pz - (cz - hwR)) / W]), cCh);
+    c.b.add('prop', box(W, 0.9, W, cx, H - 0.98, cz, CONC), cCh);
+    c.b.add('inter', flat(cx - hwR, cz - hwR, cx + hwR, cz + hwR, H + 0.025, (px, pz) => [(px - (cx - hwR)) / W, (pz - (cz - hwR)) / W]), cCh);
   }
 
   // 4 smooth city access ramps onto the inner elevated ring

@@ -295,10 +295,10 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     if (lights.length < 12) lights.push([cx + x, y, cz + z]);
   };
 
-  // Distinct per-room flooring overlay (clean +0.012m above structural base slab — zero z-fighting!)
+  // Distinct per-room flooring overlay (clean +0.024m above structural base slab — zero z-fighting!)
   const addFloorFinish = (
     mat: 'intFloorWood' | 'intTile' | 'intMarble' | 'carpet' | 'carpet2',
-    x0: number, z0: number, x1: number, z1: number, col: number, scale = 2.2, y = FLOOR_Y + 0.012,
+    x0: number, z0: number, x1: number, z1: number, col: number, scale = 2.2, y = FLOOR_Y + 0.024,
   ) => {
     if (x1 - x0 < 0.05 || z1 - z0 < 0.05) return;
     c.b.add(

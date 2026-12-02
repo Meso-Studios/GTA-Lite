@@ -19,6 +19,7 @@ export const CORE_BLOCK_HALF = (CORE_P - CORE_ROAD_W) / 2; // 47
 export const CORE_SIDEWALK_Y = 0.16;
 export const CORE_PIER_X = -150;
 export const CORE_PIER_END = 705;
+export const OCEAN_WATER_Y = -0.42;
 
 export const clampVal = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 export const lerpVal = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -91,8 +92,8 @@ export const OUTER_HIGHWAYS: HighwayCorridor[] = [
   { id: 'belt-e', name: 'I-405 EASTERN BELTWAY',  route: 'I-405', axis: 'z', fixed: 5200, a0: -5220, a1: 1100, halfW: 15, elevated: false, height: 0.14 },
   // Northern National Parks Scenic Highway (links Redwood Crest NP <-> Mount Nova <-> Emerald Canyon NP)
   { id: 'parks-hw', name: 'HWY 18 NATIONAL PARKS SCENIC BYWAY', route: 'HWY 18', axis: 'x', fixed: -7800, a0: -8200, a1: 8200, halfW: 13, elevated: false, height: 0.14 },
-  // Pacific Coast Scenic Route 1 sweeping along Southwest Peninsula & Harbor Cove Village
-  { id: 'dune-s', name: 'ROUTE 1 PACIFIC COAST HWY', route: 'SR-1', axis: 'x', fixed: 2200, a0: -9200, a1: -1250, halfW: 13, elevated: false, height: 0.14 },
+  // Pacific Coast Scenic Route 1 sweeping along Southwest Peninsula & Harbor Cove Village (terminates on dry Sunset Cove overlook!)
+  { id: 'dune-s', name: 'ROUTE 1 PACIFIC COAST HWY', route: 'SR-1', axis: 'x', fixed: 2200, a0: -9200, a1: -1820, halfW: 13, elevated: false, height: 0.14 },
   // Coastal Connector linking West Beltway & Inner West Ring along Sunset Cove
   { id: 'coast-w', name: 'SUNSET COAST BOULEVARD', route: 'SR-1A', axis: 'x', fixed: 560, a0: -5200, a1: -652, halfW: 12, elevated: false, height: 0.14 },
   // Fort Nova Military Base Access Spur (from I-95 north to Fort Nova Main Gate)
@@ -417,8 +418,8 @@ export const COASTAL_ISLETS: readonly CoastalIslet[] = [
 
 export const BEACH_ZONES: readonly BeachZone[] = [
   { id: 'ocean_beach', name: 'OCEAN BEACH BOARDWALK', cx: -40, cz: 568, rx: 640, rz: 58, style: 'boardwalk' },
-  { id: 'sunset_cove', name: 'SUNSET COVE BEACH', cx: -1450, cz: 2250, rx: 520, rz: 620, style: 'cove' },
-  { id: 'emerald_cove', name: 'EMERALD COVE BEACH', cx: 3680, cz: 640, rx: 880, rz: 195, style: 'lagoon' },
+  { id: 'sunset_cove', name: 'SUNSET COVE BEACH', cx: -1450, cz: 1520, rx: 520, rz: 260, style: 'cove' },
+  { id: 'emerald_cove', name: 'EMERALD COVE BEACH', cx: 3680, cz: 460, rx: 880, rz: 260, style: 'lagoon' },
   { id: 'coral_point', name: 'CORAL POINT BEACH', cx: 5280, cz: 1620, rx: 720, rz: 340, style: 'headland' },
   { id: 'nova_keys_beach', name: 'NOVA KEYS WHITE SANDS', cx: 300, cz: 2740, rx: 380, rz: 155, style: 'island' },
   { id: 'pelican_beach', name: 'PELICAN KEY COVE', cx: 1080, cz: 1960, rx: 170, rz: 170, style: 'island' },
@@ -526,6 +527,60 @@ export function isOuterPerimeterOcean(x: number, z: number): boolean {
   return false;
 }
 
+/**
+ * Signed distance (meters) from the exact shoreline across the entire 15-mile coastal landmass & offshore islands:
+ *   > 0 : dry inland ground
+ *   = 0 : exact water's edge (matches isOceanAt 1:1)
+ *   < 0 : offshore open ocean
+ */
+export function signedCoastDistanceAt(x: number, z: number): number {
+  const isl = DECK.ISLAND;
+  const dxI = x - isl.cx;
+  const dzI = z - isl.cz;
+  const di = Math.hypot(dxI, dzI);
+  let best = islandRadiusAt(isl.r, Math.atan2(dzI, dxI), 0.4) - di;
+
+  for (let i = 0; i < COASTAL_ISLETS.length; i++) {
+    const it = COASTAL_ISLETS[i];
+    const dx = x - it.cx;
+    const dz = z - it.cz;
+    const d = Math.hypot(dx, dz);
+    const isletDist = islandRadiusAt(it.r, Math.atan2(dz, dx), 1.7 + i * 2.1) - d;
+    if (isletDist > best) best = isletDist;
+  }
+
+  const dSouth = coastlineZAt(x) - z;
+  const dWest = x - (-10950 + coastFbm(z, 3.1) * 480);
+  const dEast = (10950 + coastFbm(z, 5.2) * 510) - x;
+  const northEdge = -11150 + coastFbm(x, 1.9) * 380;
+  const dNorth = Math.abs(x) > 220 ? Math.min(z - -11480, z - northEdge) : z - -11480;
+  const dMain = Math.min(dSouth, dWest, dEast, dNorth);
+  return dMain > best ? dMain : best;
+}
+
+/** Smooth deep seafloor profile below OCEAN_WATER_Y so seabed never z-fights the ocean surface at distance. */
+export function oceanSeabedYAt(x: number, z: number): number {
+  const sd = signedCoastDistanceAt(x, z);
+  const offshore = Math.max(0, -sd);
+  return lerpVal(OCEAN_WATER_Y, -14.0, smoothVal(0, 240, offshore));
+}
+
+/**
+ * Returns true only if an ocean mesh quad touches ocean or lies within `margin` meters of a shoreline.
+ * Purely inland quads are omitted so the ocean plane can never bleed through inland terrain or flat city zones.
+ */
+export function shouldIncludeOceanQuad(x0: number, z0: number, x1: number, z1: number, margin = 140): boolean {
+  const xm = (x0 + x1) * 0.5;
+  const zm = (z0 + z1) * 0.5;
+  return (
+    signedCoastDistanceAt(x0, z0) <= margin ||
+    signedCoastDistanceAt(x1, z0) <= margin ||
+    signedCoastDistanceAt(x0, z1) <= margin ||
+    signedCoastDistanceAt(x1, z1) <= margin ||
+    signedCoastDistanceAt(xm, zm) <= margin
+  );
+}
+
 /** True if (x, z) is in the open ocean bay or rugged perimeter sea (non-land water). */
 export function isOceanAt(x: number, z: number): boolean {
   // Nova Keys Resort Island
@@ -619,45 +674,53 @@ export function farmCropFieldAt(x: number, z: number): { farm: FarmZone; plot: '
 
 /** Smooth continuous procedural terrain height for the 15 mi x 15 mi coastal region. Core city is 0. */
 export function terrainHeightAt(x: number, z: number): number {
-  // Core coastal city + beachfront stays flat at 0 so all buildings/roads/missions sit flush
-  if (Math.abs(x) <= 720 && z >= -720 && z <= 610) return 0;
-
-  // Nova Keys Island (southern ocean causeway destination)
+  // Nova Keys Island (southern ocean causeway destination) — exact shoreline transition at OCEAN_WATER_Y
   const isl = DECK.ISLAND;
   const dxI = x - isl.cx;
   const dzI = z - isl.cz;
   const di = Math.hypot(dxI, dzI);
   const islR = islandRadiusAt(isl.r, Math.atan2(dzI, dxI), 0.4);
-  if (di < islR + 70) {
-    const islandT = 1 - smoothVal(islR * 0.68, islR + 48, di);
-    const mound = Math.sin(x * 0.011) * Math.cos(z * 0.011) * 2.6 + 3.2;
-    return Math.max(-1.2, lerpVal(-1.2, mound, islandT));
+  if (di < islR) {
+    const inward = (islR - di) / Math.max(1, islR);
+    const mound = Math.sin(x * 0.011) * Math.cos(z * 0.011) * 2.4 + 3.4;
+    return lerpVal(OCEAN_WATER_Y, mound, smoothVal(0, 0.32, inward));
   }
 
-  // Offshore scenic islets
+  // Offshore scenic islets — exact shoreline transition at OCEAN_WATER_Y
   for (let i = 0; i < COASTAL_ISLETS.length; i++) {
     const it = COASTAL_ISLETS[i];
     const dx = x - it.cx;
     const dz = z - it.cz;
     const d = Math.hypot(dx, dz);
     const r = islandRadiusAt(it.r, Math.atan2(dz, dx), 1.7 + i * 2.1);
-    if (d < r + 55) {
-      const t = 1 - smoothVal(r * 0.35, r + 35, d);
-      const ridge = it.peakY * t + Math.sin(x * 0.025 + z * 0.02) * 1.2 * t;
-      return Math.max(-1.2, lerpVal(-1.2, ridge, smoothVal(r + 35, r * 0.72, d)));
+    if (d < r) {
+      const inward = (r - d) / Math.max(1, r);
+      const ridge = it.peakY * smoothVal(0, 0.72, inward) + Math.sin(x * 0.025 + z * 0.02) * 1.1 * inward;
+      return lerpVal(OCEAN_WATER_Y, Math.max(0.4, ridge), smoothVal(0, 0.28, inward));
     }
   }
 
-  if (isOceanAt(x, z)) return -1.2;
+  // Open ocean seabed slopes smoothly from OCEAN_WATER_Y at the coastline down to -14m deep seafloor
+  if (isOceanAt(x, z)) return oceanSeabedYAt(x, z);
+
+  // Core coastal city blocks stay dead-flat at 0; beachfront gently slopes into OCEAN_WATER_Y at exact coastlineZAt(x)
+  const coastZ = coastlineZAt(x);
+  if (Math.abs(x) <= 720 && z >= -720 && z <= coastZ) {
+    if (z <= 526) return 0;
+    const beachSpan = Math.max(24, coastZ - 526);
+    const shoreT = clampVal((z - 526) / beachSpan, 0, 1);
+    // Gentle flat dry beach down to surf line, then smooth dip into water level
+    return shoreT < 0.72 ? 0 : lerpVal(0, OCEAN_WATER_Y, smoothVal(0.72, 1.0, shoreT));
+  }
 
   // Smooth transition away from the flat coastal city core
   const dxCore = Math.max(0, Math.abs(x) - 720);
-  const dzCore = z < -720 ? -720 - z : z > 610 ? z - 610 : 0;
+  const dzCore = z < -720 ? -720 - z : z > 526 ? z - 526 : 0;
   const coreFade = smoothVal(0, 280, Math.hypot(dxCore, dzCore));
 
   // Flatten smoothly along all outer expressways & interchanges
   const hwDist = distToOuterHighway(x, z);
-  const hwFlatten = smoothVal(65, 165, hwDist);
+  const hwFlatten = smoothVal(85, 220, hwDist);
 
   // Flatten cleanly under San Nova International Airport (all 3 runways + terminal + connector)
   const ap = DECK.AIRPORT;
@@ -797,8 +860,7 @@ export function terrainHeightAt(x: number, z: number): number {
     }
   }
 
-  // Natural tapering down toward every rugged coastline & beach cove
-  const coastZ = coastlineZAt(x);
+  // Natural tapering down toward every rugged coastline & beach cove (meets OCEAN_WATER_Y cleanly at exact shore!)
   const distToSouthCoast = coastZ - z;
   if (distToSouthCoast < 230) {
     const beachSlope = smoothVal(0, 210, Math.max(0, distToSouthCoast));
@@ -813,7 +875,13 @@ export function terrainHeightAt(x: number, z: number): number {
     h *= smoothVal(0, 210, Math.max(0, edgeDist));
   }
 
-  return h * coreFade * hwFlatten * lmFlatten * apFlatten * mbFlatten * subFlatten * vilFlatten * gasFlatten * campFlatten * parkPlazaFlatten;
+  const landH = h * coreFade * hwFlatten * lmFlatten * apFlatten * mbFlatten * subFlatten * vilFlatten * gasFlatten * campFlatten * parkPlazaFlatten;
+  // Smooth shoreline ramp in the final 45m before water's edge so land never forms a hard cliff or floats over the sea
+  const nearShore = Math.min(Math.max(0, distToSouthCoast), Math.max(0, edgeDist));
+  if (nearShore < 48) {
+    return lerpVal(OCEAN_WATER_Y, landH, smoothVal(0, 48, nearShore));
+  }
+  return landH;
 }
 
 /** Surface normal approximation from terrainHeightAt (for vehicle pitch/roll on dunes/hills/mountains). */

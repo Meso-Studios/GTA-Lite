@@ -201,7 +201,18 @@ export function setVehicleRtx(enabled: boolean) {
 let glowTex: THREE.Texture | null = null;
 const beamMat = () => {
   if (!glowTex) glowTex = makeGlow();
-  return new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff1c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  return new THREE.MeshBasicMaterial({
+    map: glowTex,
+    color: 0xfff1c8,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
 };
 export const beamMaterial = beamMat();
 
@@ -214,8 +225,8 @@ function getVehicleShadowMat() {
       opacity: 0.78,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
   }
   return vehicleShadowMat;
@@ -684,13 +695,13 @@ function buildTwoWheeler(type: 'ebike' | 'motorcycle' | 'cruiser_moto', paint: n
   // Ground contact shadow + road headlight beam
   const vShadow = new THREE.Mesh(new THREE.PlaneGeometry(sp.W * 1.4, sp.L * 1.1), getVehicleShadowMat());
   vShadow.rotation.x = -Math.PI / 2;
-  vShadow.position.set(0, 0.032, 0);
-  vShadow.renderOrder = 1;
+  vShadow.position.set(0, 0.06, 0);
+  vShadow.renderOrder = 2;
   g.add(vShadow);
 
   const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 12), beamMaterial);
   beam.rotation.x = -Math.PI / 2;
-  beam.position.set(0, 0.06, sp.L / 2 + 5.5);
+  beam.position.set(0, 0.085, sp.L / 2 + 5.5);
   beam.visible = false;
   g.add(beam);
 
@@ -855,14 +866,14 @@ export function buildVehicle(type: VehicleType, paint: number, allowHeroSite = f
   // grounded underbody ambient-occlusion contact shadow
   const vShadow = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.24, L * 1.14), getVehicleShadowMat());
   vShadow.rotation.x = -Math.PI / 2;
-  vShadow.position.set(0, 0.032, 0);
-  vShadow.renderOrder = 1;
+  vShadow.position.set(0, 0.06, 0);
+  vShadow.renderOrder = 2;
   g.add(vShadow);
 
   // headlight beam on the road
   const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 15), beamMaterial);
   beam.rotation.x = -Math.PI / 2;
-  beam.position.set(0, 0.06, L / 2 + 6.5);
+  beam.position.set(0, 0.085, L / 2 + 6.5);
   beam.visible = false;
   g.add(beam);
 

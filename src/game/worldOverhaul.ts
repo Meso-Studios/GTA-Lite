@@ -402,32 +402,33 @@ function buildMilitaryBase(c: BCtx, rng: Rng) {
   const y0 = 0.04;
   c.places.military_base = { x: m.gateX + 180, z: m.gateZ };
 
-  // Massive Concrete Base Tarmac & Apron
+  // Massive Concrete Base Tarmac & Apron (clean vertical hierarchy: 0.02 concrete -> 0.09 apron/taxiways -> 0.10 road -> 0.16 runways)
   c.b.add('conc', flat(m.x0, m.z0, m.x1, m.z1, 0.02, (px, pz) => [px / 18, pz / 18]), ch);
   c.mapRects.push({ x0: m.x0, z0: m.z0, x1: m.x1, z1: m.z1, c: '#545d56' });
 
-  // Twin Military Tactical Runways (MIL-1 & MIL-2) + Cross Taxiways
+  // Twin Military Tactical Runways (MIL-1 at z=-920, MIL-2 at z=-1240) + Disjoint Cross Taxiways
   const milRunways = AIRPORT_RUNWAYS.filter((r) => r.military);
   for (const rwy of milRunways) {
     const rCh = c.chunk(rwy.cx, rwy.cz);
     const rx0 = rwy.cx - rwy.length / 2;
     const rx1 = rwy.cx + rwy.length / 2;
     const rw = rwy.width / 2;
-    c.b.add('runway', flat(rx0, rwy.cz - rw, rx1, rwy.cz + rw, 0.07, (px, pz) => [(pz - (rwy.cz - rw)) / rwy.width, (px - rx0) / 140]), rCh);
+    c.b.add('runway', flat(rx0, rwy.cz - rw, rx1, rwy.cz + rw, 0.16, (px, pz) => [(pz - (rwy.cz - rw)) / rwy.width, (px - rx0) / 140]), rCh);
     // Runway edge lights & arrestor cables
     for (let x = rx0 + 40; x <= rx1 - 40; x += 110) {
-      c.b.add('emit', box(0.45, 0.22, 0.45, x, 0.1, rwy.cz - rw - 0.8, 0xffe488), rCh);
-      c.b.add('emit', box(0.45, 0.22, 0.45, x, 0.1, rwy.cz + rw + 0.8, 0xffe488), rCh);
+      c.b.add('emit', box(0.45, 0.22, 0.45, x, 0.18, rwy.cz - rw - 0.8, 0xffe488), rCh);
+      c.b.add('emit', box(0.45, 0.22, 0.45, x, 0.18, rwy.cz + rw + 0.8, 0xffe488), rCh);
     }
     c.mapRects.push({ x0: rx0, z0: rwy.cz - rw, x1: rx1, z1: rwy.cz + rw, c: '#262b30' });
   }
-  // Taxiways linking MIL-1, MIL-2 and the Hardened Hangar Apron (z = -620)
-  c.b.add('g_asph', flat(6620, -680, 8380, -540, 0.05, (px, pz) => [px / 10, pz / 10]), ch);
+  // Taxiways linking MIL-1, MIL-2 and the Hardened Hangar Apron (disjoint segments stop cleanly at apron & runway edges!)
+  c.b.add('g_asph', flat(6620, -680, 8380, -540, 0.09, (px, pz) => [px / 10, pz / 10]), ch);
   for (const tx of [6850, 7500, 8150]) {
-    c.b.add('g_asph', flat(tx - 16, -1240, tx + 16, -540, 0.055, (px, pz) => [px / 8, pz / 8]), ch);
+    c.b.add('g_asph', flat(tx - 16, -897, tx + 16, -680, 0.09, (px, pz) => [px / 8, pz / 8]), ch);
+    c.b.add('g_asph', flat(tx - 16, -1220, tx + 16, -943, 0.09, (px, pz) => [px / 8, pz / 8]), ch);
   }
   // Main base interior boulevard from Gatehouse east across barracks/HQ
-  c.b.add('road', flat(m.x0 - 140, m.gateZ - 11, m.x1 - 120, m.gateZ + 11, 0.06, (px, pz) => [(pz - (m.gateZ - 11)) / 22, px / 12]), ch);
+  c.b.add('road', flat(m.x0 - 140, m.gateZ - 11, m.x1 - 120, m.gateZ + 11, 0.10, (px, pz) => [(pz - (m.gateZ - 11)) / 22, px / 12]), ch);
 
   // 4 Hardened Arched Concrete Fighter Hangars (open front facing runways at z = -520)
   for (let i = 0; i < 4; i++) {

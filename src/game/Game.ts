@@ -561,7 +561,7 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.35, 9800);
+    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.75, 8400);
     this.scene.add(this.camera);
 
     // True WebGL2 Screen-Space Ray-Tracing + Simulated DLSS 5 Reconstruction post-process pass
@@ -597,7 +597,7 @@ export class Game {
 
     // sky + dynamic Day/Sunset/Night/Flat HDR PMREM environments (active on all devices!)
     this.skyMat = skyMaterial();
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(8600, 32, 16), this.skyMat);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(7600, 32, 16), this.skyMat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
@@ -4470,6 +4470,18 @@ export class Game {
     }
     const eCosP = Math.cos(effPitch), eSinP = Math.sin(effPitch);
     const eFx = Math.sin(effYaw), eFz = Math.cos(effYaw);
+    // Adaptive near/far frustum: maximizes 24-bit depth precision while never clipping the player's body near walls
+    const camToPlayer = Math.hypot(cx - p.x, cy - (p.y + 1.35), cz - p.z);
+    const desiredNear = this.interior
+      ? 0.22
+      : (isHoodFp || this.scope ? 0.24 : Math.max(0.22, Math.min(0.55, camToPlayer * 0.28)));
+    const desiredFar = this.interior ? 2800 : 8400;
+    if (Math.abs(this.camera.near - desiredNear) > 0.01 || Math.abs(this.camera.far - desiredFar) > 1) {
+      this.camera.near = desiredNear;
+      this.camera.far = desiredFar;
+      this.camera.updateProjectionMatrix();
+    }
+    this.sky.scale.setScalar(this.interior ? 0.28 : 1.0);
     this.camera.position.set(cx, cy, cz);
     this.sky.position.set(cx, 0, cz);
     this.camDir.set(eFx * eCosP, -eSinP, eFz * eCosP);
