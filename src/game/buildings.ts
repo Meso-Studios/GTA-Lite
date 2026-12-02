@@ -1,7 +1,7 @@
 // Building generators (all merged into batches via the Batcher).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Batcher, Collector, box, cone, curbFrame, cyl, finish, flat, gable, place, ringFlat, sign, sph, walls } from './geo';
+import { Batcher, Collector, box, cone, curbFrame, cyl, finish, flat, gable, hipRoof, place, ringFlat, sign, sph, walls } from './geo';
 import {
   DECK,
   INNER_HALF,
@@ -15,7 +15,7 @@ import {
 import { BAY, FLOOR_H, FacadeStyle, signUV } from './textures';
 import { STORES, StoreDef } from './stores';
 import { World } from './world';
-import type { RooftopAnchor } from './skydiving';
+import type { BalconyAnchor, RooftopAnchor } from './skydiving';
 
 export interface MapRect { x0: number; z0: number; x1: number; z1: number; c: string }
 export interface Place { x: number; z: number; y?: number; yaw?: number; r?: number }
@@ -27,6 +27,8 @@ export interface Door {
   yaw: number;
   name: string;
   isRoofAccess?: boolean;
+  isBalconyAccess?: boolean;
+  balconyFloorIdx?: number;
   rooftop?: RooftopAnchor;
   kind:
     | 'shop'
@@ -71,9 +73,10 @@ export interface BCtx {
 
 /** Allocates the next unique GTA-6 / Leonida store, prioritizing unused stores matching the neighborhood district. */
 export function allocateStore(c: BCtx, preferredDistrict?: StoreDef['district']): StoreDef {
+  const isReservedLandmark = (s: StoreDef) => s.doorKind === 'cathedral' || s.doorKind === 'casino';
   if (preferredDistrict) {
     for (let i = 16; i < STORES.length; i++) {
-      if (!c.storeUsed.has(i) && STORES[i].district === preferredDistrict) {
+      if (!c.storeUsed.has(i) && !isReservedLandmark(STORES[i]) && STORES[i].district === preferredDistrict) {
         c.storeUsed.add(i);
         return STORES[i];
       }
@@ -82,14 +85,14 @@ export function allocateStore(c: BCtx, preferredDistrict?: StoreDef['district'])
   // Pick any remaining unused store so all 320+ unique brands appear across the city
   for (let i = 8; i < STORES.length; i++) {
     const idx = ((c.storeCursor + i) % (STORES.length - 8)) + 8;
-    if (!c.storeUsed.has(idx)) {
+    if (!c.storeUsed.has(idx) && !isReservedLandmark(STORES[idx])) {
       c.storeUsed.add(idx);
       c.storeCursor = (idx + 1) % STORES.length;
       return STORES[idx];
     }
   }
   const fallback = STORES[8 + (c.storeCursor++ % (STORES.length - 8))];
-  return fallback;
+  return isReservedLandmark(fallback) ? STORES[8] : fallback;
 }
 
 export function doorKind(name: string): Door['kind'] {
@@ -128,7 +131,6 @@ const TINTS: Record<FacadeStyle, number[]> = {
 };
 const SHELLS = [0xffffff, 0xffd9b0, 0xbfd9ff, 0xd9ffd0, 0xf5c8c8, 0xe0e0e0, 0xc8d8ff];
 const AWNINGS = [0xc0392b, 0x2471a3, 0x1e8449, 0xd68910, 0x7d3c98, 0x17202a, 0xe8e8e8];
-const HOUSE_ROOFS = [0x8a3b2b, 0x5a4a40, 0x3b3f48, 0x6b2d2d, 0x4a5058, 0x70513a];
 const CONTAINERS = [0xb03a2e, 0x1f618d, 0x1e8449, 0xd68910, 0x7d3c98, 0x808b96, 0xcb4335, 0x2e4053];
 
 export const FACES = [
@@ -292,8 +294,9 @@ function awning(c: BCtx, cx: number, cz: number, w: number, d: number, f: number
 function roofStuff(c: BCtx, cx: number, cz: number, w: number, d: number, y: number, kind: 'small' | 'big' | 'tower' | 'none', heli = false) {
   const ch = c.chunk(cx, cz);
   const r = c.rng;
+  // Separate roof membrane (y + 0.40) from concrete cap box (top at y + 0.34) by 6cm to prevent any rooftop z-fighting
   c.b.add('roof', flat(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, y + 0.4, (px, pz) => [px / 5, pz / 5]), ch);
-  c.b.add('prop', box(w + 0.1, 0.4, d + 0.1, cx, y, cz, 0x9a9a98), ch);
+  c.b.add('prop', box(w + 0.1, 0.34, d + 0.1, cx, y, cz, 0x9a9a98), ch);
   // parapet
   const t = 0.35, hgt = 1.0;
   c.b.add('prop', box(w + 0.2, hgt, t, cx, y + 0.4, cz + d / 2 - t / 2 + 0.05, 0xb5b1a8), ch);
@@ -307,7 +310,7 @@ function roofStuff(c: BCtx, cx: number, cz: number, w: number, d: number, y: num
     if (heli && Math.hypot(px - cx, pz - cz) < 7) continue;
     const s = r.range(0.8, 1.4);
     c.b.add('propMetal', box(2 * s, 1.2 * s, 1.5 * s, px, y + 0.4, pz, 0xaab0b5, r.range(0, 3)), ch);
-    c.b.add('prop', cyl(0.5 * s, 0.5 * s, 0.1, px, y + 1.6 * s, pz, 0x222222, 10), ch);
+    c.b.add('prop', cyl(0.5 * s, 0.5 * s, 0.1, px, y + 0.4 + 1.2 * s, pz, 0x222222, 10), ch);
   }
   if (kind !== 'small' && w > 9 && d > 9 && !heli) {
     const px = cx + r.range(-w / 4, w / 4), pz = cz + r.range(-d / 4, d / 4);
@@ -327,11 +330,12 @@ function roofStuff(c: BCtx, cx: number, cz: number, w: number, d: number, y: num
     c.b.add('red', sph(0.25, px, y + 0.4 + h, pz, 0xff2a2a), ch);
   }
   if (heli) {
-    c.b.add('prop', cyl(7, 7, 0.15, cx, y + 0.4, cz, 0x3a3d42, 20), ch);
-    c.b.add('prop', cyl(6, 6, 0.17, cx, y + 0.4, cz, 0x2d3035, 20), ch);
-    c.b.add('prop', box(0.7, 0.19, 5, cx - 1.8, y + 0.4, cz, 0xf4d03f), ch);
-    c.b.add('prop', box(0.7, 0.19, 5, cx + 1.8, y + 0.4, cz, 0xf4d03f), ch);
-    c.b.add('prop', box(4, 0.19, 0.7, cx, y + 0.4, cz, 0xf4d03f), ch);
+    // Strictly stacked non-coplanar helipad layers (zero z-fighting from high altitude)
+    c.b.add('prop', cyl(7, 7, 0.10, cx, y + 0.41, cz, 0x3a3d42, 20), ch);
+    c.b.add('prop', cyl(6, 6, 0.06, cx, y + 0.51, cz, 0x2d3035, 20), ch);
+    c.b.add('prop', box(0.7, 0.04, 5, cx - 1.8, y + 0.57, cz, 0xf4d03f), ch);
+    c.b.add('prop', box(0.7, 0.04, 5, cx + 1.8, y + 0.57, cz, 0xf4d03f), ch);
+    c.b.add('prop', box(2.9, 0.04, 0.7, cx, y + 0.57, cz, 0xf4d03f), ch);
   }
 }
 
@@ -593,10 +597,12 @@ export function addBuilding(c: BCtx, o: BOpts) {
         }
       }
 
-      // 5d. Multi-bay projecting 3D balconies with guardrails on apartment buildings
+      // 5d. Multi-bay projecting 3D balconies with guardrails on apartment buildings (skip primary walkable balcony face for fl=1..2)
+      const primaryAptFace = [0, 1, 2, 3].find((q) => ((o.faces ?? 15) & [1, 2, 4, 8][q]) !== 0) ?? 0;
       if (style === 'apartment' && floors >= 3 && y0 === 0) {
         const balFlMax = Math.min(floors - 1, 7);
         for (let fl = 1; fl <= balFlMax; fl += 2) {
+          if (floors >= 4 && !o.noCollide && f === primaryAptFace && (fl === 1 || fl === 2)) continue;
           for (let b = 0; b < bays; b += 2) {
             const u = -fi.len / 2 + (b + 0.5) * (fi.len / bays);
             const bx = fi.px + tx * u + fi.nx * 0.64;
@@ -674,6 +680,98 @@ export function addBuilding(c: BCtx, o: BOpts) {
           isRoofAccess: true,
           rooftop: buildingRooftop,
         });
+
+        // Build REAL walkable projecting exterior balconies on Floors 2 & 3 so apartment residents look out over live San Nova!
+        const aptFace = [0, 1, 2, 3].find((q) => ((o.faces ?? 15) & [1, 2, 4, 8][q]) !== 0) ?? 0;
+        const fiBal = faceInfo(cx, cz, w, d, aptFace);
+        const bw = Math.min(7.4, Math.max(4.4, fiBal.len * 0.62));
+        const bd = 2.6;
+        const aptBalconies: BalconyAnchor[] = [];
+        for (const fl of [1, 2]) {
+          if (fl >= floors) continue;
+          const by = y0 + fl * FLOOR_H;
+          const deckTop = by + 0.28;
+          const midX = fiBal.px + fiBal.nx * (bd * 0.5);
+          const midZ = fiBal.pz + fiBal.nz * (bd * 0.5);
+          // Non-coplanar structural concrete slab + warm travertine deck tile
+          c.b.add('prop', box(bw, 0.20, bd, midX, by, midZ, 0xd8d2c6, fiBal.yaw), ch);
+          c.b.add('wood', box(bw - 0.16, 0.08, bd - 0.14, midX, by + 0.20, midZ, 0xb88b5a, fiBal.yaw), ch);
+          // Tempered glass + dark steel outer & side railings
+          const outX = fiBal.px + fiBal.nx * (bd - 0.08);
+          const outZ = fiBal.pz + fiBal.nz * (bd - 0.08);
+          c.b.add('glass', box(bw - 0.12, 0.96, 0.07, outX, deckTop + 0.04, outZ, 0xa8dcf4, fiBal.yaw), ch);
+          c.b.add('propMetal', box(bw + 0.06, 0.08, 0.10, outX, deckTop + 1.02, outZ, 0x262c34, fiBal.yaw), ch);
+          // Sliding patio glass door frame on the building facade
+          const dFrameX = fiBal.px + fiBal.nx * 0.08;
+          const dFrameZ = fiBal.pz + fiBal.nz * 0.08;
+          c.b.add('propMetal', box(2.4, 2.35, 0.14, dFrameX, deckTop, dFrameZ, 0x2c3440, fiBal.yaw), ch);
+          c.b.add('glass', box(2.1, 2.15, 0.06, fiBal.px + fiBal.nx * 0.14, deckTop + 0.06, fiBal.pz + fiBal.nz * 0.14, 0x8cc8e6, fiBal.yaw), ch);
+          // Side rails & stanchions
+          const txb = -fiBal.nz;
+          const tzb = fiBal.nx;
+          for (const bs of [-bw * 0.48, bw * 0.48]) {
+            c.b.add('propMetal', box(0.08, 1.06, 0.08, outX + txb * bs, deckTop, outZ + tzb * bs, 0x262c34, fiBal.yaw), ch);
+            c.b.add('glass', box(0.07, 0.96, bd - 0.12, midX + txb * bs, deckTop + 0.04, midZ + tzb * bs, 0xa8dcf4, fiBal.yaw), ch);
+            c.b.add('propMetal', box(0.08, 0.08, bd, midX + txb * bs, deckTop + 1.02, midZ + tzb * bs, 0x262c34, fiBal.yaw), ch);
+          }
+          // World axis-aligned bounding box for balcony deck & perimeter safety rails
+          const isNS = fiBal.nz !== 0;
+          const minX = isNS ? midX - bw / 2 : Math.min(fiBal.px, fiBal.px + fiBal.nx * bd);
+          const maxX = isNS ? midX + bw / 2 : Math.max(fiBal.px, fiBal.px + fiBal.nx * bd);
+          const minZ = isNS ? Math.min(fiBal.pz, fiBal.pz + fiBal.nz * bd) : midZ - bw / 2;
+          const maxZ = isNS ? Math.max(fiBal.pz, fiBal.pz + fiBal.nz * bd) : midZ + bw / 2;
+          c.world.addBox(minX, maxX, minZ, maxZ, deckTop, 'balcony_deck', by - 0.05);
+          // Outer railing & 2 side railing colliders so player walks safely on the exterior balcony
+          if (fiBal.nz > 0) {
+            c.world.addBox(minX, maxX, maxZ - 0.24, maxZ + 0.08, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(minX - 0.08, minX + 0.22, minZ, maxZ, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(maxX - 0.22, maxX + 0.08, minZ, maxZ, deckTop + 1.25, 'rooftop_fence', deckTop);
+          } else if (fiBal.nz < 0) {
+            c.world.addBox(minX, maxX, minZ - 0.08, minZ + 0.24, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(minX - 0.08, minX + 0.22, minZ, maxZ, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(maxX - 0.22, maxX + 0.08, minZ, maxZ, deckTop + 1.25, 'rooftop_fence', deckTop);
+          } else if (fiBal.nx > 0) {
+            c.world.addBox(maxX - 0.24, maxX + 0.08, minZ, maxZ, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(minX, maxX, minZ - 0.08, minZ + 0.22, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(minX, maxX, maxZ - 0.22, maxZ + 0.08, deckTop + 1.25, 'rooftop_fence', deckTop);
+          } else {
+            c.world.addBox(minX - 0.08, minX + 0.24, minZ, maxZ, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(minX, maxX, minZ - 0.08, minZ + 0.22, deckTop + 1.25, 'rooftop_fence', deckTop);
+            c.world.addBox(minX, maxX, maxZ - 0.22, maxZ + 0.08, deckTop + 1.25, 'rooftop_fence', deckTop);
+          }
+          const spawnX = fiBal.px + fiBal.nx * (bd * 0.52);
+          const spawnZ = fiBal.pz + fiBal.nz * (bd * 0.52);
+          const doorX = fiBal.px + fiBal.nx * 0.55;
+          const doorZ = fiBal.pz + fiBal.nz * 0.55;
+          aptBalconies.push({
+            floorIndex: fl,
+            floorLabel: `${fl + 1}F · Exterior Apartment Balcony`,
+            x: spawnX,
+            y: deckTop,
+            z: spawnZ,
+            yaw: fiBal.yaw,
+            doorX,
+            doorZ,
+            minX,
+            maxX,
+            minZ,
+            maxZ,
+          });
+          c.doors.push({
+            x: doorX,
+            y: deckTop,
+            z: doorZ,
+            yaw: fiBal.yaw,
+            name: shopName,
+            kind: 'apartment',
+            isBalconyAccess: true,
+            balconyFloorIdx: fl,
+            rooftop: buildingRooftop,
+          });
+        }
+        if (buildingRooftop && aptBalconies.length > 0) {
+          buildingRooftop.balconies = aptBalconies;
+        }
       }
     }
   }
@@ -715,119 +813,550 @@ export function buildingInLot(c: BCtx, lot: Lot, o: Omit<BOpts, 'cx' | 'cz' | 'w
   return addBuilding(c, { ...o, cx, cz, w, d, faces: lot.faces });
 }
 
+/** Sunlit urban pocket plaza / courtyard breaking up rigid city blocks with stone pavers, fountain, cafe umbrellas & mature trees. */
+export function addUrbanPocketPlaza(c: BCtx, lot: Lot) {
+  const r = c.rng;
+  const cx = (lot.x0 + lot.x1) / 2;
+  const cz = (lot.z0 + lot.z1) / 2;
+  const w = Math.max(12, lot.x1 - lot.x0 - 2);
+  const d = Math.max(12, lot.z1 - lot.z0 - 2);
+  const ch = c.chunk(cx, cz);
+
+  // Warm travertine/stone paver plaza base + low stone perimeter planter walls
+  c.b.add('conc', flat(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, 0.22, (x, z) => [x / 3.2, z / 3.2], 0xdcd4c4), ch);
+  // Central decorative stone fountain or sculptural water basin
+  const fr = Math.min(w, d) * 0.17;
+  c.b.add('prop', cyl(fr + 0.45, fr + 0.55, 0.62, cx, 0.22, cz, 0xcac2b4, 14), ch);
+  c.b.add('pool', cyl(fr, fr, 0.48, cx, 0.24, cz, 0x38b8dc, 14), ch);
+  c.b.add('prop', cyl(fr * 0.36, fr * 0.48, 1.35, cx, 0.24, cz, 0xd4ccc0, 12), ch);
+  c.b.add('prop', cyl(fr * 0.62, fr * 0.28, 0.32, cx, 1.48, cz, 0xdcd4c8, 12), ch);
+  c.world.addCircle(cx, cz, fr + 0.55, 1.8, 'fountain');
+
+  // Corner landscaped planter beds with mature shade trees
+  const px = w * 0.34, pz = d * 0.34;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const bx = cx + sx * px, bz = cz + sz * pz;
+    c.b.add('prop', box(4.4, 0.48, 4.4, bx, 0.22, bz, 0xb8aea0), ch);
+    c.b.add('g_grass', flat(bx - 1.9, bz - 1.9, bx + 1.9, bz + 1.9, 0.71, (x, z) => [x / 3, z / 3]), ch);
+    addTree(c, bx, bz, r.pick([0, 1, 3]), 0.92, true);
+  }
+
+  // Wooden benches & shaded outdoor cafe tables with umbrellas
+  const umbCols = [0xc0392b, 0x1f6d8a, 0x2a7b4f, 0xd48a28, 0xe8dfd0];
+  for (const [ox, oz] of [[-w * 0.24, 0], [w * 0.24, 0], [0, -d * 0.26], [0, d * 0.26]]) {
+    const tx = cx + ox, tz = cz + oz;
+    if (Math.abs(ox) > 1) {
+      // Cafe bistro table + umbrella + 2 chairs
+      c.b.add('propMetal', cyl(0.05, 0.08, 0.76, tx, 0.22, tz, 0x2a3038, 6), ch);
+      c.b.add('wood', cyl(0.68, 0.68, 0.07, tx, 0.96, tz, 0x9c6e44, 10), ch);
+      c.b.add('propMetal', cyl(0.035, 0.04, 2.35, tx, 0.98, tz, 0x383e46, 6), ch);
+      c.b.add('prop', cone(1.45, 0.58, tx, 2.85, tz, r.pick(umbCols), 8), ch);
+      for (const cs of [-0.95, 0.95]) {
+        c.b.add('wood', box(0.46, 0.06, 0.46, tx + cs, 0.66, tz, 0x8b5e36), ch);
+        c.b.add('propMetal', box(0.42, 0.44, 0.42, tx + cs, 0.22, tz, 0x2c323a), ch);
+      }
+    } else {
+      // Slatted teak & cast-iron park bench
+      c.b.add('wood', box(2.2, 0.08, 0.52, tx, 0.68, tz, 0x8d5e34), ch);
+      c.b.add('wood', box(2.2, 0.44, 0.08, tx, 0.74, tz + (oz > 0 ? 0.22 : -0.22), 0x8d5e34), ch);
+      for (const ls of [-0.92, 0.92]) c.b.add('propMetal', box(0.12, 0.46, 0.5, tx + ls, 0.22, tz, 0x262c34), ch);
+    }
+  }
+  pushRect(c, cx, cz, w, d, '#7a9668');
+}
+
 export function addTower(c: BCtx, lot: Lot, floors: number) {
   const r = c.rng;
   const lw = lot.x1 - lot.x0, ld = lot.z1 - lot.z0;
   const cx = (lot.x0 + lot.x1) / 2, cz = (lot.z0 + lot.z1) / 2;
+  const ch = c.chunk(cx, cz);
+  const archetype = r.int(0, 4); // 5 distinct non-boxy skyline silhouettes!
   const podF = r.int(3, 4);
-  const podium = addBuilding(c, { cx, cz, w: lw, d: ld, floors: podF, style: 'stone', store: true, faces: lot.faces, roof: 'none', district: 'downtown' });
-  // shaft tiers
-  const shaftStyle: FacadeStyle = r.pick(['glass', 'glass', 'glass', 'office', 'office', 'stone']);
+
+  // Archetype 2: L-Shaped Corner-Plaza Tower (carves an open sunlit street-level pocket plaza on the front corner!)
+  if (archetype === 2 && lw >= 24 && ld >= 24) {
+    const plazaW = lw * 0.42, plazaD = ld * 0.42;
+    const pSignX = r.chance(0.5) ? 1 : -1;
+    const pSignZ = (lot.faces & 1) ? 1 : -1;
+    const mainW = lw * 0.66, mainD = ld * 0.66;
+    const mcx = cx - pSignX * (lw - mainW) * 0.46;
+    const mcz = cz - pSignZ * (ld - mainD) * 0.46;
+    const pod = addBuilding(c, { cx: mcx, cz: mcz, w: mainW, d: mainD, floors: podF, style: 'stone', store: true, faces: lot.faces, roof: 'none', district: 'downtown' });
+    // Secondary wing forming an L-massing
+    const wingW = lw * 0.48, wingD = ld * 0.44;
+    const wcx = cx + pSignX * (lw - wingW) * 0.46;
+    const wcz = cz - pSignZ * (ld - wingD) * 0.46;
+    addBuilding(c, { cx: wcx, cz: wcz, w: wingW, d: wingD, floors: Math.max(6, Math.round(floors * 0.45)), style: 'office', tint: 0xe6ecf2, faces: lot.faces, roof: 'small', district: 'downtown' });
+    // Tall slender glass shaft rising from main wing
+    const shaftHFl = Math.max(10, floors - podF);
+    const sw = Math.max(BAY * 3, pod.w - 3.5), sd = Math.max(BAY * 3, pod.d - 3.5);
+    addBuilding(c, { cx: mcx, cz: mcz, w: sw, d: sd, floors: shaftHFl, style: 'glass', tint: r.pick(TINTS.glass), y0: podF * FLOOR_H, roof: 'tower', heli: r.chance(0.28), noCollide: true });
+    const topY = (podF + shaftHFl) * FLOOR_H;
+    c.b.add('propMetal', box(sw + 0.8, 0.5, sd + 0.8, mcx, topY - 0.1, mcz, 0x2c3846), ch);
+    c.b.add('emit', box(sw * 0.9, 0.25, sd * 0.9, mcx, topY + 0.4, mcz, 0x4ae0ff), ch);
+    // Sunlit street-level corner plaza with trees, fountain & stone paving!
+    const px = cx + pSignX * (lw * 0.5 - plazaW * 0.52);
+    const pz = cz + pSignZ * (ld * 0.5 - plazaD * 0.52);
+    c.b.add('conc', flat(px - plazaW / 2, pz - plazaD / 2, px + plazaW / 2, pz + plazaD / 2, 0.22, (x, z) => [x / 3, z / 3], 0xded6c8), ch);
+    c.b.add('prop', cyl(2.2, 2.4, 0.56, px, 0.22, pz, 0xcac2b4, 12), ch);
+    c.b.add('pool', cyl(1.8, 1.8, 0.45, px, 0.25, pz, 0x3ac2e6, 12), ch);
+    addTree(c, px - pSignX * (plazaW * 0.28), pz + pSignZ * (plazaD * 0.22), r.pick([0, 3]), 0.95, true);
+    c.world.addBox(mcx - pod.w / 2, mcx + pod.w / 2, mcz - pod.d / 2, mcz + pod.d / 2, topY);
+    return;
+  }
+
+  const podium = addBuilding(c, { cx, cz, w: lw, d: ld, floors: podF, style: r.pick(['stone', 'stone', 'office']), store: true, faces: lot.faces, roof: 'none', district: 'downtown' });
+  const shaftStyle: FacadeStyle = r.pick(['glass', 'glass', 'glass', 'office', 'stone']);
   const tint = r.pick(TINTS[shaftStyle]);
-  let w = podium.w - 6, d = podium.d - 6;
+  let w = podium.w - (archetype === 1 ? 4.5 : 6.0);
+  let d = podium.d - (archetype === 1 ? 4.5 : 6.0);
   let y = podF * FLOOR_H;
   let left = floors - podF;
-  const tiers = left > 24 ? 3 : left > 12 ? 2 : 1;
+  const tiers = left > 22 ? 3 : left > 11 ? 2 : 1;
+  let curCx = cx;
+  let curCz = cz;
+
   for (let t = 0; t < tiers; t++) {
-    const fl = t === tiers - 1 ? left : Math.max(4, Math.round(left * r.range(0.45, 0.6)));
+    const fl = t === tiers - 1 ? left : Math.max(4, Math.round(left * r.range(0.42, 0.58)));
     const last = t === tiers - 1;
-    addBuilding(c, { cx, cz, w, d, floors: fl, style: shaftStyle, tint, y0: y, roof: last ? 'tower' : 'small', heli: last && r.chance(0.3), noCollide: true });
-    c.b.add('prop', box(w + 1, 0.6, d + 1, cx, y - 0.2, cz, 0xa5a8ad), c.chunk(cx, cz));
+    // Archetype 1: Cantilevered asymmetric offset tower with warm cedar underside soffit!
+    if (archetype === 1 && t > 0) {
+      const offX = (t % 2 === 1 ? 1 : -1) * Math.min(2.6, w * 0.14);
+      const offZ = (t % 2 === 1 ? -1 : 1) * Math.min(2.2, d * 0.12);
+      curCx += offX;
+      curCz += offZ;
+      c.b.add('wood', box(w + 0.6, 0.35, d + 0.6, curCx, y - 0.32, curCz, 0x9b6b42), ch);
+    }
+    addBuilding(c, { cx: curCx, cz: curCz, w, d, floors: fl, style: shaftStyle, tint, y0: y, roof: last ? 'tower' : 'small', heli: last && r.chance(0.28), noCollide: true });
+    c.b.add('prop', box(w + 1.1, 0.58, d + 1.1, curCx, y - 0.2, curCz, archetype === 3 ? 0xc2a46c : 0xa5aab0), ch);
+
+    // Archetype 3: Chamfered / rounded cylindrical glass corner bays for sculpted modern silhouette!
+    if (archetype === 3 && t === 0) {
+      const cr = Math.min(2.2, Math.min(w, d) * 0.12);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        c.b.add('f_glass', cyl(cr, cr, fl * FLOOR_H, curCx + sx * (w * 0.48), y, curCz + sz * (d * 0.48), tint, 10), ch);
+      }
+    }
+
+    // Archetype 4: Terraced Sky-Garden setback ledges with green hedges & warm timber pergolas!
+    if ((archetype === 4 || archetype === 0) && t > 0) {
+      const hedgeY = y + 0.38;
+      for (const sx of [-1, 1]) {
+        c.b.add('prop', box(0.75, 0.72, d * 0.78, curCx + sx * (w / 2 + 0.9), hedgeY, curCz, 0x2f6a34), ch);
+        c.b.add('prop', box(0.9, 0.42, d * 0.82, curCx + sx * (w / 2 + 0.9), y + 0.05, curCz, 0x8e887e), ch);
+      }
+      if (archetype === 4) {
+        for (let b = -2; b <= 2; b++) {
+          c.b.add('wood', box(1.4, 0.16, 0.16, curCx + (w / 2 + 0.9), y + 2.8, curCz + b * (d * 0.15), 0x8a5c36), ch);
+        }
+      }
+    }
+
     y += fl * FLOOR_H;
     left -= fl;
-    w = Math.max(BAY * 3, w - BAY * 2);
-    d = Math.max(BAY * 3, d - BAY * 2);
+    w = Math.max(BAY * 3, w - BAY * 1.8);
+    d = Math.max(BAY * 3, d - BAY * 1.8);
     if (left <= 0) break;
   }
-  // Architectural skyscraper crown: Art Deco stepped ziggurat, sloped glass fin, or twin telecom spire
-  const ch = c.chunk(cx, cz);
-  const crownRoll = r.int(0, 2);
+
+  // Diverse architectural skyscraper crowns
+  const crownRoll = r.int(0, 3);
   if (crownRoll === 0) {
-    c.b.add('prop', box(w * 0.72, 3.6, d * 0.72, cx, y + 0.3, cz, 0xd8dce2), ch);
-    c.b.add('emit', box(w * 0.76, 0.28, d * 0.76, cx, y + 3.6, cz, 0x38d9ff), ch);
-    c.b.add('propMetal', cone(1.15, 18, cx, y + 3.9, cz, 0xc2c8d0, 8), ch);
-    c.b.add('red', sph(0.32, cx, y + 21.9, cz, 0xff2a2a), ch);
+    // Art Deco stepped ziggurat + needle spire
+    c.b.add('prop', box(w * 0.74, 3.8, d * 0.74, curCx, y + 0.3, curCz, 0xd8dce2), ch);
+    c.b.add('prop', box(w * 0.48, 3.4, d * 0.48, curCx, y + 4.1, curCz, 0xe4e2da), ch);
+    c.b.add('emit', box(w * 0.78, 0.26, d * 0.78, curCx, y + 3.8, curCz, 0x4ee0ff), ch);
+    c.b.add('propMetal', cone(1.05, 19, curCx, y + 7.4, curCz, 0xc4cad2, 8), ch);
+    c.b.add('red', sph(0.32, curCx, y + 26.4, curCz, 0xff2a2a), ch);
   } else if (crownRoll === 1) {
-    // Diagonal beveled crown lantern
-    c.b.add('f_glass', box(w * 0.85, 5.2, d * 0.62, cx, y + 0.3, cz, 0xa8d8ff), ch);
-    c.b.add('emit', box(w * 0.88, 0.25, d * 0.66, cx, y + 5.3, cz, 0xff4da6), ch);
-  } else if (r.chance(0.75)) {
-    c.b.add('propMetal', cone(1.2, 16, cx, y + 0.4, cz, 0xb0b5bb, 6), ch);
-    c.b.add('red', sph(0.3, cx, y + 16.4, cz, 0xff2a2a), ch);
+    // Sloped architectural glass crown lantern with fin
+    c.b.add('f_glass', box(w * 0.86, 5.4, d * 0.64, curCx, y + 0.3, curCz, 0xa8d8ff), ch);
+    c.b.add('propMetal', box(w * 0.92, 0.4, d * 0.7, curCx, y + 5.7, curCz, 0x2c3642), ch);
+    c.b.add('emit', box(w * 0.88, 0.22, d * 0.66, curCx, y + 5.45, curCz, 0xffcf7a), ch);
+  } else if (crownRoll === 2) {
+    // Open sky-garden crown pergola with warm golden uplights
+    c.b.add('prop', box(w * 0.88, 0.5, d * 0.88, curCx, y + 0.2, curCz, 0xd2cbc0), ch);
+    c.b.add('prop', box(w * 0.74, 0.85, d * 0.74, curCx, y + 0.7, curCz, 0x2f6a34), ch);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      c.b.add('propMetal', box(0.45, 4.2, 0.45, curCx + sx * w * 0.38, y + 0.5, curCz + sz * d * 0.38, 0x2e3540), ch);
+    }
+    c.b.add('wood', box(w * 0.84, 0.28, d * 0.84, curCx, y + 4.7, curCz, 0x8f623a), ch);
+  } else {
+    // Twin vertical architectural fins + telecom mast
+    for (const sx of [-1, 1]) {
+      c.b.add('prop', box(0.7, 7.2, d * 0.68, curCx + sx * w * 0.36, y + 0.3, curCz, 0xd4d8de), ch);
+    }
+    c.b.add('propMetal', cone(1.1, 16, curCx, y + 0.4, curCz, 0xb0b5bb, 6), ch);
+    c.b.add('red', sph(0.3, curCx, y + 16.4, curCz, 0xff2a2a), ch);
   }
   c.world.addBox(cx - podium.w / 2, cx + podium.w / 2, cz - podium.d / 2, cz + podium.d / 2, y);
 }
 
-// ------------------------------------------------------------ houses
+// ------------------------------------------------------------ realistic residential homes (4 architectural archetypes!)
+export const HOUSE_ARCHETYPES = [
+  'coastal_stucco_estate',
+  'mediterranean_villa',
+  'craftsman_bungalow',
+  'midcentury_modern',
+] as const;
+export type HouseArchetype = (typeof HOUSE_ARCHETYPES)[number];
+
+/** Helper: builds a recessed dark-mullioned architectural window (optionally arched + flanked by decorative shutters). */
+function addEstateWindow(
+  col: Collector,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  opts: { arched?: boolean; shutters?: boolean; shutterCol?: number; trimCol?: number; frameCol?: number } = {},
+) {
+  const trimCol = opts.trimCol ?? 0xf4f0e8;
+  const frameCol = opts.frameCol ?? 0x1b2028;
+  const shutterCol = opts.shutterCol ?? 0xe8e2d6;
+  // White architectural surround trim + projecting bottom sill
+  col.add('prop', box(w + 0.22, h + 0.16, 0.10, x, y - 0.06, z + 0.03, trimCol));
+  col.add('prop', box(w + 0.34, 0.11, 0.20, x, y - 0.11, z + 0.08, trimCol));
+  // Outer dark charcoal frame + deep dark reflective glass pane
+  col.add('propMetal', box(w, h, 0.08, x, y, z + 0.06, frameCol));
+  col.add('f_glass', box(w - 0.14, h - 0.14, 0.06, x, y + 0.07, z + 0.08, 0x202c38));
+  // Crisp muntin / mullion grid bars (vertical + horizontal)
+  col.add('propMetal', box(0.06, h - 0.1, 0.09, x, y + 0.05, z + 0.10, frameCol));
+  col.add('propMetal', box(w - 0.1, 0.06, 0.09, x, y + h * 0.52, z + 0.10, frameCol));
+  // Subtle arched top lintel / eyebrow cap for ground-floor estate windows
+  if (opts.arched) {
+    col.add('prop', box(w + 0.16, 0.18, 0.14, x, y + h + 0.04, z + 0.05, trimCol));
+    col.add('prop', box(w * 0.72, 0.14, 0.14, x, y + h + 0.18, z + 0.05, trimCol));
+    col.add('propMetal', box(w * 0.82, 0.12, 0.08, x, y + h - 0.04, z + 0.08, frameCol));
+  }
+  // Classic louvered side shutters (matching upper story of reference home!)
+  if (opts.shutters) {
+    const sw = Math.max(0.42, w * 0.38);
+    for (const side of [-1, 1]) {
+      const sx = x + side * (w / 2 + sw / 2 + 0.12);
+      col.add('prop', box(sw, h + 0.04, 0.08, sx, y - 0.02, z + 0.06, shutterCol));
+      for (let k = 0; k < 5; k++) {
+        col.add('prop', box(sw - 0.08, 0.03, 0.10, sx, y + 0.18 + k * (h / 5.5), z + 0.07, 0xd4cdc0));
+      }
+    }
+  }
+}
+
+/** Helper: warm glowing exterior architectural wall lantern sconce (warm amber glass + wrought-iron frame). */
+function addWallSconce(col: Collector, x: number, y: number, z: number) {
+  col.add('propMetal', box(0.24, 0.44, 0.18, x, y, z + 0.09, 0x1c2026));
+  col.add('propMetal', box(0.28, 0.06, 0.22, x, y + 0.42, z + 0.10, 0x1c2026));
+  col.add('emit', box(0.16, 0.30, 0.14, x, y + 0.07, z + 0.12, 0xffd27a));
+}
+
+/** Helper: sculpted conical dark-green boxwood hedge shrub (matching reference photo foundation landscaping). */
+function addConicalBoxwood(col: Collector, x: number, y: number, z: number, r = 0.48, h = 1.25) {
+  col.add('prop', cone(r, h, x, y, z, 0x264b22, 8));
+  col.add('prop', sph(r * 0.82, x, y + h * 0.28, z, 0x2f5a28, 1, 0.85, 1, 7));
+}
+
 export function addHouse(c: BCtx, lotCx: number, lotZFront: number, dirZ: number, lotX0: number, lotX1: number, yBase?: number) {
   const r = c.rng;
-  const w = r.pick([10.5, 12, 14]), d = r.pick([9, 10.5, 12]);
-  const floors = r.chance(0.42) ? 3 : 2;
-  const style: FacadeStyle = r.pick(['brick', 'apartment', 'stone', 'apartment']);
-  const tint = r.pick(TINTS[style]);
-  const hz = lotZFront - dirZ * (6 + d / 2);
+  // ~45% Modern Coastal White-Stucco Estate (matching reference photo!), ~20% Mediterranean, ~20% Craftsman, ~15% Mid-Century Modern
+  const roll = r.next();
+  const archetype: HouseArchetype =
+    roll < 0.45 ? 'coastal_stucco_estate' : roll < 0.65 ? 'mediterranean_villa' : roll < 0.85 ? 'craftsman_bungalow' : 'midcentury_modern';
+
+  const hz = lotZFront - dirZ * 11.4;
   const y0 = yBase ?? Math.max(0, terrainHeightAt(lotCx, hz));
   const yaw = dirZ > 0 ? 0 : Math.PI;
-  const s = dirZ > 0 ? 1 : -1; // local->world sign
+  const s = dirZ > 0 ? 1 : -1;
   const col = new Collector();
-  const H = floors * FLOOR_H;
-  const uOff = [r.int(0, 7) / 8, r.int(0, 7) / 8, r.int(0, 7) / 8, r.int(0, 7) / 8];
-  // Grounded concrete foundation plinth so no house ever floats on sloped terrain edges
-  col.add('prop', box(w + 0.4, 0.5, d + 0.4, 0, -0.35, 0, 0x8a8780));
-  col.add('f_' + style, walls(w, H, d, 0, 0, 0, tint, uOff));
-  // roof
-  const roofCol = r.pick(HOUSE_ROOFS);
-  const ridgeX = r.chance(0.5);
-  const rh = Math.min(w, d) * 0.38;
-  const wallCol = new THREE.Color(tint).multiply(new THREE.Color(style === 'brick' ? 0xc8a898 : 0xeee2d0)).getHex();
-  const [slopes, ends] = ridgeX ? gable(w, d, rh, 0.5, roofCol, wallCol) : gable(d, w, rh, 0.5, roofCol, wallCol);
-  if (!ridgeX) { slopes.rotateY(Math.PI / 2); ends.rotateY(Math.PI / 2); }
-  slopes.translate(0, H, 0); ends.translate(0, H, 0);
-  col.add('prop', slopes); col.add('prop', ends);
-  col.add('prop', box(0.9, rh + 2.2, 0.9, w * 0.25, H + 0.5, -d * 0.2, 0x8a6a5a));
-  // door + porch
-  const doorX = r.range(-w * 0.2, w * 0.2);
-  col.add('prop', box(1.15, 2.25, 0.1, doorX, 0.16, d / 2 + 0.05, r.pick([0x5a3a22, 0x2a4a6a, 0x7a2a2a, 0x2a2a2a])));
-  col.add('prop', box(1.5, 0.12, 0.14, doorX, 2.4, d / 2 + 0.08, 0xeeeeee));
-  col.add('prop', box(3.4, 0.2, 1.8, doorX, 0, d / 2 + 0.9, 0xb5b0a5));
-  col.add('prop', box(3.4, 0.14, 1.9, doorX, 2.9, d / 2 + 0.95, roofCol));
-  for (const sx of [-1.6, 1.6]) col.add('prop', box(0.14, 2.7, 0.14, doorX + sx, 0.2, d / 2 + 1.7, 0xeeeeee));
-  // garage
-  const gx = w / 2 + 2.6;
-  col.add('prop', box(5.4, 0.45, d * 0.8 + 0.3, gx, -0.3, -d * 0.1, 0x8a8780));
-  col.add('f_industrial', walls(5.2, 3.2, d * 0.8, gx, 0, -d * 0.1 + 0.0, 0xe8e0d0, [0, 0, 0, 0], 28, 28.8));
-  col.add('prop', box(4.6, 0.3, d * 0.8 + 0.6, gx, 3.2, -d * 0.1, roofCol));
-  col.add('prop', box(3.9, 2.4, 0.1, gx, 0.16, d * 0.3 + 0.05, 0x8f9498));
-  for (let k = 0; k < 4; k++) col.add('prop', box(3.9, 0.04, 0.12, gx, 0.55 + k * 0.55, d * 0.3 + 0.07, 0xaaaaaa));
-  // driveway (clean +5.5cm above grass yard at 0.16)
-  col.add('conc', flat(gx - 2, d / 2 - 2, gx + 2, d / 2 + 7.5, 0.215, (x, z) => [x / 4, z / 4]));
-  // fence along front
-  const fz = d / 2 + 6;
-  const fw = 21;
-  for (const [a, b] of [[-fw / 2, gx - 2.4], [gx + 2.4, fw / 2]]) {
-    if (b - a < 1) continue;
-    col.add('prop', box(b - a, 0.95, 0.06, (a + b) / 2, 0.16, fz, 0xf2f2ee));
-    col.add('prop', box(b - a, 0.08, 0.1, (a + b) / 2, 0.95, fz, 0xe0e0dc));
+
+  let doorX = 2.0;
+  let doorZ = 4.9;
+  let colMinX = -8.4;
+  let colMaxX = 8.4;
+  let colD = 10.6;
+  let colH = 9.4;
+  let mapColHex = '#d8d2c6';
+
+  if (archetype === 'coastal_stucco_estate') {
+    // === MODERN COASTAL WHITE-STUCCO ESTATE (faithfully modeled after reference photo!) ===
+    const mirror = r.chance(0.32) ? -1 : 1; // +1 = garage left, main 2-story right (reference layout!)
+    const stucco = r.pick([0xf3efe6, 0xeee9de, 0xf6f3ec, 0xeae4d6]);
+    const trimCol = 0xfaf7f0;
+    const roofCol = r.pick([0x22272f, 0x2a2f38, 0x2b2928]);
+    const garageDoorCol = 0x181c22;
+
+    // 1. Main 2-story estate wing (right side in default layout)
+    const mw = 8.8, md = 9.2, mH = 6.75;
+    const mx = mirror * 2.9;
+    const mz = -0.4;
+    col.add('prop', box(mw + 0.35, 0.55, md + 0.35, mx, -0.35, mz, 0x8f8b82)); // foundation plinth
+    col.add('prop', box(mw, mH, md, mx, 0.16, mz, stucco)); // crisp cream-white stucco shell
+    // Horizontal architectural belt-course trim between 1F and 2F + top frieze cornice
+    col.add('prop', box(mw + 0.24, 0.20, md + 0.24, mx, 3.62, mz, trimCol));
+    col.add('prop', box(mw + 0.32, 0.22, md + 0.32, mx, mH + 0.02, mz, trimCol));
+    // Dark charcoal 4-slope hip roof with overhanging white eaves
+    const mainRoof = hipRoof(mw, md, 2.35, 0.55, roofCol);
+    mainRoof.translate(mx, mH + 0.18, mz);
+    col.add('prop', mainRoof);
+
+    // 2. Recessed Central Arched Entry Portico projecting from 2-story main wing
+    const portW = 2.95, portH = 3.72, portD = 1.05;
+    const pz = mz + md / 2 + portD / 2 - 0.1;
+    // Left & right stucco pilasters framing arched entry
+    for (const ps of [-1, 1]) {
+      col.add('prop', box(0.68, portH, portD, mx + ps * (portW / 2 - 0.34), 0.16, pz, stucco));
+      col.add('prop', box(0.76, 0.22, portD + 0.10, mx + ps * (portW / 2 - 0.34), 0.16, pz, trimCol)); // pilaster base
+      col.add('prop', box(0.78, 0.16, portD + 0.12, mx + ps * (portW / 2 - 0.34), portH + 0.06, pz, trimCol));
+    }
+    // Portico entablature lintel & arched top soffit
+    col.add('prop', box(portW + 0.16, 0.68, portD + 0.08, mx, 3.22, pz, stucco));
+    col.add('prop', box(portW + 0.32, 0.18, portD + 0.22, mx, 3.84, pz, trimCol));
+    // Warm golden vestibule interior alcove & arched black-framed 6-pane glass French front door
+    col.add('emit', box(1.56, 2.65, 0.08, mx, 0.24, mz + md / 2 + 0.06, 0xffd89c));
+    col.add('propMetal', box(1.26, 2.48, 0.10, mx, 0.20, mz + md / 2 + 0.14, 0x161a20));
+    col.add('f_glass', box(1.10, 2.30, 0.08, mx, 0.28, mz + md / 2 + 0.16, 0x26323e));
+    // Door grid mullions (2x3 French glass panes)
+    col.add('propMetal', box(0.05, 2.30, 0.10, mx, 0.28, mz + md / 2 + 0.18, 0x161a20));
+    col.add('propMetal', box(1.10, 0.05, 0.10, mx, 1.04, mz + md / 2 + 0.18, 0x161a20));
+    col.add('propMetal', box(1.10, 0.05, 0.10, mx, 1.82, mz + md / 2 + 0.18, 0x161a20));
+    // Warm stone entry threshold step
+    col.add('prop', box(portW + 0.1, 0.14, portD + 0.35, mx, 0.16, pz + 0.12, 0xd8d2c6));
+    // Twin warm glowing lantern sconces flanking the arched entry columns!
+    addWallSconce(col, mx - (portW / 2 - 0.34), 2.36, pz + portD / 2);
+    addWallSconce(col, mx + (portW / 2 - 0.34), 2.36, pz + portD / 2);
+
+    // 3. Ground-floor arched windows flanking the entry portico + upper-floor shuttered windows
+    const frontZ = mz + md / 2;
+    addEstateWindow(col, mx - 2.75, 0.88, frontZ, 1.75, 2.05, { arched: true, trimCol });
+    addEstateWindow(col, mx + 2.75, 0.88, frontZ, 1.75, 2.05, { arched: true, trimCol });
+    // Upper floor: 2 outer shuttered tall windows + 1 centered window above portico
+    addEstateWindow(col, mx - 2.75, 4.32, frontZ, 1.05, 1.78, { shutters: true, trimCol, shutterCol: 0xebe6db });
+    addEstateWindow(col, mx, 4.46, frontZ, 0.96, 1.52, { shutters: false, trimCol });
+    addEstateWindow(col, mx + 2.75, 4.32, frontZ, 1.05, 1.78, { shutters: true, trimCol, shutterCol: 0xebe6db });
+    // Back & side windows for full 360-degree realism
+    addEstateWindow(col, mx - 2.2, 4.32, mz - md / 2 - 0.14, 1.2, 1.6, { trimCol });
+    addEstateWindow(col, mx + 2.2, 4.32, mz - md / 2 - 0.14, 1.2, 1.6, { trimCol });
+
+    // 4. Projecting Front-Gabled 2-Car Garage Wing (left side in default layout, projecting +2.35m forward!)
+    const gw = 6.1, gd = 7.4, gH = 3.25;
+    const gx = -mirror * 4.55;
+    const gz = mz + 2.35;
+    const gFrontZ = gz + gd / 2;
+    col.add('prop', box(gw + 0.3, 0.5, gd + 0.3, gx, -0.35, gz, 0x8f8b82));
+    col.add('prop', box(gw, gH, gd, gx, 0.16, gz, stucco));
+    // Crisp front-facing triangular gable roof (ridge along local Z -> rotate gable by 90 deg!)
+    const gRoofH = 2.55;
+    const [gSlopes, gEnds] = gable(gd, gw, gRoofH, 0.42, roofCol, stucco);
+    gSlopes.rotateY(Math.PI / 2);
+    gEnds.rotateY(Math.PI / 2);
+    gSlopes.translate(gx, gH + 0.16, gz);
+    gEnds.translate(gx, gH + 0.16, gz);
+    col.add('prop', gSlopes);
+    col.add('prop', gEnds);
+    // White fascia gable trim + centered vertical gable attic window!
+    addEstateWindow(col, gx, gH + 0.62, gFrontZ, 0.84, 1.18, { trimCol });
+    // Recessed matte charcoal 2-car sectional garage door + horizontal panel ribs
+    col.add('prop', box(5.05, 2.52, 0.14, gx, 0.18, gFrontZ + 0.02, trimCol));
+    col.add('propMetal', box(4.78, 2.36, 0.10, gx, 0.18, gFrontZ + 0.07, garageDoorCol));
+    for (let k = 1; k <= 3; k++) {
+      col.add('propMetal', box(4.72, 0.035, 0.12, gx, 0.18 + k * 0.58, gFrontZ + 0.09, 0x2b313a));
+    }
+    // Corner stucco pilasters & twin warm golden garage wall sconces!
+    for (const gs of [-1, 1]) {
+      col.add('prop', box(0.62, 1.38, 0.18, gx + gs * (gw / 2 - 0.31), 0.16, gFrontZ + 0.04, trimCol));
+      addWallSconce(col, gx + gs * (gw / 2 - 0.31), 2.15, gFrontZ);
+    }
+
+    // 5. Realistic Concrete Driveway + Stepping-Stone Paver Walkway + Sculpted Boxwoods + Cedar Privacy Fences!
+    col.add('conc', flat(gx - 2.65, gFrontZ + 0.04, gx + 2.65, gFrontZ + 5.8, 0.215, (x, z) => [x / 3.5, z / 3.5], 0xd4d0c8));
+    // Architectural stepping-stone horizontal concrete pavers from front entry to curb with green lawn strips between!
+    for (let p = 0; p < 6; p++) {
+      const spz = pz + portD / 2 + 0.72 + p * 1.16;
+      col.add('conc', flat(mx - 1.12, spz, mx + 1.12, spz + 0.78, 0.218, (x, z) => [x / 2, z / 2], 0xdad5cc));
+    }
+    // Connecting horizontal paver strip to driveway
+    col.add('conc', flat(Math.min(gx, mx), gFrontZ + 4.4, Math.max(gx, mx), gFrontZ + 5.2, 0.216, (x, z) => [x / 2, z / 2], 0xdad5cc));
+    // Foundation mulch bed + sculpted conical boxwood hedges flanking ground-floor windows!
+    col.add('prop', box(mw + 0.3, 0.12, 0.9, mx, 0.16, frontZ + 0.48, 0x4b3b2c));
+    addConicalBoxwood(col, mx - 3.95, 0.26, frontZ + 0.52, 0.44, 1.28);
+    addConicalBoxwood(col, mx - 1.65, 0.26, frontZ + 0.52, 0.40, 1.15);
+    addConicalBoxwood(col, mx + 1.65, 0.26, frontZ + 0.52, 0.40, 1.15);
+    addConicalBoxwood(col, mx + 3.95, 0.26, frontZ + 0.52, 0.44, 1.28);
+    // Warm cedar vertical-board side privacy fences (matching reference photo!)
+    const leftFenceX = Math.min(gx - gw / 2, mx - mw / 2) - 1.15;
+    const rightFenceX = Math.max(gx + gw / 2, mx + mw / 2) + 1.15;
+    col.add('wood', box(2.3, 1.75, 0.12, leftFenceX, 0.16, mz + 1.6, 0x9b6b3e));
+    col.add('wood', box(2.3, 1.75, 0.12, rightFenceX, 0.16, mz + 1.6, 0x9b6b3e));
+    col.add('wood', box(2.35, 0.08, 0.16, leftFenceX, 1.90, mz + 1.6, 0x875a30));
+    col.add('wood', box(2.35, 0.08, 0.16, rightFenceX, 1.90, mz + 1.6, 0x875a30));
+
+    doorX = mx;
+    doorZ = pz + portD / 2 + 0.5;
+    colMinX = Math.min(gx - gw / 2, mx - mw / 2) - 0.2;
+    colMaxX = Math.max(gx + gw / 2, mx + mw / 2) + 0.2;
+    colD = md + 2.6;
+    colH = mH + 2.6;
+    mapColHex = '#e6e0d4';
+  } else if (archetype === 'mediterranean_villa') {
+    // === MEDITERRANEAN TERRACOTTA VILLA ===
+    const stucco = r.pick([0xeedbc0, 0xe8d0ae, 0xf2e4cc]);
+    const terraRoof = r.pick([0x9e4328, 0xa84c2e, 0x8e3a24]);
+    const mw = 11.2, md = 9.4, mH = 6.4;
+    col.add('prop', box(mw + 0.4, 0.55, md + 0.4, 0, -0.35, 0, 0x91836e));
+    col.add('prop', box(mw, mH, md, 0, 0.16, 0, stucco));
+    const mRoof = hipRoof(mw, md, 2.5, 0.65, terraRoof);
+    mRoof.translate(0, mH + 0.16, 0);
+    col.add('prop', mRoof);
+    // Front arched loggia porch with timber pergola rafters + terracotta roof overhang
+    const fz = md / 2;
+    col.add('prop', box(5.4, 0.24, 2.2, 0, 0.16, fz + 1.1, 0xcab99c));
+    for (const sx of [-2.4, -0.9, 0.9, 2.4]) col.add('prop', cyl(0.18, 0.22, 3.1, sx, 0.36, fz + 1.95, 0xe6d6bc, 8));
+    col.add('wood', box(5.8, 0.22, 0.24, 0, 3.42, fz + 1.95, 0x6b4428));
+    const pRoof = hipRoof(5.6, 2.3, 0.95, 0.35, terraRoof);
+    pRoof.translate(0, 3.55, fz + 1.15);
+    col.add('prop', pRoof);
+    // Warm arched mahogany front door + lanterns + arched bronze windows
+    col.add('wood', box(1.32, 2.45, 0.12, 0, 0.38, fz + 0.06, 0x5c331c));
+    addWallSconce(col, -1.15, 2.15, fz);
+    addWallSconce(col, 1.15, 2.15, fz);
+    addEstateWindow(col, -3.7, 0.95, fz, 1.7, 1.95, { arched: true, trimCol: 0xdec8a8, frameCol: 0x3b2c22 });
+    addEstateWindow(col, 3.7, 0.95, fz, 1.7, 1.95, { arched: true, trimCol: 0xdec8a8, frameCol: 0x3b2c22 });
+    addEstateWindow(col, -3.5, 4.15, fz, 1.25, 1.65, { arched: true, trimCol: 0xdec8a8, frameCol: 0x3b2c22 });
+    addEstateWindow(col, 3.5, 4.15, fz, 1.25, 1.65, { arched: true, trimCol: 0xdec8a8, frameCol: 0x3b2c22 });
+    // Center 2F French doors + wrought-iron Juliet balcony
+    addEstateWindow(col, 0, 4.05, fz, 1.55, 2.0, { arched: true, trimCol: 0xdec8a8, frameCol: 0x3b2c22 });
+    col.add('propMetal', box(1.9, 0.85, 0.35, 0, 4.0, fz + 0.24, 0x20242a));
+    // Side garage + paver driveway + cypress cones
+    const gx = mw / 2 + 2.4;
+    col.add('prop', box(4.8, 3.25, 6.8, gx, 0.16, -0.4, stucco));
+    const gRoof = hipRoof(4.8, 6.8, 1.55, 0.45, terraRoof);
+    gRoof.translate(gx, 3.41, -0.4);
+    col.add('prop', gRoof);
+    col.add('wood', box(3.8, 2.35, 0.12, gx, 0.18, 3.04, 0x623b22));
+    col.add('conc', flat(gx - 2.1, 3.1, gx + 2.1, fz + 6.2, 0.215, (x, z) => [x / 3, z / 3], 0xd2c4aa));
+    col.add('conc', flat(-1.2, fz + 2.1, 1.2, fz + 6.2, 0.215, (x, z) => [x / 2, z / 2], 0xd2c4aa));
+    addConicalBoxwood(col, -5.8, 0.20, fz + 0.8, 0.55, 3.2); // Italian cypress accent
+    addConicalBoxwood(col, 5.4, 0.20, fz + 0.8, 0.52, 2.8);
+    doorX = 0; doorZ = fz + 2.4;
+    colMinX = -mw / 2 - 0.2; colMaxX = gx + 2.5; colD = md + 2.2; colH = mH + 2.6;
+    mapColHex = '#c88c68';
+  } else if (archetype === 'craftsman_bungalow') {
+    // === COASTAL CRAFTSMAN BUNGALOW ===
+    const siding = r.pick([0x7a8d7e, 0x6c8094, 0xd4c7b4, 0x8d8274]);
+    const trimCol = 0xf4f1ea;
+    const roofCol = r.pick([0x363b42, 0x4a3d34, 0x2f353d]);
+    const mw = 11.4, md = 9.6, mH = 4.6;
+    col.add('prop', box(mw + 0.4, 0.55, md + 0.4, 0, -0.35, 0, 0x7d7a74));
+    col.add('prop', box(mw, mH, md, 0, 0.16, 0, siding));
+    // Stacked stone wainscot band along lower facade
+    col.add('prop', box(mw + 0.16, 1.12, md + 0.16, 0, 0.16, 0, 0x8b847a));
+    // Broad gable roof + centered front craftsman dormer!
+    const rh = 3.2;
+    const [slopes, ends] = gable(mw, md, rh, 0.65, roofCol, siding);
+    slopes.translate(0, mH + 0.16, 0);
+    ends.translate(0, mH + 0.16, 0);
+    col.add('prop', slopes);
+    col.add('prop', ends);
+    // Front dormer gable
+    col.add('prop', box(3.4, 2.1, 2.8, 0, mH + 0.35, md * 0.28, siding));
+    const [dSl, dEn] = gable(2.8, 3.4, 1.15, 0.3, roofCol, siding);
+    dSl.rotateY(Math.PI / 2); dEn.rotateY(Math.PI / 2);
+    dSl.translate(0, mH + 2.45, md * 0.28); dEn.translate(0, mH + 2.45, md * 0.28);
+    col.add('prop', dSl); col.add('prop', dEn);
+    addEstateWindow(col, 0, mH + 0.72, md * 0.28 + 1.4, 1.45, 1.25, { trimCol, frameCol: 0x262c32 });
+    // Deep covered Craftsman front porch with stone piers + tapered white columns + railing
+    const fz = md / 2;
+    col.add('wood', box(9.4, 0.28, 2.6, 0, 0.16, fz + 1.3, 0x7d5838));
+    const pRoof = hipRoof(9.6, 2.7, 0.95, 0.35, roofCol);
+    pRoof.translate(0, 3.25, fz + 1.35);
+    col.add('prop', pRoof);
+    for (const sx of [-4.2, -1.6, 1.6, 4.2]) {
+      col.add('prop', box(0.62, 1.18, 0.62, sx, 0.42, fz + 2.3, 0x888177)); // stone pier
+      col.add('prop', box(0.32, 1.65, 0.32, sx, 1.60, fz + 2.3, trimCol)); // tapered column
+    }
+    for (const rx of [-2.9, 2.9]) col.add('prop', box(2.1, 0.82, 0.10, rx, 0.56, fz + 2.3, trimCol));
+    // Craftsman front door & flanking windows
+    col.add('wood', box(1.18, 2.32, 0.12, 0, 0.44, fz + 0.06, 0x6a3c22));
+    addWallSconce(col, -1.0, 2.15, fz);
+    addWallSconce(col, 1.0, 2.15, fz);
+    addEstateWindow(col, -3.2, 1.1, fz, 1.85, 1.65, { trimCol, frameCol: 0x242a30 });
+    addEstateWindow(col, 3.2, 1.1, fz, 1.85, 1.65, { trimCol, frameCol: 0x242a30 });
+    // Side garage + stone wainscot + driveway
+    const gx = mw / 2 + 2.45;
+    col.add('prop', box(4.9, 3.2, 6.8, gx, 0.16, -0.3, siding));
+    col.add('prop', box(4.98, 1.05, 6.88, gx, 0.16, -0.3, 0x8b847a));
+    const [gSl, gEn] = gable(6.8, 4.9, 1.6, 0.35, roofCol, siding);
+    gSl.rotateY(Math.PI / 2); gEn.rotateY(Math.PI / 2);
+    gSl.translate(gx, 3.36, -0.3); gEn.translate(gx, 3.36, -0.3);
+    col.add('prop', gSl); col.add('prop', gEn);
+    col.add('prop', box(3.9, 2.3, 0.12, gx, 0.18, 3.14, 0xeae6de));
+    col.add('conc', flat(gx - 2.1, 3.2, gx + 2.1, fz + 6.4, 0.215, (x, z) => [x / 3, z / 3], 0xc9c6be));
+    col.add('conc', flat(-1.1, fz + 2.6, 1.1, fz + 6.4, 0.215, (x, z) => [x / 2, z / 2], 0xc9c6be));
+    addConicalBoxwood(col, -5.0, 0.20, fz + 1.8, 0.55, 1.1);
+    addConicalBoxwood(col, 5.0, 0.20, fz + 1.8, 0.55, 1.1);
+    doorX = 0; doorZ = fz + 2.7;
+    colMinX = -mw / 2 - 0.2; colMaxX = gx + 2.6; colD = md + 2.8; colH = mH + rh + 0.5;
+    mapColHex = '#8d887e';
+  } else {
+    // === MID-CENTURY MODERN SPLIT-LEVEL ===
+    const stucco = r.pick([0xf0ece3, 0xe8e5dc, 0xdde0e2]);
+    const cedar = 0x9c683d;
+    const charcoal = 0x242a32;
+    const mw = 10.6, md = 9.0;
+    col.add('prop', box(mw + 0.4, 0.5, md + 0.4, 1.2, -0.35, 0, 0x7e7d78));
+    // Lower wing (left-center) + cantilevered upper studio box (right-center)
+    col.add('prop', box(7.8, 3.4, md, -1.6, 0.16, 0.3, stucco));
+    col.add('prop', box(6.6, 6.4, md - 0.6, 3.2, 0.16, -0.2, stucco));
+    // Crisp flat cantilevered roof eaves with warm cedar underside soffits!
+    col.add('propMetal', box(8.8, 0.28, md + 1.4, -1.6, 3.56, 0.3, charcoal));
+    col.add('wood', box(8.6, 0.10, md + 1.2, -1.6, 3.46, 0.3, cedar));
+    col.add('propMetal', box(7.8, 0.32, md + 0.8, 3.2, 6.56, -0.2, charcoal));
+    col.add('wood', box(7.6, 0.12, md + 0.6, 3.2, 6.44, -0.2, cedar));
+    // Vertical architectural stacked-stone feature chimney wall
+    col.add('prop', box(1.55, 7.6, 1.2, -0.2, 0.16, md / 2 + 0.2, 0x867d70));
+    // Broad ribbon floor-to-ceiling glass + warm cedar slat accents
+    const fz = md / 2;
+    addEstateWindow(col, 3.3, 0.72, fz - 0.5, 4.4, 2.45, { trimCol: charcoal, frameCol: charcoal });
+    addEstateWindow(col, 3.3, 3.92, fz - 0.5, 4.6, 2.05, { trimCol: charcoal, frameCol: charcoal });
+    // Recessed warm-cedar modern entry + vertical glass pivot door
+    col.add('wood', box(2.4, 3.1, 0.14, 1.15, 0.20, fz - 0.46, cedar));
+    col.add('propMetal', box(1.25, 2.55, 0.12, 1.15, 0.20, fz - 0.38, charcoal));
+    addWallSconce(col, 0.25, 2.18, fz - 0.36);
+    addWallSconce(col, 2.05, 2.18, fz - 0.36);
+    // Integrated modern dark-bronze garage on left
+    const gx = -3.2;
+    col.add('propMetal', box(4.5, 2.38, 0.12, gx, 0.18, fz + 0.32, 0x1e242c));
+    col.add('wood', box(4.6, 0.24, 0.14, gx, 2.56, fz + 0.32, cedar));
+    col.add('conc', flat(gx - 2.3, fz + 0.35, gx + 2.3, fz + 6.4, 0.215, (x, z) => [x / 3, z / 3], 0xd0cec8));
+    for (let p = 0; p < 5; p++) {
+      col.add('conc', flat(0.2, fz + 0.6 + p * 1.15, 2.2, fz + 1.38 + p * 1.15, 0.218, (x, z) => [x / 2, z / 2], 0xd8d5ce));
+    }
+    addConicalBoxwood(col, 5.8, 0.20, fz + 0.4, 0.45, 1.15);
+    addConicalBoxwood(col, -5.8, 0.20, fz + 0.8, 0.45, 1.15);
+    doorX = 1.15; doorZ = fz + 0.5;
+    colMinX = -5.6; colMaxX = 6.6; colD = md + 1.2; colH = 7.4;
+    mapColHex = '#c8cbc8';
   }
-  // bushes
-  for (let i = 0; i < 4; i++) col.add('prop', sph(0.7, r.range(-w / 2, w / 2), 0.7, d / 2 + 0.7 + r.range(0, 0.3), r.pick([0x2f6a2a, 0x3d7a30]), 1, 0.8, 1, 6));
-  // mailbox
-  col.add('prop', box(0.4, 0.3, 0.25, doorX + 3, 1.0, fz + 0.5, 0x2a4a8a));
-  col.add('prop', box(0.08, 1.0, 0.08, doorX + 3, 0.16, fz + 0.5, 0x555555));
-  // pool in some backyards (clean +6.5cm above lawn)
-  if (r.chance(0.18)) col.add('pool', flat(-w / 2 + 1, -d / 2 - 12, w / 2 - 1, -d / 2 - 4, 0.225, () => [0, 0]));
+
+  // Optional backyard swimming pool
+  if (r.chance(0.22)) {
+    col.add('prop', box(7.6, 0.16, 4.4, 0, 0.18, -colD / 2 - 4.4, 0xded8cc));
+    col.add('pool', flat(-3.4, -colD / 2 - 6.2, 3.4, -colD / 2 - 2.6, 0.35, () => [0, 0]));
+  }
   if (y0 !== 0) {
     for (const it of col.items) it[1].translate(0, y0, 0);
   }
   col.flush(c.b, lotCx, hz, yaw, c.chunk(lotCx, hz));
-  c.doors.push({ x: lotCx + s * doorX, z: hz + s * (d / 2 + 0.7), yaw, name: 'FAMILY HOME', kind: 'house' });
-  // collider (world space)
-  const x0 = lotCx + s * (-w / 2), x1 = lotCx + s * (w / 2 + 5.2);
-  c.world.addBox(Math.min(x0, x1), Math.max(x0, x1), hz - d / 2 - 0.2, hz + d / 2 + 0.2, y0 + H + rh);
-  pushRect(c, lotCx + s * (gx / 2 - 0.1 * 0), hz, w + 5.2, d, '#8a7a70');
-  // trees
-  if (r.chance(0.7)) addTree(c, lotCx + r.range(-6, 6), hz - dirZ * (d / 2 + 10), -1, 1);
-  if (r.chance(0.4)) addTree(c, lotX0 + r.range(2, 5), lotZFront - dirZ * r.range(2, 5), -1, 0.9);
+  c.doors.push({ x: lotCx + s * doorX, z: hz + s * doorZ, yaw, name: 'FAMILY HOME', kind: 'house' });
+
+  // World-space bounding collider
+  const wx0 = lotCx + s * colMinX;
+  const wx1 = lotCx + s * colMaxX;
+  c.world.addBox(Math.min(wx0, wx1), Math.max(wx0, wx1), hz - colD / 2 - 0.2, hz + colD / 2 + 0.2, y0 + colH);
+  pushRect(c, lotCx, hz, Math.abs(colMaxX - colMinX), colD, mapColHex);
+
+  // Mature backyard & corner street shade trees
+  if (r.chance(0.75)) addTree(c, lotCx + r.range(-5.5, 5.5), hz - dirZ * (colD / 2 + 6.5), r.pick([0, 1, 3]), 0.96);
+  if (r.chance(0.48)) addTree(c, lotX0 + r.range(1.6, 3.2), lotZFront - dirZ * r.range(1.8, 3.5), r.pick([0, 1, 3]), 0.82);
   void lotX1;
 }
 
@@ -2127,10 +2656,12 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
     col.add('f_glass', walls(tw, TIER_H, td, 0, 0, 0, glassTint, [0, 0.25, 0.5, 0.75]));
 
     // Massive external structural steel frame: 4 corner megacolumns + perimeter ring girders
+    // Cap top-tier columns below skydeck slab so nothing protrudes or z-fights with the 750ft walkable deck
     const cw = 1.42;
+    const colH = t === TIERS - 1 ? TIER_H - 1.48 : TIER_H + 0.35;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        col.add('propMetal', box(cw, TIER_H + 0.35, cw, sx * (tw / 2 + 0.26), 0, sz * (td / 2 + 0.26), steelDark));
+        col.add('propMetal', box(cw, colH, cw, sx * (tw / 2 + 0.26), 0, sz * (td / 2 + 0.26), steelDark));
       }
     }
     // Horizontal heavy steel transfer ring beam & sky-floor spandrel slabs
@@ -2162,10 +2693,12 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
       }
     }
 
-    // Projecting steel-and-glass sky balconies on all 4 faces (48+ balconies wrapping the tower!)
+    // Projecting steel-and-glass sky balconies on all 4 faces (skip south face on tiers hosting real walkable sky balconies)
+    const hasRealSouthBalcony = t === 1 || t === 4 || t === 7 || t === 10;
     const balW = Math.min(9.5, tw * 0.34);
     const balY = TIER_H * 0.46;
     for (const sz of [-1, 1]) {
+      if (sz === 1 && hasRealSouthBalcony) continue;
       const offX = (t % 2 === 0 ? 1 : -1) * (tw * 0.16);
       const bzBal = sz * (td / 2 + 1.15);
       col.add('propMetal', box(balW, 0.24, 2.2, offX, balY, bzBal, steelBright));
@@ -2197,10 +2730,10 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
   const hd = deckD / 2;
   const gapHalf = 2.6; // 5.2m broken-fence skydiving jump opening centered on the south ocean-facing rim
 
-  // Walkable travertine & charcoal steel observation platform deck
-  c.b.add('propMetal', box(deckW + 0.8, 1.4, deckD + 0.8, bx, deckY - 1.4, bz, steelDark), ch);
-  c.b.add('prop', box(deckW - 0.2, 0.08, deckD - 0.2, bx, deckY - 0.08, bz, 0xd8d2c6), ch);
-  c.b.add('emit', box(deckW + 0.9, 0.24, deckD + 0.9, bx, deckY - 0.55, bz, 0xffe082), ch);
+  // Strictly non-coplanar charcoal steel structural base (top = deckY - 0.16) + travertine skydeck (top = deckY) -> ZERO z-fighting!
+  c.b.add('propMetal', box(deckW + 0.8, 1.24, deckD + 0.8, bx, deckY - 1.4, bz, steelDark), ch);
+  c.b.add('prop', box(deckW - 0.2, 0.16, deckD - 0.2, bx, deckY - 0.16, bz, 0xd8d2c6), ch);
+  c.b.add('emit', box(deckW + 0.9, 0.24, deckD + 0.9, bx, deckY - 0.62, bz, 0xffe082), ch);
 
   // Perimeter waist-high glass & steel safety railings on North, West, East, and South (broken in the center of South!)
   const railH = 1.26;
@@ -2254,7 +2787,7 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
   c.b.add('propMetal', box(0.12, 1.16, 0.12, bx + gapHalf + 0.02, deckY, rimS + 0.14, steelDark, 0, 0.32, 0.18), ch);
   c.b.add('glass', box(0.85, 0.56, 0.07, bx + gapHalf - 0.32, deckY + 0.06, rimS + 0.16, 0x9cd4ee, 0.38, 0.22, 0.30), ch);
   // Yellow/black painted floor caution stripe & bright orange safety cones flanking the broken fence gap
-  c.b.add('prop', box(gapHalf * 2 + 1.2, 0.03, 0.42, bx, deckY + 0.02, rimS - 0.55, 0xfacc15), ch);
+  c.b.add('prop', box(gapHalf * 2 + 1.2, 0.03, 0.42, bx, deckY + 0.035, rimS - 0.55, 0xfacc15), ch);
   for (const sx of [-gapHalf - 0.55, gapHalf + 0.55]) {
     c.b.add('prop', box(0.46, 0.06, 0.46, bx + sx, deckY, rimS - 1.05, 0x18181b), ch);
     c.b.add('prop', cone(0.20, 0.72, bx + sx, deckY + 0.06, rimS - 1.05, 0xf97316, 8), ch);
@@ -2310,6 +2843,14 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
   c.world.addBox(bx - hw - 0.15, bx + hw + 0.15, bz - hd - 0.15, bz + hd + 0.15, deckY, 'cathedral');
   pushRect(c, bx, bz, podiumW, podiumD, '#3b82f6');
 
+  // === 4 REAL WALKABLE EXTERIOR CATHEDRAL SKY BALCONIES (True Panoramic Views Over Live San Nova!) ===
+  const cathedralBalconies: BalconyAnchor[] = [];
+  const cathedralBalSpecs = [
+    { tier: 1, floorIndex: 4, floorLabel: '5F · Mall Sky Terrace Balcony', y: 44.0 },
+    { tier: 4, floorIndex: 11, floorLabel: '12F · Corporate Sky Balcony', y: 96.0 },
+    { tier: 7, floorIndex: 17, floorLabel: '18F · Sky Residence Balcony', y: 148.0 },
+    { tier: 10, floorIndex: 23, floorLabel: '24F · Penthouse Sky Balcony', y: 198.0 },
+  ];
   const cathedralRooftop: RooftopAnchor = {
     cx: bx,
     cz: bz,
@@ -2324,9 +2865,86 @@ export function addCathedralOfCommerce(c: BCtx, bx: number, bz: number) {
     hasBrokenFence: true,
     closetX: clX,
     closetZ: clZ + 1.6,
+    balconies: cathedralBalconies,
   };
+  for (const bs of cathedralBalSpecs) {
+    const prog = bs.tier / TIERS;
+    const twT = 34.5 - prog * 8.5;
+    const tdT = 32.5 - prog * 7.5;
+    const yawT = bs.tier * 0.044;
+    const southExtent = Math.abs(Math.sin(yawT)) * (twT / 2 + 0.5) + Math.abs(Math.cos(yawT)) * (tdT / 2 + 0.5);
+    const balW = 14.0;
+    const balDepth = 4.2;
+    const zInner = bz + southExtent - 0.4;
+    const zOuter = zInner + balDepth;
+    const zMid = (zInner + zOuter) * 0.5;
+    const bY = bs.y;
+    // Strictly non-coplanar cantilevered steel structure + warm teak/travertine deck slab
+    c.b.add('propMetal', box(balW + 0.5, 0.42, balDepth + 0.4, bx, bY - 0.56, zMid, steelDark), ch);
+    c.b.add('wood', box(balW, 0.14, balDepth, bx, bY - 0.14, zMid, 0xb88b5a), ch);
+    c.b.add('emit', box(balW + 0.55, 0.10, 0.14, bx, bY - 0.28, zOuter + 0.18, 0xffe082), ch);
+    // Tempered glass + steel outer and side railings
+    c.b.add('glass', box(balW - 0.16, 1.06, 0.08, bx, bY + 0.06, zOuter - 0.08, 0xa8dcf4), ch);
+    c.b.add('propMetal', box(balW + 0.08, 0.09, 0.12, bx, bY + 1.14, zOuter - 0.08, steelDark), ch);
+    for (const sx of [-balW / 2 + 0.08, balW / 2 - 0.08]) {
+      c.b.add('glass', box(0.08, 1.06, balDepth - 0.12, bx + sx, bY + 0.06, zMid, 0xa8dcf4), ch);
+      c.b.add('propMetal', box(0.12, 0.09, balDepth + 0.06, bx + sx, bY + 1.14, zMid, steelDark), ch);
+      c.b.add('propMetal', box(0.12, 1.18, 0.12, bx + sx, bY, zOuter - 0.08, steelDark), ch);
+    }
+    // Sliding glass patio return doorway on the north back wall of the balcony
+    c.b.add('propMetal', box(3.8, 2.75, 0.24, bx, bY, zInner + 0.14, steelDark), ch);
+    c.b.add('glass', box(3.3, 2.48, 0.08, bx, bY + 0.06, zInner + 0.24, 0x8cc8e6), ch);
+    c.b.add('emit', box(3.4, 0.10, 0.10, bx, bY + 2.66, zInner + 0.26, 0xffe082), ch);
+    // Brass viewing binoculars + side lounge chairs keeping the center vista completely wide open
+    c.b.add('propMetal', cyl(0.07, 0.10, 1.32, bx - 4.4, bY, zOuter - 0.65, 0x475569, 8), ch);
+    c.b.add('propMetal', box(0.32, 0.16, 0.36, bx - 4.4, bY + 1.32, zOuter - 0.65, 0xd4a373), ch);
+    c.b.add('propMetal', cyl(0.07, 0.10, 1.32, bx + 4.4, bY, zOuter - 0.65, 0x475569, 8), ch);
+    c.b.add('propMetal', box(0.32, 0.16, 0.36, bx + 4.4, bY + 1.32, zOuter - 0.65, 0xd4a373), ch);
+    for (const sx of [-5.6, 5.6]) {
+      c.b.add('wood', box(0.85, 0.42, 0.85, bx + sx, bY, zMid, 0x8a6440), ch);
+      c.b.add('prop', box(0.76, 0.12, 0.76, bx + sx, bY + 0.42, zMid, 0xf3ece2), ch);
+    }
+    // Walkable balcony deck collider + perimeter safety railing colliders
+    c.world.addBox(bx - balW / 2, bx + balW / 2, zInner, zOuter, bY, 'balcony_deck', bY - 0.62);
+    c.world.addBox(bx - balW / 2, bx + balW / 2, zOuter - 0.26, zOuter + 0.08, bY + 1.32, 'rooftop_fence', bY);
+    c.world.addBox(bx - balW / 2 - 0.08, bx - balW / 2 + 0.24, zInner, zOuter, bY + 1.32, 'rooftop_fence', bY);
+    c.world.addBox(bx + balW / 2 - 0.24, bx + balW / 2 + 0.08, zInner, zOuter, bY + 1.32, 'rooftop_fence', bY);
+    c.world.addBox(bx - balW / 2, bx + balW / 2, zInner - 0.2, zInner + 0.22, bY + 2.8, 'rooftop_fence', bY);
+    const balAnchor: BalconyAnchor = {
+      floorIndex: bs.floorIndex,
+      floorLabel: bs.floorLabel,
+      x: bx,
+      y: bY,
+      z: zInner + 2.15,
+      yaw: 0,
+      doorX: bx,
+      doorZ: zInner + 0.72,
+      minX: bx - balW / 2,
+      maxX: bx + balW / 2,
+      minZ: zInner,
+      maxZ: zOuter,
+    };
+    cathedralBalconies.push(balAnchor);
+    c.doors.push({
+      x: balAnchor.doorX,
+      y: bY,
+      z: balAnchor.doorZ,
+      yaw: 0,
+      name: 'CATHEDRAL OF COMMERCE (750 FT)',
+      kind: 'cathedral',
+      isBalconyAccess: true,
+      balconyFloorIdx: bs.floorIndex,
+      rooftop: cathedralRooftop,
+    });
+  }
   c.places.cathedral = { x: bx, z: frontZ + 12 };
   c.places.cathedralRoof = { x: bx, y: deckY, z: bz + 3.2, yaw: 0 };
+  c.places.cathedralBalcony = {
+    x: cathedralBalconies[2].x,
+    y: cathedralBalconies[2].y,
+    z: cathedralBalconies[2].z,
+    yaw: 0,
+  };
   c.places.parachuteCloset = { x: clX, y: deckY, z: clZ + 1.6 };
   c.places.brokenFence = { x: bx, y: deckY, z: rimS };
 

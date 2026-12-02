@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AIRPORT_RUNWAYS,
+  AIRSPACE_CLAMP,
+  AIRSPACE_LIMIT,
   WORLD_BOUNDS,
   WORLD_HALF,
   WORLD_MILES,
@@ -138,7 +140,11 @@ import {
   cycleShoulderSide,
   evaluateBallisticHit,
 } from './dlssSim';
-import { SPECIES_SCALE_RANGES, generateCrestTreePlacements } from './crestForestMath';
+import {
+  SPECIES_SCALE_RANGES,
+  generateCrestTreePlacements,
+  generateForestUnderstoryPlacements,
+} from './crestForestMath';
 import { makeFaceTraits } from './humans';
 import { Rng } from './config';
 import { ROOM_SPECS, buildInteriors } from './interiors';
@@ -282,6 +288,13 @@ import {
   sampleTangentNormal,
   type MicroSurfaceKind,
 } from './microtextures';
+import {
+  HOUSE_ARCHETYPES,
+  addBuilding,
+  addCathedralOfCommerce,
+  addHouse,
+  addUrbanPocketPlaza,
+} from './buildings';
 
 test('15 mi x 15 mi coastal world bounds span -12000..+12000 on both axes', () => {
   assert.equal(WORLD_MILES, 15);
@@ -3018,4 +3031,191 @@ test('Distinct venue interiors & tailored restaurant/service catalogs serve uniq
     assert.ok(storeKinds.has(kind), `Expected STORES to include at least one '${kind}' storefront`);
   }
 });
+
+test('Hospital interior has zero overlapping geometry from neighboring off-map apartment/cathedral interiors', () => {
+  const b = new Batcher();
+  const w = new World();
+  const rooms = buildInteriors({
+    b,
+    world: w,
+    rng: { next: () => 0.5, range: (a: number, c: number) => (a + c) * 0.5, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0], chance: () => false } as any,
+    mapRects: [],
+    places: {},
+    props: [],
+    chunk: (x: number, z: number) => `cell_${Math.round(x)}_${Math.round(z)}`,
+    collect: [],
+    lampBulbs: [],
+    doors: [],
+    storeUsed: new Set<number>(),
+    storeCursor: 0,
+  });
+
+  const hospitals = rooms.filter((r) => r.kind === 'hospital');
+  assert.ok(hospitals.length >= 1, 'Expected at least one Hospital interior room');
+
+  for (const hosp of hospitals) {
+    const hospChunkId = `cell_${Math.round(hosp.cx)}_${Math.round(hosp.cz)}`;
+    const hx0 = hosp.cx - hosp.w / 2 + 0.5;
+    const hx1 = hosp.cx + hosp.w / 2 - 0.5;
+    const hz0 = hosp.cz - hosp.d / 2 + 0.5;
+    const hz1 = hosp.cz + hosp.d / 2 - 0.5;
+    // Inspect every non-hospital interior bucket in Batcher to confirm ZERO vertices bleed into the Hospital room!
+    for (const [key, geos] of b.buckets.entries()) {
+      const chunkId = key.split('|')[0];
+      if (chunkId === hospChunkId) continue;
+      for (const g of geos) {
+        const pos = g.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i);
+          const vz = pos.getZ(i);
+          assert.ok(
+            !(vx >= hx0 && vx <= hx1 && vz >= hz0 && vz <= hz1),
+            `Non-hospital bucket '${key}' leaked vertex (${vx.toFixed(1)}, ${vz.toFixed(1)}) inside Hospital at (${hosp.cx}, ${hosp.cz})`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test('Cathedral of Commerce and multi-story Apartments provide real walkable exterior balconies and non-coplanar zero-flicker rooftops', () => {
+  const b = new Batcher();
+  const w = new World();
+  const doors: any[] = [];
+  const places: Record<string, any> = {};
+  const ctx: any = {
+    b,
+    world: w,
+    rng: { next: () => 0.5, range: (a: number, c: number) => (a + c) * 0.5, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0], chance: () => false },
+    mapRects: [],
+    places,
+    props: [],
+    chunk: (x: number, z: number) => `${Math.floor(x / 100)},${Math.floor(z / 100)}`,
+    collect: [],
+    lampBulbs: [],
+    doors,
+    storeUsed: new Set<number>(),
+    storeCursor: 0,
+  };
+
+  addCathedralOfCommerce(ctx, 100, -100);
+  addBuilding(ctx, { cx: -200, cz: -100, w: 20, d: 16, floors: 6, style: 'apartment', faces: 1, sign: 'OCEANVIEW APARTMENTS' });
+
+  // 1. Cathedral exposes 4 real walkable exterior sky balconies with matching return doors
+  const catDoor = doors.find((d) => d.kind === 'cathedral' && !d.isRoofAccess && !d.isBalconyAccess);
+  assert.ok(catDoor?.rooftop?.balconies && catDoor.rooftop.balconies.length === 4, 'Cathedral must expose 4 real exterior sky balconies');
+  for (const bal of catDoor.rooftop.balconies) {
+    const roofH = w.roofHeightAt(bal.x, bal.z, bal.y);
+    assert.ok(Math.abs(roofH - bal.y) < 0.05, `Cathedral balcony at y=${bal.y} must be solid walkable deck (got ${roofH})`);
+    const retDoor = doors.find((d) => d.isBalconyAccess && d.kind === 'cathedral' && d.balconyFloorIdx === bal.floorIndex);
+    assert.ok(retDoor, `Missing return door for Cathedral balcony floorIndex=${bal.floorIndex}`);
+  }
+
+  // 2. Multi-story Apartment exposes real walkable exterior balconies on Floors 2 & 3
+  const aptDoor = doors.find((d) => d.kind === 'apartment' && !d.isRoofAccess && !d.isBalconyAccess);
+  assert.ok(aptDoor?.rooftop?.balconies && aptDoor.rooftop.balconies.length === 2, '6-floor Apartment must expose 2 real exterior balconies (2F & 3F)');
+  for (const bal of aptDoor.rooftop.balconies) {
+    const roofH = w.roofHeightAt(bal.x, bal.z, bal.y);
+    assert.ok(Math.abs(roofH - bal.y) < 0.05, `Apartment balcony at y=${bal.y} must be solid walkable deck (got ${roofH})`);
+    const retDoor = doors.find((d) => d.isBalconyAccess && d.kind === 'apartment' && d.balconyFloorIdx === bal.floorIndex);
+    assert.ok(retDoor, `Missing return door for Apartment balcony floorIndex=${bal.floorIndex}`);
+  }
+
+  // 3. Zero coplanar rooftop z-fighting on Cathedral skydeck (propMetal top <= deckY - 0.14 vs prop travertine top == deckY)
+  const catMetalGeos = b.buckets.get(`${ctx.chunk(100, -100)}|propMetal`) ?? [];
+  const deckY = 228.8;
+  let metalTopAtDeck = 0;
+  for (const g of catMetalGeos) {
+    g.computeBoundingBox();
+    const bb = g.boundingBox!;
+    if (bb.max.x - bb.min.x > 20 && bb.max.z - bb.min.z > 20 && Math.abs(bb.max.y - deckY) < 0.05) {
+      metalTopAtDeck++;
+    }
+  }
+  assert.equal(metalTopAtDeck, 0, 'Cathedral structural steel sub-deck must sit below travertine top to avoid z-fighting');
+
+  // 4. Zero coplanar rooftop z-fighting on generic buildings (prop roof cap top <= y + 0.35 vs roof flat at y + 0.40)
+  const aptPropGeos = b.buckets.get(`${ctx.chunk(-200, -100)}|prop`) ?? [];
+  const aptRoofY = 6 * 3.8 + 0.4;
+  let coplanarCapCount = 0;
+  for (const g of aptPropGeos) {
+    g.computeBoundingBox();
+    const bb = g.boundingBox!;
+    if (bb.max.x - bb.min.x > 10 && bb.max.z - bb.min.z > 10 && Math.abs(bb.max.y - aptRoofY) < 0.03) {
+      coplanarCapCount++;
+    }
+  }
+  assert.equal(coplanarCapCount, 0, 'Generic building roof concrete cap must sit strictly below roof membrane to avoid z-fighting');
+});
+
+test('Full-map airspace bounds cover 15 mi x 15 mi world and aircraft ceilings allow high-altitude flight', () => {
+  assert.ok(AIRSPACE_LIMIT >= 11000, `AIRSPACE_LIMIT should span full 15-mile map (>=11000m), got ${AIRSPACE_LIMIT}`);
+  assert.ok(AIRSPACE_CLAMP > AIRSPACE_LIMIT && AIRSPACE_CLAMP <= WORLD_HALF, `Expected AIRSPACE_CLAMP between AIRSPACE_LIMIT and WORLD_HALF`);
+  // Verify aircraft service ceilings defined in vehicles.ts are all >= 740m
+  const vehiclesSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/vehicles.ts'), 'utf8');
+  const ceilings = [...vehiclesSrc.matchAll(/ceilingY:\s*(\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(ceilings.length >= 4, `Expected >= 4 aircraft ceilingY entries, found ${ceilings.length}`);
+  for (const c of ceilings) {
+    assert.ok(c >= 740, `Expected high-altitude ceilingY >= 740, got ${c}`);
+  }
+});
+
+test('Natural multi-tier forest generator builds dense canopy plus >1,500 dry-land understory ferns, boulders, logs, and shrubs', () => {
+  const trees = generateCrestTreePlacements();
+  assert.ok(trees.length >= 1600, `Expected dense forest canopy (>= 1600 trees), got ${trees.length}`);
+  const understory = generateForestUnderstoryPlacements(trees);
+  assert.ok(understory.length >= 1500, `Expected rich forest floor understory (>= 1500 props), got ${understory.length}`);
+
+  const kinds = new Set(understory.map((u) => u.kind));
+  for (const required of ['fern_cluster', 'mossy_boulder', 'fallen_log', 'woodland_shrub'] as const) {
+    assert.ok(kinds.has(required), `Missing woodland understory kind: ${required}`);
+  }
+  for (let i = 0; i < understory.length; i += 25) {
+    const u = understory[i];
+    assert.equal(isOceanAt(u.x, u.z), false, `Understory prop ${u.kind} spawned in ocean at (${u.x}, ${u.z})`);
+    assert.equal(isOnOuterHighway(u.x, u.z), false, `Understory prop ${u.kind} spawned on outer highway at (${u.x}, ${u.z})`);
+    assert.ok(
+      u.y >= 0.8 && Number.isFinite(u.scaleXZ) && u.scaleXZ > 0.3 && Number.isFinite(u.scaleY) && u.scaleY > 0.3,
+      `Invalid understory placement height/scale at (${u.x}, ${u.z})`,
+    );
+  }
+});
+
+test('Residential neighborhoods build all 4 architectural archetypes and downtown pocket plazas break up the city grid', () => {
+  assert.equal(HOUSE_ARCHETYPES.length, 4);
+  assert.ok(HOUSE_ARCHETYPES.includes('coastal_stucco_estate'));
+
+  const b = new Batcher();
+  const w = new World();
+  const doors: any[] = [];
+  const rng = new Rng(1337);
+  const ctx: any = {
+    b,
+    world: w,
+    rng,
+    mapRects: [],
+    places: {},
+    props: [],
+    chunk: (x: number, z: number) => `${Math.floor(x / 100)},${Math.floor(z / 100)}`,
+    collect: [],
+    lampBulbs: [],
+    doors,
+    storeUsed: new Set<number>(),
+    storeCursor: 0,
+  };
+
+  for (let i = 0; i < 6; i++) {
+    const cx = -320 + i * 32;
+    addHouse(ctx, cx, -320, 1, cx - 15, cx + 15, 0);
+  }
+  addUrbanPocketPlaza(ctx, { x0: 86, x1: 114, z0: 88, z1: 112, faces: 1 });
+
+  const houseDoors = doors.filter((d) => d.kind === 'house');
+  assert.equal(houseDoors.length, 6, 'Every residential house should expose an interactive front door');
+  const emitBucketCount = [...b.buckets.keys()].filter((k) => k.endsWith('|emit')).length;
+  assert.ok(emitBucketCount >= 1, 'Houses should mount warm glowing exterior wall sconces in emit buckets');
+  assert.ok(b.buckets.size >= 8, 'Houses + pocket plaza should populate multiple material buckets');
+});
+
+
 

@@ -75,36 +75,36 @@ export const ROOM_SPECS: Record<Door['kind'], RoomSpec> = {
   diner: {
     w: 24, d: 19, h: 3.6, mezzY: 2.55, mezzDepth: 0, stairSide: 'right',
     hasEscalator: false, hasBasement: true, basementSide: 'right', basementZ0: -4.2,
-    floorMat: 'intFloorWood', floorTint: 0xc29868, wallCol: 0xd9cfc0, ceilCol: 0xe2dcd2,
-    beamMat: 'intWood', beamCol: 0x5c3e26, warmTint: 0xffe4be, shadeCol: 0xa06b34,
+    floorMat: 'intFloorWood', floorTint: 0xa67c52, wallCol: 0xd4c4ae, ceilCol: 0xd8cfc2,
+    beamMat: 'intWood', beamCol: 0x4c301c, warmTint: 0xffddb0, shadeCol: 0x9c5a26,
   },
   // Boutique Retail Gallery + Fitting Rooms + Level 2 Mezzanine
   shop: {
     w: 22, d: 18, h: 5.9, mezzY: 3.05, mezzDepth: 5.4, stairSide: 'right',
     hasEscalator: true, hasBasement: false,
-    floorMat: 'intFloorWood', floorTint: 0xc8a982, wallCol: 0xdcd6cb, ceilCol: 0xe4e0d8,
-    beamMat: 'intWood', beamCol: 0x6b4d32, warmTint: 0xffe8c8, shadeCol: 0x26423c,
+    floorMat: 'intFloorWood', floorTint: 0xb8966e, wallCol: 0xd8cfc2, ceilCol: 0xe0dad0,
+    beamMat: 'intWood', beamCol: 0x5c3e26, warmTint: 0xffe4bc, shadeCol: 0x204038,
   },
   // Grand Marble NovaBank Atrium + Private Office + Steel Vault + Level 2 Private Banking + Basement Vault
   bank: {
     w: 28, d: 22, h: 6.4, mezzY: 3.30, mezzDepth: 5.8, stairSide: 'right',
     hasEscalator: true, hasBasement: true, basementSide: 'left', basementZ0: -4.6,
-    floorMat: 'intMarble', floorTint: 0xd8d1c4, wallCol: 0xd6cfc2, ceilCol: 0xe3dfd6,
-    beamMat: 'intWood', beamCol: 0x584028, warmTint: 0xffebd0, shadeCol: 0x7c5f2c,
+    floorMat: 'intMarble', floorTint: 0xd2c9b8, wallCol: 0xcfc6b6, ceilCol: 0xded9ce,
+    beamMat: 'intWood', beamCol: 0x4b341e, warmTint: 0xffe6c0, shadeCol: 0x86652c,
   },
   // Modern Corporate Floor + Glass Boardroom + Exec Suite + Level 2 Executive Sky Lounge
   office: {
     w: 24, d: 20, h: 6.0, mezzY: 3.10, mezzDepth: 5.4, stairSide: 'left',
     hasEscalator: true, hasBasement: false,
-    floorMat: 'intFloorWood', floorTint: 0xb89c7a, wallCol: 0xd2d7de, ceilCol: 0xe1e5ea,
-    beamMat: 'propMetal', beamCol: 0x454e58, warmTint: 0xeef3fa, shadeCol: 0x2c3c50,
+    floorMat: 'intFloorWood', floorTint: 0xab8e6c, wallCol: 0xcad0d8, ceilCol: 0xdbe0e6,
+    beamMat: 'propMetal', beamCol: 0x3b444e, warmTint: 0xebf2fa, shadeCol: 0x26384c,
   },
   // Multi-Story Apartment Building (4 Floors: 1F Lobby + 2F/3F Suites w/ Open-Air Scenic Balconies + 4F Open-Sky Rooftop Terrace!)
   apartment: {
     w: 24, d: 20, h: 15.8, mezzY: 3.61, mezzDepth: 0, stairSide: 'right',
     hasEscalator: false, hasBasement: false,
-    floorMat: 'intFloorWood', floorTint: 0xbd9c74, wallCol: 0xdcd5c9, ceilCol: 0xe2ddd4,
-    beamMat: 'intWood', beamCol: 0x6b4c30, warmTint: 0xffe6c6, shadeCol: 0xbba890,
+    floorMat: 'intFloorWood', floorTint: 0xb08a62, wallCol: 0xd6cdc0, ceilCol: 0xdfd9ce,
+    beamMat: 'intWood', beamCol: 0x5c3e24, warmTint: 0xffe0b8, shadeCol: 0xa68e74,
   },
   // San Nova PD Precinct (Public Lobby + Squad Room + Enclosed Holding Cells + Basement Armory)
   police: {
@@ -908,78 +908,10 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
   }
   B('intWall', frontDoorHalfW * 2, Math.max(0.2, southWallH - frontDoorH), 0.36, 0, frontDoorH, RD / 2, spec.wallCol);
   if (hasOpenBalconyVista) {
-    // Safety invisible railing barrier along open-air balcony outer edge (keeps players safely on real balconies while leaving views 100% unobstructed!)
+    // Safety barrier along upper indoor south edge; stepping onto the indoor balcony transitions seamlessly
+    // out onto the REAL exterior balcony on the live San Nova building for true 360° city & ocean views!
+    // Never place off-map scenery outside this room's cell so neighboring interiors (like Hospital) stay 100% overlap-free.
     P(frontDoorHalfW * 2 + 0.4, RH - southWallH, 0.36, 0, southWallH, RD / 2);
-
-    // === REAL 3D PANORAMIC COASTAL CITY SKYLINE, OCEAN BAY, GOLDEN BEACH & FORESTED MOUNTAINS VISTA ===
-    // Placed beyond the open south/southwest/southeast balconies so every floor looks out across real 3D skyscrapers, bay & mountains under the live dynamic sky!
-    const vistaY0 = -10.0;
-    const addVista = (mat: 'f_glass' | 'f_office' | 'f_stone' | 'f_brick' | 'prop' | 'propMetal' | 'water' | 'leaf' | 'emit', w: number, h: number, d: number, vx: number, vy: number, vz: number, col: number, ry = 0) => {
-      c.b.add(mat, box(w, h, d, cx + vx, vy, cz + vz, col, ry), ch);
-    };
-    // Coastal street deck, emerald waterfront park & golden sandy beach
-    addVista('prop', 520, 1.5, 92, 0, vistaY0 - 1.5, RD / 2 + 54, 0x484f58);
-    addVista('prop', 520, 0.8, 22, 0, vistaY0, RD / 2 + 96, 0x567c4c);
-    addVista('prop', 560, 0.6, 26, 0, vistaY0 - 0.3, RD / 2 + 118, 0xd4be8e);
-    // Shimmering coastal ocean bay stretching out to the horizon
-    addVista('water', 980, 0.6, 480, 0, vistaY0 - 0.8, RD / 2 + 370, 0x1a6894);
-    // Timber marina pier & sailboats
-    addVista('prop', 8, 1.2, 64, 34, vistaY0 + 0.8, RD / 2 + 158, 0x7a5b3e);
-    for (const [bx, bz] of [[-46, 172], [12, 198], [76, 168], [-92, 215]] as [number, number][]) {
-      addVista('prop', 2.4, 1.2, 6.4, bx, vistaY0 + 0.1, RD / 2 + bz, 0xeef2f6, 0.35);
-      addVista('prop', 0.25, 6.2, 2.8, bx, vistaY0 + 1.3, RD / 2 + bz, 0xf8fafc, 0.35);
-    }
-    // Sculpted 3D Downtown Coastal City Skyline Towers (varied heights 22m..94m flanking the ocean bay vista!)
-    const skylineSpecs: [number, number, number, number, number, 'f_glass' | 'f_office' | 'f_stone' | 'f_brick', number][] = [
-      [-92, 52, 24, 58, 22, 'f_glass', 0x4a7090],
-      [-64, 48, 20, 42, 18, 'f_stone', 0xc2b6a4],
-      [-40, 62, 18, 34, 18, 'f_brick', 0x9c624e],
-      [42, 58, 22, 38, 18, 'f_office', 0x8ea0b2],
-      [68, 50, 24, 64, 22, 'f_glass', 0x3b6284],
-      [98, 56, 22, 48, 20, 'f_stone', 0xbcb2a2],
-      [-126, 74, 26, 76, 24, 'f_glass', 0x385e7e],
-      [-84, 82, 22, 52, 20, 'f_office', 0x7e90a2],
-      [-52, 84, 18, 26, 16, 'f_stone', 0xc6baa6],
-      [-18, 76, 16, 22, 14, 'f_brick', 0xa46c54],
-      [16, 78, 18, 24, 15, 'f_stone', 0xc4b8a4],
-      [54, 82, 22, 46, 18, 'f_glass', 0x4a7496],
-      [88, 78, 24, 72, 22, 'f_glass', 0x2f5476],
-      [126, 72, 26, 84, 24, 'f_office', 0x768aa0],
-      [-168, 96, 28, 92, 26, 'f_glass', 0x345878],
-      [-114, 108, 22, 62, 20, 'f_stone', 0xb8ae9e],
-      [112, 104, 24, 68, 22, 'f_glass', 0x3f688a],
-      [162, 94, 28, 88, 26, 'f_glass', 0x2c4e6e],
-      [-210, 80, 26, 56, 24, 'f_brick', 0x8c5c4a],
-      [205, 82, 26, 60, 24, 'f_stone', 0xb6ac9c],
-    ];
-    for (const [tx, tz, tw, th, td, mat, col] of skylineSpecs) {
-      addVista(mat, tw, th, td, tx, vistaY0, RD / 2 + tz, col);
-      addVista('propMetal', tw * 0.56, 4.2, td * 0.56, tx, vistaY0 + th, RD / 2 + tz, 0x36404c);
-      if (th >= 56) {
-        addVista('propMetal', 0.8, 12, 0.8, tx, vistaY0 + th + 4.2, RD / 2 + tz, 0x8c96a4);
-        addVista('emit', 1.1, 1.1, 1.1, tx, vistaY0 + th + 16.0, RD / 2 + tz, 0xf87171);
-      }
-    }
-    // Waterfront park trees lining the coastal boulevard
-    for (let i = -8; i <= 8; i++) {
-      const ptx = i * 24 + (i % 2) * 5;
-      addVista('prop', 0.9, 5.2, 0.9, ptx, vistaY0 + 0.5, RD / 2 + 95, 0x5c422c);
-      c.b.add('prop', sph(4.8, cx + ptx, vistaY0 + 7.2, cz + RD / 2 + 95, i % 2 === 0 ? 0x3b6c3e : 0x4b7f48, 1.1, 0.95, 1.1, 8), ch);
-    }
-    // Distant Forested Coastal Mountain Headlands & Alpine Peaks across the bay (solid matte mountain geometry — no alpha cutout!)
-    const peaks: [number, number, number, number, number][] = [
-      [-260, 290, 140, 86, 0x3f6148],
-      [-175, 345, 155, 114, 0x385844],
-      [-80, 400, 168, 98, 0x456550],
-      [180, 335, 152, 92, 0x3d5e49],
-      [270, 295, 145, 82, 0x486850],
-    ];
-    for (const [mx, mz, mr, mh, mcol] of peaks) {
-      c.b.add('prop', cyl(mr * 0.14, mr, mh, cx + mx, vistaY0 - 4, cz + RD / 2 + mz, mcol, 12), ch);
-      if (mh >= 100) {
-        c.b.add('prop', cyl(mr * 0.04, mr * 0.28, mh * 0.22, cx + mx, vistaY0 - 4 + mh * 0.78, cz + RD / 2 + mz, 0xe4ecf4, 12), ch);
-      }
-    }
   }
   if (kind === 'cathedral') {
     // Automatic Sliding Glass Lobby Entrance Doors with brushed charcoal-aluminum overhead sensor track & dark welcome mat
@@ -1031,6 +963,100 @@ function buildRoom(c: BCtx, kind: Door['kind'], cx: number, cz: number, id: numb
     { x: cx, z: cz + RD / 2 - 1.35, y: FLOOR_Y, yaw: Math.PI, label: 'Main Entrance' },
     { x: cx - RW / 2 + 1.05, z: cz + sideExitZ, y: FLOOR_Y, yaw: Math.PI / 2, label: 'Side Exit' },
   ];
+
+  // ---------------------------------------------------------------- Architectural Depth & Craft (Zero Flat/Boxy Rooms!)
+  // Baseboards, crown molding, vertical wood-slat/wainscot accent panels, exposed ceiling beams, warm pendant globes & framed wall art
+  const isTallMultiFloor = kind === 'cathedral' || kind === 'apartment' || kind === 'house';
+  const isMoodyVenue = kind === 'nightclub' || kind === 'arcade' || kind === 'boxing';
+  const isWarmWoodVenue =
+    kind === 'diner' || kind === 'cafe' || kind === 'house' || kind === 'apartment' ||
+    kind === 'shop' || kind === 'clothing' || kind === 'barber' || kind === 'bank' || kind === 'casino';
+  const trimTone = isWarmWoodVenue ? spec.beamCol : isMoodyVenue ? 0x1b1f2c : 0x485462;
+  const trimMat = isWarmWoodVenue ? 'intTrim' : 'propMetal';
+
+  // 1. Continuous architectural baseboards & upper chair-rail/crown trim around perimeter walls
+  B(trimMat, RW - 0.4, 0.16, 0.08, 0, FLOOR_Y, -RD / 2 + 0.20, trimTone);
+  B(trimMat, 0.08, 0.16, RD - 0.4, -RW / 2 + 0.20, FLOOR_Y, 0, trimTone);
+  B(trimMat, 0.08, 0.16, RD - 0.4, RW / 2 - 0.20, FLOOR_Y, 0, trimTone);
+
+  if (!isTallMultiFloor) {
+    // Upper crown cornice molding along ceiling perimeter
+    B(trimMat, RW - 0.36, 0.14, 0.14, 0, RH - 0.16, -RD / 2 + 0.22, trimTone);
+    B(trimMat, 0.14, 0.14, RD - 0.36, -RW / 2 + 0.22, RH - 0.16, 0, trimTone);
+    B(trimMat, 0.14, 0.14, RD - 0.36, RW / 2 - 0.22, RH - 0.16, 0, trimTone);
+
+    // 2. Exposed architectural ceiling beams spanning across the room (breaks flat boxy ceilings!)
+    const beamCount = Math.max(3, Math.floor(RD / 4.2));
+    for (let i = 1; i < beamCount; i++) {
+      const bz = -RD / 2 + (i / beamCount) * RD;
+      B(spec.beamMat, RW - 0.4, 0.22, 0.24, 0, RH - 0.24, bz, spec.beamCol);
+      // Warm hanging glass globe pendant fixtures suspended from ceiling beams
+      if (RH >= 3.4 && RH <= 6.6) {
+        const dropLen = Math.min(0.95, Math.max(0.38, RH - 3.05));
+        const globeY = RH - 0.24 - dropLen;
+        const pOffsets = RW >= 22 ? [-RW * 0.24, 0, RW * 0.24] : [-RW * 0.22, RW * 0.22];
+        for (const px of pOffsets) {
+          G('propMetal', cyl(0.016, 0.016, dropLen, px, globeY, bz, 0x262b33, 6));
+          G('propMetal', cyl(0.09, 0.14, 0.09, px, globeY + 0.04, bz, isWarmWoodVenue ? 0xb89048 : 0x2e343e, 8));
+          G('emit', sph(0.11, px, globeY - 0.04, bz, spec.warmTint, 1, 1, 1, 8));
+        }
+      }
+    }
+
+    // 3. Textured vertical walnut-slat / wainscot accent panels & architectural wall pilasters along side walls
+    const pilCount = Math.max(3, Math.floor(RD / 4.6));
+    for (let i = 1; i < pilCount; i++) {
+      const pz = -RD / 2 + (i / pilCount) * RD;
+      for (const side of [-1, 1]) {
+        const wx = side * (RW / 2 - 0.22);
+        // Sculpted structural wall pilaster
+        B(trimMat, 0.16, RH - 0.12, 0.34, wx, FLOOR_Y, pz, trimTone);
+        // Warm brass/amber architectural wall sconce mounted on each pilaster!
+        const sconceX = wx - side * 0.11;
+        B('propMetal', 0.07, 0.32, 0.10, sconceX, FLOOR_Y + 2.05, pz, isWarmWoodVenue ? 0xb8904a : 0x2a303a);
+        B('emit', 0.05, 0.22, 0.07, sconceX - side * 0.03, FLOOR_Y + 2.10, pz, isMoodyVenue ? spec.shadeCol : spec.warmTint);
+      }
+    }
+
+    // Vertical acoustic wood-slat accent feature bands on warm hospitality venues (or neon trim bands in moody venues)
+    if (isWarmWoodVenue) {
+      const slatStartZ = -RD * 0.32;
+      const slatEndZ = RD * 0.24;
+      for (let sz = slatStartZ; sz <= slatEndZ; sz += 0.36) {
+        B('intWood', 0.05, 1.15, 0.12, RW / 2 - 0.21, FLOOR_Y + 0.16, sz, spec.beamCol);
+      }
+      // Chair rail molding cap over wood-slat wainscot
+      B('intTrim', 0.10, 0.07, slatEndZ - slatStartZ + 0.3, RW / 2 - 0.22, FLOOR_Y + 1.31, (slatStartZ + slatEndZ) / 2, spec.beamCol);
+    } else if (isMoodyVenue) {
+      // Moody recessed RGB LED cove strip along upper perimeter walls
+      B('emit', 0.05, 0.07, RD - 1.2, -RW / 2 + 0.22, RH - 0.32, 0, spec.shadeCol);
+      B('emit', 0.05, 0.07, RD - 1.2, RW / 2 - 0.22, RH - 0.32, 0, spec.shadeCol);
+      B('emit', RW - 1.2, 0.07, 0.05, 0, RH - 0.32, -RD / 2 + 0.22, spec.warmTint);
+    } else if (kind === 'hospital') {
+      // Crisp clinical wall bumper rail + calming coastal-teal accent stripe
+      B('propMetal', 0.08, 0.12, RD - 2.0, RW / 2 - 0.22, FLOOR_Y + 0.92, 0, 0x9aa6b4);
+      B('intAccent', 0.05, 0.18, RD - 2.0, RW / 2 - 0.21, FLOOR_Y + 1.06, 0, 0x2d8aa4);
+    }
+
+    // 4. Framed architectural wall artwork on open wall bays + entrance potted greenery
+    const artPalette = isWarmWoodVenue
+      ? [0x3b6074, 0xa8643c, 0x486e4c]
+      : isMoodyVenue
+        ? [0x8c2478, 0x20689c, 0xb84828]
+        : [0x3a647a, 0x5c7c66, 0x6e7884];
+    for (let k = 0; k < 2; k++) {
+      const az = -RD * 0.22 + k * (RD * 0.40);
+      const ax = RW / 2 - 0.22;
+      B('intTrim', 0.07, 1.08, 1.48, ax, FLOOR_Y + 1.56, az, 0x262a30);
+      B('prop', 0.06, 0.96, 1.36, ax - 0.02, FLOOR_Y + 1.62, az, 0xede7dc);
+      B('intAccent', 0.05, 0.74, 1.12, ax - 0.04, FLOOR_Y + 1.73, az, artPalette[k % artPalette.length]);
+    }
+    // Welcoming potted indoor trees flanking the main entrance
+    if (kind !== 'garage' && kind !== 'parking') {
+      addPlant(-frontDoorHalfW - 0.95, RD / 2 - 0.92, FLOOR_Y);
+      addPlant(frontDoorHalfW + 0.95, RD / 2 - 0.92, FLOOR_Y);
+    }
+  }
 
   // ---------------------------------------------------------------- Optional Upper Mezzanine (only for open-atrium buildings: shop, bank, office, parking)
   const mezzList: { x0: number; x1: number; z0: number; z1: number; y: number }[] = [];

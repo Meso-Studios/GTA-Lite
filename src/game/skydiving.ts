@@ -50,6 +50,21 @@ export interface SkydiveStepResult {
   landedSoft: boolean;
 }
 
+export interface BalconyAnchor {
+  floorIndex: number; // 0-based indoor floor index
+  floorLabel: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number; // outward view yaw over live San Nova
+  doorX: number;
+  doorZ: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 export interface RooftopAnchor {
   cx: number;
   cz: number;
@@ -64,6 +79,7 @@ export interface RooftopAnchor {
   hasBrokenFence?: boolean;
   closetX?: number;
   closetZ?: number;
+  balconies?: BalconyAnchor[];
 }
 
 export function createSkydiveState(): SkydiveState {

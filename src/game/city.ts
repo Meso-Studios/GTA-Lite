@@ -12,7 +12,7 @@ import { World } from './world';
 import {
   BCtx, Door, Lot, MapRect, Place, PropSpawn, addAirport, addBank, addBeachfront, addBoardwalkWheel, addBuilding,
   addCarDealership, addCasino, addCathedralOfCommerce, addContainers, addCrane, addFlagshipShop, addGas, addGunShop, addHospital, addHouse, addLamp, addLittleHavanaBlock, addPark,
-  addParkingGarage, addPaySpray, addPolice, addRuralGasStation, addSilos, addStripMallBlock, addSuburbanDistrict, addSurfaceParkingLot, addTower, addTree,
+  addParkingGarage, addPaySpray, addPolice, addRuralGasStation, addSilos, addStripMallBlock, addSuburbanDistrict, addSurfaceParkingLot, addTower, addTree, addUrbanPocketPlaza,
   addWarehouse, addWynwoodArtsBlock, beachProps, buildingInLot, splitLots,
 } from './buildings';
 import type { FacadeStyle } from './textures';
@@ -40,6 +40,16 @@ export interface CityData {
   flights: DepartingFlightManager['flights'];
   update(dt: number, time: number, camX?: number, camZ?: number, camY?: number, inInterior?: boolean): void;
   setNight(n: number): void;
+  setAtmosphere(
+    top: THREE.Color,
+    hor: THREE.Color,
+    sunDir: THREE.Vector3,
+    sunCol: THREE.Color,
+    fogCol: THREE.Color,
+    night: number,
+    fogNear: number,
+    fogFar: number,
+  ): void;
   setRtx(enabled: boolean): void;
   setMicrotextures(enabled: boolean): void;
   setGrassVisible(visible: boolean): void;
@@ -103,16 +113,18 @@ export function buildCity(): CityData {
   const floorWoodBump = T.makeFloorboardsBump();
   const upholsteryTex = T.makeUpholstery();
   const upholsteryBump = T.makeUpholsteryBump();
+  const plasterBump = T.makeWallPlasterBump();
+  const propBump = T.makePropMicroBump();
   const exitSignTex = T.makeExitSign();
-  mats.intWall = new THREE.MeshStandardMaterial({ map: T.makeWallPlaster(), vertexColors: true, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.14 });
-  mats.intCeil = new THREE.MeshStandardMaterial({ map: T.makeCeilingTile(), vertexColors: true, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.14 });
-  mats.intTrim = new THREE.MeshStandardMaterial({ map: T.makeWood(), vertexColors: true, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.16 });
+  mats.intWall = new THREE.MeshStandardMaterial({ map: T.makeWallPlaster(), bumpMap: plasterBump, bumpScale: 0.045, vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14 });
+  mats.intCeil = new THREE.MeshStandardMaterial({ map: T.makeCeilingTile(), bumpMap: plasterBump, bumpScale: 0.035, vertexColors: true, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.14 });
+  mats.intTrim = new THREE.MeshStandardMaterial({ map: T.makeWood(), bumpMap: floorWoodBump, bumpScale: 0.035, vertexColors: true, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.16 });
   mats.intFloorWood = new THREE.MeshStandardMaterial({
     map: T.makeFloorboards(),
     bumpMap: floorWoodBump,
-    bumpScale: 0.05,
+    bumpScale: 0.055,
     vertexColors: true,
-    roughness: 0.68,
+    roughness: 0.66,
     metalness: 0.0,
     envMapIntensity: 0.18,
   });
@@ -120,17 +132,17 @@ export function buildCity(): CityData {
   mats.intWood = new THREE.MeshStandardMaterial({
     map: T.makeWood(),
     bumpMap: floorWoodBump,
-    bumpScale: 0.03,
+    bumpScale: 0.04,
     vertexColors: true,
-    roughness: 0.70,
+    roughness: 0.68,
     metalness: 0.0,
     envMapIntensity: 0.18,
   });
-  mats.intAccent = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.06, envMapIntensity: 0.20 });
+  mats.intAccent = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.04, vertexColors: true, roughness: 0.72, metalness: 0.06, envMapIntensity: 0.20 });
   mats.carpet = new THREE.MeshStandardMaterial({
     map: upholsteryTex,
     bumpMap: upholsteryBump,
-    bumpScale: 0.05,
+    bumpScale: 0.055,
     vertexColors: true,
     roughness: 0.97,
     metalness: 0.0,
@@ -142,7 +154,7 @@ export function buildCity(): CityData {
   mats.carpet2 = new THREE.MeshStandardMaterial({
     map: upholsteryTex,
     bumpMap: upholsteryBump,
-    bumpScale: 0.05,
+    bumpScale: 0.055,
     vertexColors: true,
     roughness: 0.94,
     metalness: 0.0,
@@ -162,16 +174,16 @@ export function buildCity(): CityData {
   mats.intExitSign.userData.cast = false;
   const intTileTex = T.makeInteriorTile();
   intTileTex.repeat.set(1, 1);
-  mats.intTile = new THREE.MeshStandardMaterial({ map: intTileTex, vertexColors: true, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  mats.intTile = new THREE.MeshStandardMaterial({ map: intTileTex, bumpMap: propBump, bumpScale: 0.025, vertexColors: true, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   mats.intTile.userData.cast = false;
   const marbleTex = T.makeInteriorMarble();
   marbleTex.repeat.set(1, 1);
-  mats.intMarble = new THREE.MeshStandardMaterial({ map: marbleTex, color: 0xf4f0e8, vertexColors: true, roughness: 0.52, metalness: 0.02, envMapIntensity: 0.24, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  mats.intMarble = new THREE.MeshStandardMaterial({ map: marbleTex, bumpMap: propBump, bumpScale: 0.015, color: 0xf4f0e8, vertexColors: true, roughness: 0.48, metalness: 0.02, envMapIntensity: 0.24, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   mats.intMarble.userData.cast = false;
   const gravel = T.makeGravel();
-  mats.roof = new THREE.MeshStandardMaterial({ map: gravel, vertexColors: true, roughness: 0.98, envMapIntensity: 0.14 });
-  mats.prop = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02, envMapIntensity: 0.18 });
-  mats.propMetal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.56, envMapIntensity: 0.45 });
+  mats.roof = new THREE.MeshStandardMaterial({ map: gravel, bumpMap: propBump, bumpScale: 0.06, vertexColors: true, roughness: 0.98, envMapIntensity: 0.14 });
+  mats.prop = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.042, vertexColors: true, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.16 });
+  mats.propMetal = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.022, vertexColors: true, roughness: 0.44, metalness: 0.54, envMapIntensity: 0.44 });
   mats.red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 0.12, 0.08), toneMapped: false });
   const gSidewalk = new THREE.MeshStandardMaterial({ map: T.makeSidewalk(), bumpMap: T.makeSidewalkBump(), bumpScale: 0.11, vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
   const gConc = new THREE.MeshStandardMaterial({ map: T.makeConcrete(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
@@ -182,8 +194,8 @@ export function buildCity(): CityData {
   const runwayMat = new THREE.MeshStandardMaterial({ map: T.makeRunwayTexture(), bumpMap: T.makeRoadBump(), bumpScale: 0.08, vertexColors: true, roughness: 0.92, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -0.25, polygonOffsetUnits: -0.25 });
   for (const m of [gSidewalk, gConc, gAsph, gGrass, gSand, gWood, runwayMat]) m.userData.cast = false;
   Object.assign(mats, { g_sidewalk: gSidewalk, conc: gConc, g_asph: gAsph, g_grass: gGrass, g_sand: gSand, wood: gWood, runway: runwayMat });
-  mats.water = new THREE.MeshPhysicalMaterial({ color: 0x2c7ea6, roughness: 0.16, metalness: 0.14, clearcoat: 0.35, clearcoatRoughness: 0.18, vertexColors: true, envMapIntensity: 0.72, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
-  mats.pool = new THREE.MeshPhysicalMaterial({ color: 0x35c4e6, roughness: 0.12, metalness: 0.08, clearcoat: 0.32, emissive: 0x0a4a5a, emissiveIntensity: 0.45, envMapIntensity: 0.65, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
+  mats.water = new THREE.MeshPhysicalMaterial({ color: 0x2692ba, emissive: 0x0a3044, emissiveIntensity: 0.28, roughness: 0.22, metalness: 0.02, clearcoat: 0.22, clearcoatRoughness: 0.24, vertexColors: true, envMapIntensity: 0.72, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
+  mats.pool = new THREE.MeshPhysicalMaterial({ color: 0x35c4e6, roughness: 0.12, metalness: 0.04, clearcoat: 0.28, emissive: 0x0e5668, emissiveIntensity: 0.45, envMapIntensity: 0.65, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
   mats.water.userData.cast = false; mats.pool.userData.cast = false;
   const roadBump = T.makeRoadBump();
   const roadRough = T.makeRoadRoughness();
@@ -217,8 +229,10 @@ export function buildCity(): CityData {
     const cGrass = new THREE.Color(0x6fa14f);
     const cLushMeadow = new THREE.Color(0x558a3e);
     const cWarmPasture = new THREE.Color(0x88ab54);
-    const cForestFloor = new THREE.Color(0x365b2c);
-    const cRedwoodFloor = new THREE.Color(0x3f4c2c);
+    const cForestFloor = new THREE.Color(0x2a4522);
+    const cForestHumus = new THREE.Color(0x4b3b28);
+    const cRedwoodFloor = new THREE.Color(0x4c3724);
+    const cForestMoss = new THREE.Color(0x3a5d29);
     const cCanyonRed = new THREE.Color(0xb96846);
     const cCanyonMesa = new THREE.Color(0xcf8458);
     const cFarmDirt = new THREE.Color(0x6e5336);
@@ -307,10 +321,12 @@ export function buildCity(): CityData {
           cc.copy(cCanyonRed).lerp(cCanyonMesa, strata * 0.6);
           if (h > 85) cc.lerp(cRock, Math.min(1, (h - 85) / 50) * 0.45);
         } else if (fz || (np && np.biome === 'redwood')) {
-          const baseF = (fz?.biome === 'redwood' || np?.biome === 'redwood') ? cRedwoodFloor : fz?.biome === 'palm' ? cLushMeadow : cForestFloor;
-          const mossVar = 0.5 + 0.5 * Math.sin(vx * 0.015 - vz * 0.012);
-          cc.copy(baseF).lerp(cLushMeadow, mossVar * 0.22);
-          cc.lerp(cRock, Math.min(1, Math.max(0, (h - 32) / 54)) * 0.65);
+          const isRw = fz?.biome === 'redwood' || np?.biome === 'redwood';
+          const baseF = isRw ? cRedwoodFloor : fz?.biome === 'palm' ? cLushMeadow : cForestFloor;
+          const humusPatch = 0.5 + 0.5 * Math.sin(vx * 0.018 + vz * 0.015) * Math.cos(vx * 0.009 - vz * 0.011);
+          const mossPatch = 0.5 + 0.5 * Math.sin(vx * 0.027 - vz * 0.021);
+          cc.copy(baseF).lerp(cForestHumus, humusPatch * (isRw ? 0.52 : 0.36)).lerp(cForestMoss, mossPatch * 0.28);
+          cc.lerp(cRock, Math.min(1, Math.max(0, (h - 38) / 56)) * 0.62);
         } else {
           const meadowMix = 0.5 + 0.5 * Math.sin(vx * 0.0018 + vz * 0.0014);
           const cloverMottle = 0.5 + 0.5 * Math.cos(vx * 0.012 - vz * 0.0095);
@@ -416,9 +432,7 @@ export function buildCity(): CityData {
     group.add(beachStrip);
   }
 
-  // Land-excluded subdivided coastal ocean mesh: zero ocean triangles exist beneath inland landmasses, eliminating land/sea bleed at all distances!
-  const waterNormal = T.makeWaterNormal(256);
-  waterNormal.repeat.set(1, 1);
+  // Land-excluded subdivided coastal ocean mesh with bathymetry depth & physically-inspired sunlit coastal shader (never black at any altitude or grazing angle!)
   const oceanGeo = (() => {
     const INNER_HALF_OCEAN = WORLD_HALF + 800; // 12,800m
     const OUTER_HALF_OCEAN = 22000;
@@ -427,6 +441,7 @@ export function buildCity(): CityData {
     const positions: number[] = [];
     const normals: number[] = [];
     const uvs: number[] = [];
+    const depths: number[] = [];
     const indices: number[] = [];
     for (let j = 0; j <= N; j++) {
       const z = -INNER_HALF_OCEAN + j * step;
@@ -435,6 +450,9 @@ export function buildCity(): CityData {
         positions.push(x, 0, z);
         normals.push(0, 1, 0);
         uvs.push(x / 42, z / 42);
+        // Distance offshore in meters (0 at coastline, positive offshore)
+        const sd = signedCoastDistanceAt(x, z);
+        depths.push(Math.max(0, -sd));
       }
     }
     const row = N + 1;
@@ -460,6 +478,7 @@ export function buildCity(): CityData {
         positions.push(px, 0, pz);
         normals.push(0, 1, 0);
         uvs.push(px / 42, pz / 42);
+        depths.push(800);
       }
       indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     };
@@ -473,18 +492,135 @@ export function buildCity(): CityData {
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
     g.setIndex(indices);
     g.computeBoundingSphere();
     return g;
   })();
-  const ocean = new THREE.Mesh(
-    oceanGeo,
-    new THREE.MeshPhysicalMaterial({
-      color: 0x137ca0, roughness: 0.16, metalness: 0.20, clearcoat: 0.32, clearcoatRoughness: 0.18,
-      normalMap: waterNormal, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 1.05,
-      polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 0.5,
-    }),
-  );
+
+  const oceanMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSkyTop: { value: new THREE.Color(0x1656b8) },
+      uSkyHor: { value: new THREE.Color(0x9ad4f2) },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
+      uSunCol: { value: new THREE.Color(1.0, 0.96, 0.88) },
+      uFogColor: { value: new THREE.Color(0x9cc3e6) },
+      uFogNear: { value: 360.0 },
+      uFogFar: { value: 6600.0 },
+      uNight: { value: 0.0 },
+      uRtx: { value: 1.0 },
+    },
+    vertexShader: `
+      attribute float aDepth;
+      varying vec3 vWorldPos;
+      varying float vDepth;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vDepth = aDepth;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSkyTop;
+      uniform vec3 uSkyHor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunCol;
+      uniform vec3 uFogColor;
+      uniform float uFogNear;
+      uniform float uFogFar;
+      uniform float uNight;
+      uniform float uRtx;
+      varying vec3 vWorldPos;
+      varying float vDepth;
+
+      // Smooth procedural 4-octave ocean swell derivatives in world space
+      vec2 waveGrad(vec2 p, float t) {
+        vec2 g = vec2(0.0);
+        float p1 = dot(p, vec2(0.085, 0.042)) + t * 1.15;
+        g += vec2(0.085, 0.042) * cos(p1) * 0.42;
+        float p2 = dot(p, vec2(-0.062, 0.094)) - t * 0.92;
+        g += vec2(-0.062, 0.094) * cos(p2) * 0.34;
+        float p3 = dot(p, vec2(0.19, -0.15)) + t * 1.65;
+        g += vec2(0.19, -0.15) * cos(p3) * 0.18;
+        float p4 = dot(p, vec2(-0.27, -0.21)) - t * 2.10;
+        g += vec2(-0.27, -0.21) * cos(p4) * 0.11;
+        return g;
+      }
+
+      void main() {
+        vec3 toCam = cameraPosition - vWorldPos;
+        float dist = length(toCam);
+        vec3 V = toCam / max(dist, 0.001);
+
+        // Fade wave normal amplitude smoothly with distance to prevent grazing aliasing/darkening
+        float detailFade = 1.0 - smoothstep(180.0, 2600.0, dist);
+        vec2 wg = waveGrad(vWorldPos.xz, uTime) * (0.28 + 0.72 * detailFade);
+        vec3 N = normalize(vec3(-wg.x * 1.35, 1.0, -wg.y * 1.35));
+
+        // Coastal bathymetry: luminous turquoise shoals -> sunlit azure midwater -> rich Atlantic sapphire
+        float shallowT = 1.0 - smoothstep(0.0, 120.0, vDepth);
+        float deepT = smoothstep(70.0, 520.0, vDepth);
+        vec3 cShallow = vec3(0.11, 0.56, 0.62);
+        vec3 cMid = vec3(0.055, 0.32, 0.50);
+        vec3 cDeep = vec3(0.032, 0.18, 0.36);
+        vec3 waterBody = mix(cMid, cDeep, deepT);
+        waterBody = mix(waterBody, cShallow, shallowT);
+
+        // Day/night illumination on subsurface water body
+        float dayLit = 1.0 - uNight * 0.78;
+        float sunHeight = clamp(uSunDir.y * 1.35 + 0.32, 0.22, 1.15);
+        waterBody *= dayLit * sunHeight;
+        // Subtle turquoise subsurface sun scatter in wave crests & shallows
+        float sss = pow(clamp(dot(V, -uSunDir) * 0.5 + 0.5, 0.0, 1.0), 2.5) * (0.35 + 0.65 * shallowT);
+        waterBody += vec3(0.04, 0.24, 0.28) * sss * (1.0 - uNight);
+
+        // Live sky reflection — reflection Y clamped strictly > 0 so grazing angles NEVER reflect black!
+        vec3 R = reflect(-V, N);
+        float ry = clamp(abs(R.y), 0.03, 1.0);
+        vec3 skyRefl = mix(uSkyHor, uSkyTop, pow(ry, 0.52));
+        // Gentle horizon warmth on sunset/sunrise reflections
+        skyRefl = mix(skyRefl, uFogColor, smoothstep(0.35, 0.03, ry) * 0.28);
+
+        // Calibrated Schlick Fresnel (clamped to keep rich ocean blue visible alongside bright sky reflection)
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = clamp(0.04 + 0.68 * pow(1.0 - ndotv, 3.6), 0.04, 0.74);
+        fresnel *= mix(0.78, 1.0, uRtx);
+
+        vec3 col = mix(waterBody, skyRefl, fresnel);
+
+        // Animated coastal shoreline surf & gentle wave crests near beaches/islands
+        float surfBand = 1.0 - smoothstep(0.0, 22.0, vDepth);
+        float surfWave = sin(vDepth * 0.62 - uTime * 2.4 + sin(vWorldPos.x * 0.05 + vWorldPos.z * 0.05) * 2.2);
+        float foam = smoothstep(0.45, 0.92, surfWave) * surfBand * (1.0 - smoothstep(200.0, 1800.0, dist));
+        foam += smoothstep(0.0, 5.5, 5.5 - vDepth) * 0.45 * (1.0 - smoothstep(240.0, 2200.0, dist));
+        vec3 foamCol = mix(vec3(0.86, 0.94, 0.98), vec3(0.24, 0.34, 0.48), uNight);
+        col = mix(col, foamCol, clamp(foam * 0.68, 0.0, 0.75));
+
+        // Sun & Moon specular glitter path
+        vec3 lightDir = uNight > 0.55 ? normalize(-uSunDir) : normalize(uSunDir);
+        vec3 H = normalize(lightDir + V);
+        float ndoth = max(dot(N, H), 0.0);
+        float specTight = pow(ndoth, 190.0) * (1.15 + 0.55 * uRtx);
+        float specBroad = pow(ndoth, 24.0) * 0.16;
+        vec3 specCol = uNight > 0.55 ? vec3(0.55, 0.68, 0.92) * 0.55 : uSunCol;
+        col += specCol * (specTight + specBroad) * (0.35 + 0.65 * smoothstep(-0.02, 0.25, lightDir.y));
+
+        // Seamless distance atmospheric fog matching scene.fog so ocean melts naturally into horizon sky
+        float fogFactor = smoothstep(uFogNear, uFogFar, dist);
+        col = mix(col, uFogColor, fogFactor);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    polygonOffset: true,
+    polygonOffsetFactor: 0.5,
+    polygonOffsetUnits: 0.5,
+  });
+  oceanMat.userData.isCoastalOcean = true;
+  const ocean = new THREE.Mesh(oceanGeo, oceanMat);
   ocean.position.set(0, OCEAN_WATER_Y, 0);
   group.add(ocean);
 
@@ -607,7 +743,15 @@ export function buildCity(): CityData {
             addCathedralOfCommerce(ctx, bx, bz);
             break;
           }
-          for (const lot of lotsOf(2, 2, 6)) addTower(ctx, lot, rng.int(20, 46));
+          const dLots = lotsOf(2, 2, 6);
+          dLots.forEach((lot, idx) => {
+            // Carve breathing sunlit urban pocket plazas on selected Downtown corners to break up the grid!
+            if (idx === 0 && (bi + bj) % 2 === 1) {
+              addUrbanPocketPlaza(ctx, lot);
+              return;
+            }
+            addTower(ctx, lot, rng.int(18, 46));
+          });
           break;
         }
         case 'M': {
@@ -624,13 +768,17 @@ export function buildCity(): CityData {
           const dist: 'havana' | 'wynwood' | 'downtown' = bi <= 2 ? 'havana' : bi >= 6 ? 'wynwood' : 'downtown';
           const midLots = lotsOf(rng.chance(0.5) ? 2 : 3, 2, 4);
           midLots.forEach((lot, idx) => {
-            // Dedicate realistic urban surface parking lots on selected midtown parcels
+            // Mix sunlit neighborhood pocket plazas & urban surface parking lots across Midtown!
             if (idx === midLots.length - 1 && (bi + bj) % 3 === 1) {
               addSurfaceParkingLot(ctx, lot);
               return;
             }
+            if (idx === 0 && (bi + bj) % 3 === 2) {
+              addUrbanPocketPlaza(ctx, lot);
+              return;
+            }
             const style = styleMid();
-            buildingInLot(ctx, lot, { floors: rng.int(6, 14), style, store: true, fire: true, ad: rng.chance(0.25), district: dist });
+            buildingInLot(ctx, lot, { floors: rng.int(5, 14), style, store: true, fire: true, ad: rng.chance(0.25), district: dist });
           });
           break;
         }
@@ -1035,12 +1183,26 @@ export function buildCity(): CityData {
         stM.envMapIntensity = enabled ? 0.24 : 0.18;
         stM.needsUpdate = true;
       }
-      if (ocean.material instanceof THREE.MeshPhysicalMaterial) {
-        ocean.material.roughness = enabled ? 0.16 : 0.28;
-        ocean.material.clearcoat = enabled ? 0.35 : 0.0;
-        ocean.material.envMapIntensity = enabled ? 1.15 : 0.62;
-        ocean.material.needsUpdate = true;
-      }
+      oceanMat.uniforms.uRtx.value = enabled ? 1.0 : 0.45;
+    },
+    setAtmosphere(
+      top: THREE.Color,
+      hor: THREE.Color,
+      sunDir: THREE.Vector3,
+      sunCol: THREE.Color,
+      fogCol: THREE.Color,
+      night: number,
+      fogNear: number,
+      fogFar: number,
+    ) {
+      oceanMat.uniforms.uSkyTop.value.copy(top);
+      oceanMat.uniforms.uSkyHor.value.copy(hor);
+      oceanMat.uniforms.uSunDir.value.copy(sunDir);
+      oceanMat.uniforms.uSunCol.value.copy(sunCol);
+      oceanMat.uniforms.uFogColor.value.copy(fogCol);
+      oceanMat.uniforms.uNight.value = night;
+      oceanMat.uniforms.uFogNear.value = fogNear;
+      oceanMat.uniforms.uFogFar.value = fogFar;
     },
     setMicrotextures(enabled: boolean) {
       microtextures.setEnabled(enabled);
@@ -1064,7 +1226,7 @@ export function buildCity(): CityData {
           }
           const dx = ud.cx - camX;
           const dz = ud.cz - camZ;
-          const rad = (ud.radius || 45) + 55;
+          const rad = (ud.radius || 45) + 180;
           m.visible = dx * dx + dz * dz <= rad * rad;
           m.castShadow = m.visible && ud.baseCastShadow;
         } else {
@@ -1097,9 +1259,7 @@ export function buildCity(): CityData {
       if (!cullOutdoor) {
         flightMgr.update(dt, time);
         if (grassUserVisible) grassField.update(time);
-        if (ocean.material instanceof THREE.MeshStandardMaterial && ocean.material.normalMap) {
-          ocean.material.normalMap.offset.set(time * 0.004, time * 0.0026);
-        }
+        oceanMat.uniforms.uTime.value = time;
         let dirty = false;
         for (const h of heads) {
           const s = signalState(h.k, h.l, h.axis, time);

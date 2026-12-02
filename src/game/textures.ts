@@ -1232,3 +1232,122 @@ export function makeLeafAtlas() {
 export const LEAF_CELLS: [number, number, number, number][] = [
   [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5], [0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5],
 ];
+
+/** Subtle tactile plaster/stucco/stone grain bump map so untextured architectural trim & props never look flat plastic. */
+export const makePropMicroBump = () => {
+  const c = surfaceCanvas('#828282', 30, 517, 256, (d, rng, s) => {
+    for (let k = 0; k < 55; k++) {
+      const x = rng.range(0, s), y = rng.range(0, s), r = rng.range(6, 26);
+      const g = d.createRadialGradient(x, y, 1, x, y, r);
+      g.addColorStop(0, rng.chance(0.5) ? 'rgba(225,225,225,0.22)' : 'rgba(42,42,42,0.22)');
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      d.fillStyle = g;
+      d.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let k = 0; k < 220; k++) {
+      d.fillStyle = rng.chance(0.5) ? 'rgba(210,210,210,0.18)' : 'rgba(55,55,55,0.18)';
+      d.fillRect(rng.range(0, s), rng.range(0, s), rng.range(2, 9), rng.range(1, 4));
+    }
+  });
+  return toTex(c, { srgb: false, aniso: 4 });
+};
+
+/** Architectural stucco/plaster subtle albedo + bump pair for realistic walls and exterior trims. */
+export const makeWallPlasterBump = () => {
+  const c = surfaceCanvas('#848484', 24, 521, 256, (d, rng, s) => {
+    for (let k = 0; k < 42; k++) {
+      const x = rng.range(0, s), y = rng.range(0, s), r = rng.range(10, 34);
+      const g = d.createRadialGradient(x, y, 2, x, y, r);
+      g.addColorStop(0, rng.chance(0.5) ? 'rgba(215,215,215,0.20)' : 'rgba(56,56,56,0.20)');
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      d.fillStyle = g;
+      d.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    d.strokeStyle = 'rgba(48,48,48,0.26)';
+    d.lineWidth = 1.2;
+    for (let x = 0; x < s; x += 64) {
+      d.beginPath(); d.moveTo(x, 0); d.lineTo(x, s); d.stroke();
+    }
+  });
+  return toTex(c, { srgb: false, aniso: 4 });
+};
+
+/** Procedural deeply furrowed natural tree bark albedo + bump pair (for realistic redwoods, firs, oaks & birches). */
+export function makeForestBark(seed = 612) {
+  const rng = new Rng(seed);
+  const S = 256;
+  const [c, d] = mk(S, S);
+  d.fillStyle = '#c2bbb2';
+  d.fillRect(0, 0, S, S);
+  // Deep vertical bark fissures and organic overlapping ridges
+  for (let x = 0; x < S; x += 6) {
+    const shade = rng.range(58, 86);
+    d.fillStyle = hsl(28 + rng.range(-5, 5), rng.range(8, 18), shade);
+    d.fillRect(x, 0, rng.range(3, 7), S);
+  }
+  for (let k = 0; k < 64; k++) {
+    d.strokeStyle = rng.chance(0.65) ? 'rgba(24,18,12,0.52)' : 'rgba(235,226,214,0.26)';
+    d.lineWidth = rng.range(1.2, 3.4);
+    d.beginPath();
+    let x = rng.range(0, S);
+    d.moveTo(x, 0);
+    for (let y = 0; y <= S; y += 32) {
+      x += rng.range(-5, 5);
+      d.lineTo(x, y);
+    }
+    d.stroke();
+  }
+  // Lichen / moss speckles on shaded crevices
+  for (let k = 0; k < 48; k++) {
+    d.fillStyle = rng.chance(0.5) ? 'rgba(84,108,68,0.22)' : 'rgba(40,32,24,0.25)';
+    d.beginPath();
+    d.ellipse(rng.range(0, S), rng.range(0, S), rng.range(2, 8), rng.range(4, 14), 0, 0, Math.PI * 2);
+    d.fill();
+  }
+  addNoise(d, S, S, 24, rng);
+  return {
+    map: toTex(c, { aniso: 4 }),
+    bump: bumpFromCanvas(c, 1.85, 4),
+  };
+}
+
+/** Procedural mottled layered pine-needle & leaf-canopy texture + bump map so forest crowns look organic, not smooth plastic. */
+export function makeForestFoliage(seed = 619) {
+  const rng = new Rng(seed);
+  const S = 256;
+  const [c, d] = mk(S, S);
+  d.fillStyle = '#adb8a6';
+  d.fillRect(0, 0, S, S);
+  // Deep shaded canopy interior pockets + sunlit leaf/needle tufts
+  for (let k = 0; k < 420; k++) {
+    const x = rng.range(0, S);
+    const y = rng.range(0, S);
+    const rad = rng.range(3, 13);
+    const bright = rng.chance(0.54);
+    d.fillStyle = bright
+      ? `rgba(${rng.int(196, 242)},${rng.int(214, 248)},${rng.int(186, 224)},0.48)`
+      : `rgba(${rng.int(54, 92)},${rng.int(72, 108)},${rng.int(52, 86)},0.56)`;
+    d.beginPath();
+    d.ellipse(x, y, rad, rad * rng.range(0.45, 1.15), rng.range(0, Math.PI), 0, Math.PI * 2);
+    d.fill();
+  }
+  // Fine pine needle / leaf vein micro-strokes
+  for (let k = 0; k < 560; k++) {
+    const x = rng.range(0, S);
+    const y = rng.range(0, S);
+    const a = rng.range(0, Math.PI * 2);
+    const len = rng.range(4, 11);
+    d.strokeStyle = rng.chance(0.5) ? 'rgba(232,245,218,0.34)' : 'rgba(28,44,24,0.42)';
+    d.lineWidth = rng.range(0.8, 1.8);
+    d.beginPath();
+    d.moveTo(x, y);
+    d.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    d.stroke();
+  }
+  addNoise(d, S, S, 20, rng);
+  return {
+    map: toTex(c, { aniso: 4 }),
+    bump: bumpFromCanvas(c, 1.7, 4),
+  };
+}
+

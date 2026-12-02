@@ -196,9 +196,10 @@ export class World {
       if (c.tag === 'rooftop_fence' || c.tag === 'fence' || c.tag === 'guardrail' || c.tag === 'lamp' || c.tag === 'signal' || c.tag === 'tree' || c.tag === 'shrub') continue;
       const bw = c.maxX - c.minX;
       const bd = c.maxZ - c.minZ;
-      if (bw < 3.0 || bd < 3.0 || c.h < 2.2) continue;
+      const minDim = c.tag === 'balcony_deck' ? 1.8 : 3.0;
+      if (bw < minDim || bd < minDim || c.h < 2.2) continue;
       if (x < c.minX - 0.12 || x > c.maxX + 0.12 || z < c.minZ - 0.12 || z > c.maxZ + 0.12) continue;
-      // Only land on roofs below or within step-up range of current feet height
+      // Only land on roofs/balconies below or within step-up range of current feet height
       if (c.h <= curY + 1.15 && c.h > best) {
         best = c.h;
       }

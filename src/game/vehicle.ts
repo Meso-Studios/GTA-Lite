@@ -18,6 +18,8 @@ import type { Game } from './Game';
 import type { HumanRig } from './humans';
 import type { PushOut } from './world';
 
+import { AIRSPACE_CLAMP, AIRSPACE_LIMIT } from './terrain';
+export { AIRSPACE_CLAMP, AIRSPACE_LIMIT };
 export type VMode = 'parked' | 'ai' | 'police' | 'racer' | 'player' | 'idle' | 'wreck' | 'hw';
 
 interface Turn { dx: number; dz: number; kind: 0 | 1 | 2; S: number[]; C: number[]; E: number[]; len: number }
@@ -704,19 +706,18 @@ export class Vehicle {
           g.fx.contrail(this.x - rx * halfW, this.y + wingY - tiltY, this.z - rz * halfW);
         }
       }
-      // Gentle airspace boundary turn-back so planes never explode on invisible map edges
-      const AIRSPACE_LIM = 4850;
-      if (Math.abs(this.x) > AIRSPACE_LIM || Math.abs(this.z) > AIRSPACE_LIM) {
+      // Gentle outer 15-mile airspace boundary turn-back so the entire map is freely flyable
+      if (Math.abs(this.x) > AIRSPACE_LIMIT || Math.abs(this.z) > AIRSPACE_LIMIT) {
         const toCenterYaw = Math.atan2(-this.x, -this.z);
         const diff = Math.atan2(Math.sin(toCenterYaw - f.yaw), Math.cos(toCenterYaw - f.yaw));
-        f.yaw += clamp(diff, -1.6 * dt, 1.6 * dt);
-        this.x = clamp(this.x, -4920, 4920);
-        this.z = clamp(this.z, -4920, 4920);
+        f.yaw += clamp(diff, -1.35 * dt, 1.35 * dt);
+        this.x = clamp(this.x, -AIRSPACE_CLAMP, AIRSPACE_CLAMP);
+        this.z = clamp(this.z, -AIRSPACE_CLAMP, AIRSPACE_CLAMP);
         f.x = this.x; f.z = this.z;
         this.yaw = f.yaw;
-        if (this.mode === 'player' && g.time - this.lastHit > 3.5) {
+        if (this.mode === 'player' && g.time - this.lastHit > 4.0) {
           this.lastHit = g.time;
-          g.ev.onToast('Approaching San Nova airspace boundary — banking back', 'warn');
+          g.ev.onToast('Outer San Nova airspace edge — banking back toward coast', 'warn');
         }
       }
       // Massive skyscraper collision only (up to 245m to include 750ft Cathedral of Commerce);

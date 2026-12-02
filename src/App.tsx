@@ -819,6 +819,16 @@ export default function App() {
                 ▼ DN ([)
               </button>
             </div>
+            {hud.indoorFloor.hasRealBalcony && (
+              <button
+                type="button"
+                data-testid="hud-balcony-btn"
+                onClick={() => g.goToBuildingBalcony()}
+                className="cursor-pointer rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1.5 text-center text-[10px] font-black uppercase tracking-wider text-emerald-200 transition hover:bg-emerald-400 hover:text-black"
+              >
+                REAL BALCONY VIEW
+              </button>
+            )}
             <button
               type="button"
               data-testid="hud-rooftop-btn"

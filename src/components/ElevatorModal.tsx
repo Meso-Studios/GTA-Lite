@@ -126,6 +126,16 @@ export function ElevatorModal({ game, hud }: Props) {
             >
               LOBBY (L)
             </button>
+            {floorInfo.hasRealBalcony && (
+              <button
+                type="button"
+                data-testid="elevator-balcony-btn"
+                onClick={() => game.goToBuildingBalcony()}
+                className="cursor-pointer rounded-lg border border-emerald-400/70 bg-emerald-500/25 px-3 py-1.5 text-xs font-black text-emerald-100 transition hover:bg-emerald-400 hover:text-black"
+              >
+                REAL BALCONY VIEW
+              </button>
+            )}
             <button
               type="button"
               data-testid="elevator-rooftop-btn"

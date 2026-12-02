@@ -21,13 +21,13 @@ function buildSkyReflectionScene(phase: RtxEnvPhase | 'flat'): THREE.Scene {
   const cols = new Float32Array(pos.count * 3);
 
   const zenith = new THREE.Color(
-    phase === 'day' ? 0x0f56c8 : phase === 'sunset' ? 0x24175e : phase === 'night' ? 0x040818 : 0x5c6878,
+    phase === 'day' ? 0x1a68d8 : phase === 'sunset' ? 0x2a1d68 : phase === 'night' ? 0x081028 : 0x4a82c4,
   );
   const horizon = new THREE.Color(
-    phase === 'day' ? 0x9ed8ff : phase === 'sunset' ? 0xff7b36 : phase === 'night' ? 0x162048 : 0x8d97a4,
+    phase === 'day' ? 0xb4e4ff : phase === 'sunset' ? 0xff8c48 : phase === 'night' ? 0x1c2b56 : 0x9ec8e8,
   );
   const ground = new THREE.Color(
-    phase === 'day' ? 0x5c5244 : phase === 'sunset' ? 0x3b222c : phase === 'night' ? 0x080a14 : 0x3b3d42,
+    phase === 'day' ? 0x628090 : phase === 'sunset' ? 0x52343e : phase === 'night' ? 0x101828 : 0x5d7284,
   );
   const c = new THREE.Color();
 
@@ -38,7 +38,7 @@ function buildSkyReflectionScene(phase: RtxEnvPhase | 'flat'): THREE.Scene {
       c.copy(horizon).lerp(zenith, t);
     } else {
       const t = Math.min(1, Math.pow(-y, 0.5));
-      c.copy(horizon).multiplyScalar(0.75).lerp(ground, t);
+      c.copy(horizon).multiplyScalar(0.85).lerp(ground, t);
     }
     cols[i * 3] = c.r;
     cols[i * 3 + 1] = c.g;
@@ -64,13 +64,13 @@ function buildSkyReflectionScene(phase: RtxEnvPhase | 'flat'): THREE.Scene {
   };
 
   if (phase === 'day') {
-    // Natural coastal sky & soft sun bounce (no chrome-mirror glare on matte architecture)
-    addPanel(0xfff6e2, 2.9, 22, 18, 12, 9.0, 9.0);
-    addPanel(0xd8eefc, 1.35, -18, 16, -14, 18, 7);
-    addPanel(0x3ba8c6, 0.9, 0, -3.5, 24, 38, 5.0);
-    addPanel(0xf5dfbe, 0.85, -24, 3.5, 6, 16, 4.5);
-    addPanel(0x283340, 0.55, 24, 2.0, -10, 20, 4.2);
-    addPanel(0x2f3c4c, 0.55, -16, 2.0, 20, 18, 3.8);
+    // Natural coastal sky & sunlit marine bounce (never darkens grazing reflections)
+    addPanel(0xfff6e2, 3.0, 22, 18, 12, 9.0, 9.0);
+    addPanel(0xd8eefc, 1.5, -18, 16, -14, 18, 7);
+    addPanel(0x4cb8d6, 1.15, 0, -3.5, 24, 38, 5.5);
+    addPanel(0xf5e5c8, 1.0, -24, 3.5, 6, 16, 4.5);
+    addPanel(0x7ca6c4, 0.85, 24, 2.0, -10, 20, 4.2);
+    addPanel(0x88b4d0, 0.85, -16, 2.0, 20, 18, 3.8);
   } else if (phase === 'sunset') {
     // Warm golden-hour sun + natural horizon sky reflection
     addPanel(0xffa652, 3.2, 26, 7, 10, 10.0, 7.0);

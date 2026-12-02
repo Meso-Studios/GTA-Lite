@@ -56,7 +56,7 @@ export const SPECS: Record<VehicleType, VehicleSpec> = {
     isAircraft: true,
     flight: {
       maxThrust: 26, maxSpeed: 76, takeoffSpeed: 22, stallSpeed: 15, liftCoeff: 1.05, dragCoeff: 0.0042,
-      pitchRate: 1.35, rollRate: 1.9, yawRate: 0.85, ceilingY: 360, gearHeight: 0.0,
+      pitchRate: 1.35, rollRate: 1.9, yawRate: 0.85, ceilingY: 780, gearHeight: 0.0,
     },
   },
   jet: {
@@ -64,7 +64,7 @@ export const SPECS: Record<VehicleType, VehicleSpec> = {
     isAircraft: true,
     flight: {
       maxThrust: 54, maxSpeed: 138, takeoffSpeed: 30, stallSpeed: 20, liftCoeff: 1.08, dragCoeff: 0.0026,
-      pitchRate: 1.85, rollRate: 2.75, yawRate: 1.05, ceilingY: 460, gearHeight: 0.0,
+      pitchRate: 1.85, rollRate: 2.75, yawRate: 1.05, ceilingY: 1250, gearHeight: 0.0,
     },
   },
   seaplane: {
@@ -72,7 +72,7 @@ export const SPECS: Record<VehicleType, VehicleSpec> = {
     isAircraft: true,
     flight: {
       maxThrust: 25, maxSpeed: 72, takeoffSpeed: 21, stallSpeed: 14, liftCoeff: 1.08, dragCoeff: 0.0044,
-      pitchRate: 1.3, rollRate: 1.75, yawRate: 0.9, ceilingY: 340, gearHeight: 0.0,
+      pitchRate: 1.3, rollRate: 1.75, yawRate: 0.9, ceilingY: 740, gearHeight: 0.0,
     },
   },
   jumbo_jet: {
@@ -80,7 +80,7 @@ export const SPECS: Record<VehicleType, VehicleSpec> = {
     isAircraft: true,
     flight: {
       maxThrust: 44, maxSpeed: 128, takeoffSpeed: 34, stallSpeed: 23, liftCoeff: 1.12, dragCoeff: 0.0029,
-      pitchRate: 1.05, rollRate: 1.25, yawRate: 0.65, ceilingY: 520, gearHeight: 0.0,
+      pitchRate: 1.05, rollRate: 1.25, yawRate: 0.65, ceilingY: 1100, gearHeight: 0.0,
     },
   },
 };

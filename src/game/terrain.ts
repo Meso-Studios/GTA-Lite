@@ -11,6 +11,9 @@ export const WORLD_BOUNDS = {
   maxZ: WORLD_HALF,
 } as const;
 
+export const AIRSPACE_LIMIT = WORLD_HALF - 450; // 11,550m — full 15 mi x 15 mi airspace
+export const AIRSPACE_CLAMP = WORLD_HALF - 200; // 11,800m hard outer safety rim
+
 export const CORE_P = 114;
 export const CORE_ROAD_W = 20;
 export const CORE_NB = 9;

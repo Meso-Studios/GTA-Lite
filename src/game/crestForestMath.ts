@@ -66,6 +66,25 @@ export interface CrestTreePlacement {
   zoneId: string;
 }
 
+export type ForestUnderstoryKind =
+  | 'fern_cluster'
+  | 'mossy_boulder'
+  | 'fallen_log'
+  | 'woodland_shrub';
+
+export interface ForestUnderstoryPlacement {
+  x: number;
+  y: number;
+  z: number;
+  kind: ForestUnderstoryKind;
+  scaleXZ: number;
+  scaleY: number;
+  yaw: number;
+  tiltX: number;
+  tiltZ: number;
+  colorHex: number;
+}
+
 // Deterministic fast PRNG (Mulberry32) so tree layouts are 100% reproducible
 function createPrng(seed: number): () => number {
   let a = seed >>> 0;
@@ -336,8 +355,14 @@ export function generateCrestTreePlacements(
       const gy = terrainHeightAt(x, z);
       if (gy < cl.minY || gy > cl.maxY) continue;
 
+      // Natural woodland clumping & sunlit glade clearings (real forests form organic groves & dappled openings!)
+      const gladeWave =
+        Math.sin(x * 0.017 + z * 0.013) * Math.cos(x * 0.011 - z * 0.019) +
+        0.45 * Math.sin(x * 0.039 - z * 0.031);
+      if (gladeWave < -0.78 && rng() < 0.72) continue;
+
       const understory = rng() < cl.understoryRatio;
-      const minSpacing = understory ? 4.2 : 7.2;
+      const minSpacing = understory ? 3.8 : gladeWave > 0.35 ? 6.2 : 7.6;
       if (!canPlaceWithoutOverlap(x, z, minSpacing)) continue;
 
       // Altitude adaptation: above 130m favor hardy alpine spruce & fir over broadleaves
@@ -390,3 +415,80 @@ export function generateCrestTreePlacements(
 
   return out;
 }
+
+const UNDERSTORY_COLORS: Record<ForestUnderstoryKind, readonly number[]> = {
+  fern_cluster: [0x3d6d2b, 0x4b7d33, 0x325e25, 0x588a38, 0x3f702d],
+  mossy_boulder: [0x676d64, 0x5a6358, 0x737770, 0x515b4f, 0x6c6e66],
+  fallen_log: [0x594230, 0x4f3b2b, 0x624934, 0x4d4330],
+  woodland_shrub: [0x2e5826, 0x3b692d, 0x487633, 0x355f2c, 0x567732],
+};
+
+/**
+ * Generates ~2,600+ realistic forest floor understory props (lush fern clumps, mossy granite boulders,
+ * fallen decomposing timber logs & woodland shrubs) anchored organically around mature canopy trees.
+ */
+export function generateForestUnderstoryPlacements(
+  trees: readonly CrestTreePlacement[],
+): ForestUnderstoryPlacement[] {
+  const rng = createPrng(318947);
+  const out: ForestUnderstoryPlacement[] = [];
+
+  for (let i = 0; i < trees.length; i++) {
+    const t = trees[i];
+    if (t.understory) continue;
+    // Roughly 78% of mature canopy trees host nearby woodland floor ferns/shrubs/boulders/logs
+    if (rng() > 0.78) continue;
+
+    const countHere = t.species === 'redwood' ? (rng() < 0.65 ? 3 : 2) : (rng() < 0.42 ? 2 : 1);
+    for (let k = 0; k < countHere; k++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = t.trunkRadiusM + 1.6 + rng() * 6.4;
+      const ux = t.x + Math.cos(ang) * dist;
+      const uz = t.z + Math.sin(ang) * dist;
+      if (isOceanAt(ux, uz) || isOnOuterHighway(ux, uz, 26)) continue;
+      const uy = terrainHeightAt(ux, uz);
+      if (uy < 0.8) continue;
+
+      const uRoll = rng();
+      const kind: ForestUnderstoryKind =
+        uRoll < 0.44
+          ? 'fern_cluster'
+          : uRoll < 0.72
+            ? 'woodland_shrub'
+            : uRoll < 0.88
+              ? 'mossy_boulder'
+              : 'fallen_log';
+
+      const pal = UNDERSTORY_COLORS[kind];
+      const colorHex = pal[Math.floor(rng() * pal.length)];
+      const scaleXZ =
+        kind === 'fallen_log'
+          ? 0.85 + rng() * 0.95
+          : kind === 'mossy_boulder'
+            ? 0.65 + rng() * 1.15
+            : 0.72 + rng() * 0.78;
+      const scaleY =
+        kind === 'fallen_log'
+          ? 0.78 + rng() * 0.45
+          : kind === 'mossy_boulder'
+            ? 0.58 + rng() * 0.72
+            : 0.75 + rng() * 0.65;
+
+      out.push({
+        x: ux,
+        y: uy,
+        z: uz,
+        kind,
+        scaleXZ,
+        scaleY,
+        yaw: rng() * Math.PI * 2,
+        tiltX: (rng() - 0.5) * 0.16,
+        tiltZ: (rng() - 0.5) * 0.16,
+        colorHex,
+      });
+    }
+  }
+
+  return out;
+}
+

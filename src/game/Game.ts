@@ -273,6 +273,7 @@ export interface HudState {
     total: number;
     label: string;
     floors: { floor: number; label: string; y: number }[];
+    hasRealBalcony?: boolean;
   } | null;
   qualityName: QualityTier;
   dlssMode: DlssMode;
@@ -325,7 +326,7 @@ void main(){
   vec3 col = mix(hor, top, pow(h, 0.48));
   float horBand = exp(-abs(d.y) * 9.5);
   col += mix(vec3(0.06, 0.14, 0.22), vec3(0.18, 0.10, 0.04), clamp(1.0 - sunDir.y * 2.4, 0.0, 1.0)) * horBand * (1.0 - night * 0.82);
-  if (d.y < 0.) col = mix(hor * 0.82, top * 0.35, clamp(-d.y * 2.5, 0., 1.));
+  if (d.y < 0.) col = mix(hor * 0.96, mix(top, hor, 0.42) * 0.72, clamp(-d.y * 2.2, 0., 1.));
 
   // Mie solar aureole, corona & crisp sun disc
   float sd = max(dot(d, sunDir), 0.);
@@ -646,11 +647,11 @@ export class Game {
 
     // sky + dynamic Day/Sunset/Night/Flat HDR PMREM environments (active on all devices!)
     this.skyMat = skyMaterial();
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(7600, 32, 16), this.skyMat);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(10800, 32, 16), this.skyMat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
-    this.scene.fog = new THREE.Fog(0x9cc3e6, 360, 6600);
+    this.scene.fog = new THREE.Fog(0x9cc3e6, 360, 6800);
     this.rtxEnvs = buildRtxEnvironments(this.renderer);
     this.scene.environment = this.rtxEnvs.day;
     if (this.isSoftwareGl) {
@@ -1992,9 +1993,10 @@ export class Game {
     const kind = this.interior.room.kind;
     const name = this.interior.name;
     let roof = door?.rooftop ?? null;
-    if (!roof && kind === 'cathedral') {
-      const catDoor = this.city.doors.find((d) => d.kind === 'cathedral' && d.rooftop);
-      roof = catDoor?.rooftop ?? null;
+    if (kind === 'cathedral' && !roof?.hasBrokenFence) {
+      const catDoor = this.city.doors.find((d) => d.kind === 'cathedral' && d.rooftop?.hasBrokenFence)
+        ?? this.city.doors.find((d) => d.kind === 'cathedral' && d.rooftop);
+      roof = catDoor?.rooftop ?? roof;
     }
     if (!roof) {
       const b = this.interior.back;
@@ -2042,6 +2044,56 @@ export class Game {
         : `${name} Real Rooftop Terrace — 360° San Nova View!`,
       'good',
     );
+    this.emitHud(true);
+  }
+
+  /**
+   * Transitions the player seamlessly from inside a Cathedral or Apartment upper floor out onto
+   * the building's REAL projecting exterior balcony in live San Nova for genuine 3D skyline & street views!
+   */
+  goToBuildingBalcony(floorIdx?: number) {
+    if (!this.interior) return;
+    const room = this.interior.room;
+    const kind = room.kind;
+    const door = this.interior.door;
+    let balconies = door?.rooftop?.balconies;
+    if ((!balconies || balconies.length === 0) && kind === 'cathedral') {
+      balconies = this.city.doors.find((d) => d.kind === 'cathedral' && d.rooftop?.balconies?.length)?.rooftop?.balconies;
+    }
+    if ((!balconies || balconies.length === 0) && kind === 'apartment') {
+      balconies = this.city.doors.find((d) => d.kind === 'apartment' && d.rooftop?.balconies?.length)?.rooftop?.balconies;
+    }
+    if (!balconies || balconies.length === 0) {
+      this.goToBuildingRooftop();
+      return;
+    }
+    const curIdx = floorIdx ?? Math.max(0, Math.min(room.totalFloors - 1, Math.round((this.player.y - room.elevation.baseY) / Math.max(1, room.floorHeight))));
+    let best = balconies[0];
+    let bestDist = Math.abs(best.floorIndex - curIdx);
+    for (const bal of balconies) {
+      const dist = Math.abs(bal.floorIndex - curIdx);
+      if (dist < bestDist) {
+        best = bal;
+        bestDist = dist;
+      }
+    }
+    resetPoliceBreach(this.policeBreach);
+    this.policeBreachHud = null;
+    this.stopBoxingMatch();
+    this.saveAndCleanupInterior();
+    this.player.x = best.x;
+    this.player.z = best.z;
+    this.player.y = best.y;
+    this.player.move.y = best.y;
+    this.player.vx = 0; this.player.vy = 0; this.player.vz = 0;
+    this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
+    this.player.onGround = true;
+    this.player.move.onGround = true;
+    this.player.yaw = best.yaw;
+    this.camYaw = best.yaw;
+    this.camPitch = 0.08;
+    this.audio.door();
+    this.ev.onToast(`${best.floorLabel} — Real San Nova View! Press F at glass door to step back inside`, 'good');
     this.emitHud(true);
   }
 
@@ -3300,9 +3352,9 @@ export class Game {
     this.updateSub(dt);
     this.updateFinder(dt);
     this.updateRoute(dt);
+    this.updateCamera(dt, false);
     this.updateLightsAndAudio(dt);
     this.city.update(dt, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, isInInterior);
-    this.updateCamera(dt, false);
     if (this.onlineClient.connected) {
       this.pushOnlineState(false);
       this.onlineSync.update(dt, this.interior ? this.interior.room.kind : null, this.camera.position);
@@ -3504,27 +3556,99 @@ export class Game {
     U.sunCol.value.copy(sunC).multiplyScalar(day);
     U.night.value = this.night;
     U.time.value = this.time;
-    (this.scene.fog as THREE.Fog).color.copy(hor).lerp(top, 0.08).multiplyScalar(0.95);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(hor).lerp(top, 0.08).multiplyScalar(0.96);
+    const camAlt = Math.max(0, this.camera.position.y);
+    fog.near = this.interior ? 260 : Math.min(900, 380 + camAlt * 0.9);
+    fog.far = this.interior ? 2800 : Math.min(10800, 6800 + Math.max(0, camAlt - 60) * 6.5);
+    this.city.setAtmosphere(top, hor, sunDir, U.sunCol.value, fog.color, this.night, fog.near, fog.far);
     if (this.interior) {
-      // Balanced, warm architectural interior lighting with natural contrast (never washed out)
+      // Venue-aware architectural interior lighting with warm/cool contrast & real spatial mood (zero flat washout!)
       const fy = this.player.y;
-      const openBalcony = this.interior.room.kind === 'cathedral' || this.interior.room.kind === 'apartment';
-      this.hemi.color.setHex(openBalcony ? 0xf2f6fc : 0xfbf5ec);
-      this.hemi.groundColor.setHex(0x6e665c);
-      this.hemi.intensity = openBalcony ? 0.64 : 0.54;
-      this.sun.position.set(this.interior.room.cx + 42, fy + 48, this.interior.room.cz + 38);
-      this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
-      this.sun.color.setHex(0xfff3df);
-      this.sun.intensity = openBalcony ? 0.78 : 0.56;
-      this.bounceLight.position.set(this.interior.room.cx - 34, fy + 16, this.interior.room.cz - 24);
-      this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
-      this.bounceLight.color.setHex(0xdce8f8);
-      this.bounceLight.intensity = 0.22;
-      this.rimLight.intensity = 0.14;
-      this.neonLight.intensity = 0;
-      this.neonLight2.intensity = 0;
-      this.renderer.toneMappingExposure = 1.00;
-      (this.scene as any).environmentIntensity = 0.28;
+      const rKind = this.interior.room.kind;
+      const openBalcony = rKind === 'cathedral' || rKind === 'apartment';
+      const isNightlife = rKind === 'nightclub' || rKind === 'arcade' || rKind === 'casino';
+      const isWarmCozy =
+        rKind === 'diner' || rKind === 'cafe' || rKind === 'house' || rKind === 'apartment' ||
+        rKind === 'clothing' || rKind === 'shop' || rKind === 'barber' || rKind === 'fastfood' || rKind === 'liquor';
+      const isArena = rKind === 'boxing' || rKind === 'garage' || rKind === 'gun';
+
+      if (isNightlife) {
+        this.hemi.color.setHex(0x6e58a8);
+        this.hemi.groundColor.setHex(0x20182e);
+        this.hemi.intensity = 0.30;
+        this.sun.position.set(this.interior.room.cx + 18, fy + 32, this.interior.room.cz + 14);
+        this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.sun.color.setHex(rKind === 'casino' ? 0xffd28a : 0xd8a8ff);
+        this.sun.intensity = rKind === 'casino' ? 0.62 : 0.44;
+        this.bounceLight.position.set(this.interior.room.cx - 24, fy + 14, this.interior.room.cz - 20);
+        this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.bounceLight.color.setHex(0x36c8f4);
+        this.bounceLight.intensity = 0.28;
+        this.rimLight.intensity = 0.20;
+        const pulse = 0.78 + 0.22 * Math.sin(this.time * 2.6);
+        this.neonLight.color.setHex(rKind === 'casino' ? 0xffb84a : 0xff3cb8);
+        this.neonLight.position.set(this.interior.room.cx - 5.5, fy + 3.6, this.interior.room.cz - 3.5);
+        this.neonLight.intensity = 2.4 * pulse;
+        this.neonLight2.color.setHex(rKind === 'casino' ? 0xffe49c : 0x26e2ff);
+        this.neonLight2.position.set(this.interior.room.cx + 5.5, fy + 3.6, this.interior.room.cz + 3.0);
+        this.neonLight2.intensity = 2.1 * (1.56 - pulse);
+        this.renderer.toneMappingExposure = 1.04;
+        (this.scene as any).environmentIntensity = 0.22;
+      } else if (isArena) {
+        this.hemi.color.setHex(0xd4dce6);
+        this.hemi.groundColor.setHex(0x3a322a);
+        this.hemi.intensity = 0.38;
+        this.sun.position.set(this.interior.room.cx + 14, fy + 36, this.interior.room.cz + 12);
+        this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.sun.color.setHex(0xfff0d4);
+        this.sun.intensity = 0.82;
+        this.bounceLight.position.set(this.interior.room.cx - 24, fy + 14, this.interior.room.cz - 22);
+        this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.bounceLight.color.setHex(0x7ca2c8);
+        this.bounceLight.intensity = 0.24;
+        this.rimLight.intensity = 0.18;
+        this.neonLight.intensity = 0;
+        this.neonLight2.intensity = 0;
+        this.renderer.toneMappingExposure = 1.00;
+        (this.scene as any).environmentIntensity = 0.24;
+      } else if (isWarmCozy) {
+        // Cozy golden hospitality & residential lighting with crisp shadow contrast
+        this.hemi.color.setHex(openBalcony ? 0xf6eedf : 0xffebd0);
+        this.hemi.groundColor.setHex(0x523f30);
+        this.hemi.intensity = openBalcony ? 0.54 : 0.44;
+        this.sun.position.set(this.interior.room.cx + 34, fy + 40, this.interior.room.cz + 30);
+        this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.sun.color.setHex(0xffe4ba);
+        this.sun.intensity = openBalcony ? 0.76 : 0.68;
+        this.bounceLight.position.set(this.interior.room.cx - 32, fy + 16, this.interior.room.cz - 24);
+        this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.bounceLight.color.setHex(0xc4daf2);
+        this.bounceLight.intensity = 0.24;
+        this.rimLight.intensity = 0.16;
+        this.neonLight.intensity = 0;
+        this.neonLight2.intensity = 0;
+        this.renderer.toneMappingExposure = 1.00;
+        (this.scene as any).environmentIntensity = 0.24;
+      } else {
+        // Crisp civic, medical, showroom, and cathedral architectural lighting
+        this.hemi.color.setHex(0xedf4fc);
+        this.hemi.groundColor.setHex(0x5e626a);
+        this.hemi.intensity = openBalcony ? 0.58 : 0.50;
+        this.sun.position.set(this.interior.room.cx + 42, fy + 48, this.interior.room.cz + 38);
+        this.sun.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.sun.color.setHex(0xfff6e8);
+        this.sun.intensity = openBalcony ? 0.78 : 0.66;
+        this.bounceLight.position.set(this.interior.room.cx - 34, fy + 16, this.interior.room.cz - 24);
+        this.bounceLight.target.position.set(this.interior.room.cx, fy, this.interior.room.cz);
+        this.bounceLight.color.setHex(0xd2e4f8);
+        this.bounceLight.intensity = 0.24;
+        this.rimLight.intensity = 0.15;
+        this.neonLight.intensity = 0;
+        this.neonLight2.intensity = 0;
+        this.renderer.toneMappingExposure = 1.00;
+        (this.scene as any).environmentIntensity = 0.26;
+      }
     } else {
       this.hemi.color.set(0x4a66a2).lerp(new THREE.Color(0xe6f4ff), day).lerp(new THREE.Color(0xffc9a0), dusk * 0.30);
       this.hemi.groundColor.set(0x283040).lerp(new THREE.Color(0xb2a088), day);
@@ -3589,7 +3713,7 @@ export class Game {
     headMat.emissiveIntensity = 0.2 + this.night * 2.2;
     tailDim.emissiveIntensity = 0.18 + this.night * 0.95;
     beamMaterial.opacity = this.night * 0.28;
-    this.sky.position.set(this.camera.position.x, 0, this.camera.position.z);
+    this.sky.position.set(this.camera.position.x, Math.max(0, this.camera.position.y * 0.65), this.camera.position.z);
   }
   get clockString() {
     const hh = Math.floor(this.hour), mm = Math.floor((this.hour - hh) * 60);
@@ -4904,15 +5028,15 @@ export class Game {
     const desiredNear = this.interior
       ? 0.22
       : (isHoodFp || this.scope ? 0.24 : Math.max(0.22, Math.min(0.55, camToPlayer * 0.28)));
-    const desiredFar = this.interior ? 2800 : 8400;
+    const desiredFar = this.interior ? 2800 : Math.min(14000, 11800 + Math.max(0, cy - 120) * 4);
     if (Math.abs(this.camera.near - desiredNear) > 0.01 || Math.abs(this.camera.far - desiredFar) > 1) {
       this.camera.near = desiredNear;
       this.camera.far = desiredFar;
       this.camera.updateProjectionMatrix();
     }
-    this.sky.scale.setScalar(this.interior ? 0.28 : 1.0);
+    this.sky.scale.setScalar(this.interior ? 0.22 : 1.0);
     this.camera.position.set(cx, cy, cz);
-    this.sky.position.set(cx, 0, cz);
+    this.sky.position.set(cx, this.interior ? 0 : Math.max(0, cy * 0.65), cz);
     this.camDir.set(eFx * eCosP, -eSinP, eFz * eCosP);
     this.camera.lookAt(cx + this.camDir.x * 10, cy + this.camDir.y * 10, cz + this.camDir.z * 10);
 
@@ -5225,17 +5349,30 @@ export class Game {
       }
     }
 
-    // Walk-through Auto-Exit at the Cathedral of Commerce Grand Sliding Lobby Doors
-    if (this.interior && this.interior.room.kind === 'cathedral' && this.insideT > 1.2) {
+    // Walk-through Auto-Exit at the Cathedral of Commerce Grand Sliding Lobby Doors & Real Exterior Balcony Step-Out
+    if (this.interior && this.insideT > 1.1) {
       const rm = this.interior.room;
-      const lobbyThresholdZ = rm.cz + rm.d / 2 - 0.92;
-      if (
-        this.player.z > lobbyThresholdZ &&
-        Math.abs(this.player.x - rm.cx) < 2.45 &&
-        Math.abs(this.player.y - rm.elevation.baseY) < 1.3
-      ) {
-        this.exitInterior();
-        return;
+      if (rm.kind === 'cathedral') {
+        const lobbyThresholdZ = rm.cz + rm.d / 2 - 0.92;
+        if (
+          this.player.z > lobbyThresholdZ &&
+          Math.abs(this.player.x - rm.cx) < 2.45 &&
+          Math.abs(this.player.y - rm.elevation.baseY) < 1.3
+        ) {
+          this.exitInterior();
+          return;
+        }
+        const curIdx = Math.max(0, Math.min(rm.totalFloors - 1, Math.round((this.player.y - rm.elevation.baseY) / Math.max(1, rm.floorHeight))));
+        if (curIdx >= 1 && this.player.z > rm.cz + 11.15) {
+          this.goToBuildingBalcony(curIdx);
+          return;
+        }
+      } else if (rm.kind === 'apartment') {
+        const curIdx = Math.max(0, Math.min(rm.totalFloors - 1, Math.round((this.player.y - rm.elevation.baseY) / Math.max(1, rm.floorHeight))));
+        if ((curIdx === 1 || curIdx === 2) && this.player.z > rm.cz + 7.25) {
+          this.goToBuildingBalcony(curIdx);
+          return;
+        }
       }
     }
 
@@ -5262,10 +5399,12 @@ export class Game {
     if (this.player.vehicle) return;
     const room = roomForDoor(door, this.rooms);
     const doorKey = makeBuildingKey(door);
-    // If entering via a rooftop bulkhead door, preserve the street-level return door so exiting at 1F puts player on the street
+    // If entering via a rooftop bulkhead or exterior balcony door, preserve the street-level return door so exiting at 1F puts player on the street
     let backDoor = door;
-    if (door.isRoofAccess) {
-      const streetMatch = this.city.doors.find((d) => !d.isRoofAccess && d.kind === door.kind && d.name === door.name);
+    if (door.isRoofAccess || door.isBalconyAccess) {
+      const streetMatch = this.city.doors.find(
+        (d) => !d.isRoofAccess && !d.isBalconyAccess && d.kind === door.kind && d.name === door.name,
+      );
       if (streetMatch) backDoor = streetMatch;
     }
     const back = { x: backDoor.x, z: backDoor.z, yaw: backDoor.yaw };
@@ -5280,8 +5419,18 @@ export class Game {
     resetPoliceBreach(this.policeBreach);
     this.policeBreachHud = null;
     const baseY = room.elevation.baseY;
-    // Entering from a rooftop bulkhead spawns player right by the top-floor elevator lobby!
-    if (door.isRoofAccess && room.elevatorPos && room.elevatorPos.floors.length > 0) {
+    let spawnYaw = room.spawn.yaw;
+    // Entering from a real exterior balcony returns the player just inside that floor's patio door facing inward
+    if (door.isBalconyAccess) {
+      const flIdx = Math.max(0, Math.min(room.totalFloors - 1, door.balconyFloorIdx ?? 1));
+      const flY = baseY + flIdx * room.floorHeight;
+      this.player.x = room.kind === 'apartment' ? room.cx - 5.4 : room.cx;
+      this.player.z = room.kind === 'apartment' ? room.cz + 5.6 : room.cz + 9.2;
+      this.player.y = flY;
+      this.player.move.y = flY;
+      spawnYaw = Math.PI;
+    } else if (door.isRoofAccess && room.elevatorPos && room.elevatorPos.floors.length > 0) {
+      // Entering from a rooftop bulkhead spawns player right by the top-floor elevator lobby!
       const topFl = room.elevatorPos.floors[room.elevatorPos.floors.length - 1];
       this.player.x = room.elevatorPos.x;
       this.player.z = room.elevatorPos.z + 2.2;
@@ -5295,8 +5444,8 @@ export class Game {
     }
     this.player.vx = 0; this.player.vz = 0; this.player.vy = 0;
     this.player.move.vx = 0; this.player.move.vy = 0; this.player.move.vz = 0;
-    this.player.yaw = room.spawn.yaw;
-    this.camYaw = room.spawn.yaw; this.camPitch = 0.14;
+    this.player.yaw = spawnYaw;
+    this.camYaw = spawnYaw; this.camPitch = 0.14;
     this.world.boundsOff = true;
     this.scope = false;
     this.player.rig.root.visible = true;
@@ -5713,6 +5862,7 @@ export class Game {
     for (const a of this.allies) if (!a.recruited && !a.dead && Math.hypot(a.x - p.x, a.z - p.z) < 2.8) return 'Press F — Recruit ally to your crew';
     const dn = this.doorNear();
     if (dn) {
+      if (dn.door.isBalconyAccess) return `Press F — Step Back Inside ${dn.door.name}`;
       if (dn.door.isRoofAccess) return `Press F — Return Inside ${dn.door.name}`;
       if (dn.door.kind === 'bank') return `Press F — Enter ${dn.door.name}  |  Press E — Quick Bank / Rob`;
       return `Press F — Enter ${dn.door.name}`;
@@ -5918,11 +6068,19 @@ export class Game {
           label: rm.floorLabels?.[i] ?? `Floor ${i + 1}`,
           y: rm.elevation.baseY + i * rm.floorHeight,
         }));
+        const bals =
+          this.interior.door?.rooftop?.balconies ??
+          (rm.kind === 'cathedral'
+            ? this.city.doors.find((d) => d.kind === 'cathedral' && d.rooftop?.balconies?.length)?.rooftop?.balconies
+            : rm.kind === 'apartment'
+              ? this.city.doors.find((d) => d.kind === 'apartment' && d.rooftop?.balconies?.length)?.rooftop?.balconies
+              : undefined);
         return {
           current: idx + 1,
           total: rm.totalFloors,
           label: rm.floorLabels?.[idx] ?? `Floor ${idx + 1}`,
           floors,
+          hasRealBalcony: Boolean(bals && bals.length > 0),
         };
       })(),
       qualityName: this.qualityName,

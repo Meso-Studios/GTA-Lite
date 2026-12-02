@@ -194,6 +194,45 @@ export function gable(w: number, d: number, h: number, over: number, roofColor: 
   return [mk(s, roofColor), mk(e, wallColor)];
 }
 
+/** 4-slope architectural hip roof with overhanging eaves, centered on origin, base at y=0. */
+export function hipRoof(w: number, d: number, h: number, over: number, roofColor: THREE.ColorRepresentation) {
+  const W = w / 2 + over;
+  const D = d / 2 + over;
+  const ridgeHalfX = Math.max(0.25, W - D * 0.72);
+  const ridgeHalfZ = Math.max(0.25, D - W * 0.72);
+  const rx = W >= D ? ridgeHalfX : 0;
+  const rz = W >= D ? 0 : ridgeHalfZ;
+  const arr: number[] = [];
+  const t = (a: number[], b: number[], c: number[]) => arr.push(...a, ...b, ...c);
+  if (W >= D) {
+    // Front (+Z) trapezoid
+    t([-W, 0, D], [W, 0, D], [rx, h, 0]);
+    t([-W, 0, D], [rx, h, 0], [-rx, h, 0]);
+    // Back (-Z) trapezoid
+    t([W, 0, -D], [-W, 0, -D], [-rx, h, 0]);
+    t([W, 0, -D], [-rx, h, 0], [rx, h, 0]);
+    // Right (+X) hip triangle
+    t([W, 0, D], [W, 0, -D], [rx, h, 0]);
+    // Left (-X) hip triangle
+    t([-W, 0, -D], [-W, 0, D], [-rx, h, 0]);
+  } else {
+    // Right (+X) trapezoid
+    t([W, 0, D], [W, 0, -D], [0, h, -rz]);
+    t([W, 0, D], [0, h, -rz], [0, h, rz]);
+    // Left (-X) trapezoid
+    t([-W, 0, -D], [-W, 0, D], [0, h, rz]);
+    t([-W, 0, -D], [0, h, rz], [0, h, -rz]);
+    // Front (+Z) hip triangle
+    t([-W, 0, D], [W, 0, D], [0, h, rz]);
+    // Back (-Z) hip triangle
+    t([W, 0, -D], [-W, 0, -D], [0, h, -rz]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  g.computeVertexNormals();
+  return finish(g, roofColor);
+}
+
 export function place(g: THREE.BufferGeometry, x: number, y: number, z: number, ry = 0, s = 1) {
   const c = g.clone();
   if (s !== 1) c.scale(s, s, s);
