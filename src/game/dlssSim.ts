@@ -95,7 +95,7 @@ export function computeDlssRenderSize(
 ): { width: number; height: number; scale: number; outputWidth: number; outputHeight: number } {
   const safeW = Math.max(16, Math.floor(viewportWidth || 1280));
   const safeH = Math.max(16, Math.floor(viewportHeight || 720));
-  const capPr = isUltra ? 1.5 : 1.15;
+  const capPr = isUltra ? 2.0 : 1.75;
   const effPr = Math.max(0.5, Math.min(pixelRatio || 1, capPr));
   const outputWidth = Math.max(16, Math.floor(safeW * effPr));
   const outputHeight = Math.max(16, Math.floor(safeH * effPr));

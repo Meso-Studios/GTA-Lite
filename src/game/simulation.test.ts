@@ -158,12 +158,23 @@ import {
   computeAimAssist,
   createRecoilState,
   createSlomoKillcamState,
+  isGunWeapon,
   registerPlayerShot,
+  shouldTriggerHeadshotSlomo,
   shouldTriggerPistolHeadshotSlomo,
   stepRecoilRecovery,
   stepSlomoKillcam,
   triggerPistolHeadshotSlomo,
 } from './aimAssist';
+import {
+  REGULAR_PATROL_WEAPONS,
+  SWAT_ARSENAL_BY_WANTED,
+  buildPatrolCopLoadout,
+  buildSwatLoadout,
+  getVehicleDeploymentCount,
+  shouldBreachUseSwat,
+  shouldDispatchSwatVan,
+} from './policeUnits';
 import { SIDE_QUESTS, SideQuestManager } from './sideQuests';
 import { createGrassTuftGeometry, isGrassEligible } from './grassField';
 import { getResolutionForFidelity, microtextures } from './microtextures';
@@ -1734,12 +1745,17 @@ test('realistic aim-assist magnetizes shots toward head/chest, keeps first-shot 
   assert.ok(recovered > 0.015 && rec.accumPitch < 0.002, 'Recoil must smoothly auto-recover back to origin');
 });
 
-test('30-foot+ pistol headshot triggers slomo grayscale killcam and ramps cleanly back to 1.0x color', () => {
+test('headshot on any gun triggers slomo grayscale killcam and ramps cleanly back to 1.0x color', () => {
+  for (const gun of ['pistol', 'silenced', 'revolver', 'smg', 'shotgun', 'autoshotgun', 'rifle', 'carbine', 'lmg', 'sniper'] as const) {
+    assert.equal(isGunWeapon(gun), true, `${gun} must be recognized as a gun`);
+    assert.equal(shouldTriggerHeadshotSlomo(gun, true, 5.5), true, `${gun} close headshot must trigger slomo`);
+    assert.equal(shouldTriggerHeadshotSlomo(gun, true, 32.0), true, `${gun} longshot headshot must trigger slomo`);
+    assert.equal(shouldTriggerHeadshotSlomo(gun, false, 18.0), false, `${gun} body shot must not trigger headshot slomo`);
+  }
   assert.equal(shouldTriggerPistolHeadshotSlomo('pistol', true, PISTOL_HEADSHOT_MIN_METERS + 0.5), true);
-  assert.equal(shouldTriggerPistolHeadshotSlomo('silenced', true, 14.0), true);
-  assert.equal(shouldTriggerPistolHeadshotSlomo('pistol', true, 6.0), false, 'Under 30ft should not trigger longshot slomo');
-  assert.equal(shouldTriggerPistolHeadshotSlomo('pistol', false, 18.0), false, 'Body shot should not trigger headshot slomo');
-  assert.equal(shouldTriggerPistolHeadshotSlomo('rifle', true, 25.0), false, 'Rifle should not trigger pistol headshot slomo');
+  assert.equal(shouldTriggerHeadshotSlomo('fists', true, 2.0), false, 'Melee should not trigger gun headshot slomo');
+  assert.equal(shouldTriggerHeadshotSlomo('katana', true, 2.5), false, 'Katana should not trigger gun headshot slomo');
+  assert.equal(shouldTriggerHeadshotSlomo('grenade', true, 12.0), false, 'Grenade should not trigger gun headshot slomo');
 
   const st = createSlomoKillcamState();
   triggerPistolHeadshotSlomo(st, 12.2);
@@ -3315,6 +3331,63 @@ test('GTA STIX public transit: Green-Dome Bus HQ, bus routes, elevated train lin
   assert.equal(broke.paidWith, null);
   assert.ok(broke.error && broke.error.length > 5);
 });
+
+test('balcony and rooftop shooting rays pass cleanly past railings and elevated deck lips while stopping on solid walls', () => {
+  const w = new World();
+  // Elevated balcony deck at y = 20m, perimeter rooftop_fence railing up to y = 21.45m, and a distant building wall at z = 25m
+  w.addBox(-6, 6, -3, 3, 20.0, 'balcony_deck', 19.4);
+  w.addBox(-6, 6, 2.75, 3.05, 21.45, 'rooftop_fence', 20.0);
+  w.addBox(-10, 10, 24, 30, 40, 'building', 0);
+
+  // Player walking still collides with rooftop_fence (forProjectile = false), but bullets (forProjectile = true) pass cleanly through!
+  assert.equal(Boolean(w.solidAt(0, 20.8, 2.9, false)), true, 'Walkers must still be kept safe by balcony railing');
+  assert.equal(Boolean(w.solidAt(0, 20.8, 2.9, true)), false, 'Projectiles must pass freely over/through balcony railing');
+
+  // Shooting straight out from balcony past the railing hits the distant building (~24m), NOT the railing (~2.9m)
+  const horizHit = w.ray(0, 21.1, 1.5, 0, 0, 1, 60, 0.25, true, 3.2);
+  assert.ok(horizHit > 21 && horizHit < 24, `Expected distant building hit ~22.5m, got ${horizHit}`);
+
+  // Shooting steeply downward over the balcony ledge clears the balcony_deck lip right under the shooter!
+  const downDirLen = Math.hypot(0, -0.78, 0.625);
+  const downHit = w.ray(0, 21.5, 2.2, 0, -0.78 / downDirLen, 0.625 / downDirLen, 50, 0.25, true, 3.2);
+  assert.ok(downHit > 15, `Downward balcony shot must not be blocked by balcony lip (got ${downHit})`);
+});
+
+test('regular patrol police stay lightly armed while SWAT tactical teams deploy with heavy multi-gun arsenals at 3+ stars', () => {
+  // Regular patrol police are strictly limited to light pistols with lower HP/damage
+  for (let w = 1; w <= 5; w++) {
+    const patrol = buildPatrolCopLoadout(w);
+    assert.equal(patrol.role, 'patrol');
+    assert.ok(REGULAR_PATROL_WEAPONS.includes(patrol.weapon), `Patrol cop must only use light sidearms, got ${patrol.weapon}`);
+    assert.ok(patrol.dmg <= 4.0 && patrol.hp <= 60, 'Patrol police should be lightly armed and unarmored');
+  }
+
+  // SWAT deploy only at 3+ stars, carry multiple heavy gun types, higher armored HP, and larger squads
+  assert.equal(shouldDispatchSwatVan(1, 0, 1), false);
+  assert.equal(shouldDispatchSwatVan(2, 0, 2), false);
+  assert.equal(shouldDispatchSwatVan(3, 0, 1), true);
+  assert.equal(shouldDispatchSwatVan(5, 2, 1), true);
+  assert.equal(shouldBreachUseSwat(2), false);
+  assert.equal(shouldBreachUseSwat(3), true);
+  assert.equal(getVehicleDeploymentCount(false, 4), 2);
+  assert.equal(getVehicleDeploymentCount(true, 3), 3);
+  assert.equal(getVehicleDeploymentCount(true, 4), 4);
+
+  // Verify SWAT arsenal spans diverse heavy guns (SMG, shotgun, autoshotgun, carbine, rifle, LMG, sniper)
+  const seenWeapons = new Set<string>();
+  for (const w of [3, 4, 5] as const) {
+    assert.ok(SWAT_ARSENAL_BY_WANTED[w].length >= 3);
+    for (let i = 0; i < SWAT_ARSENAL_BY_WANTED[w].length; i++) {
+      const swat = buildSwatLoadout(w, i);
+      assert.equal(swat.role, 'swat');
+      assert.ok(swat.hp >= 150, `SWAT operator must have armored HP (>=150), got ${swat.hp}`);
+      assert.ok(swat.weapon !== 'pistol', 'SWAT must use heavy tactical guns, not basic patrol pistols');
+      seenWeapons.add(swat.weapon);
+    }
+  }
+  assert.ok(seenWeapons.size >= 6, `Expected at least 6 distinct SWAT guns across wanted tiers, got ${[...seenWeapons].join(', ')}`);
+});
+
 
 
 

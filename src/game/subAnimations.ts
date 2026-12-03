@@ -739,7 +739,7 @@ export interface ViolenceReactionInput {
  */
 export function evaluateViolenceReaction(inp: ViolenceReactionInput): ViolenceReaction {
   const hp = inp.hpRatio ?? 1;
-  const isSecurity = inp.kind === 'cop' || inp.kind === 'guard' || inp.indoorRole === 'guard' || inp.archetype === 'security';
+  const isSecurity = inp.kind === 'cop' || inp.kind === 'swat' || inp.kind === 'guard' || inp.indoorRole === 'guard' || inp.archetype === 'security';
   const isGang = inp.kind === 'gang';
 
   // Armed responders (cops, guards, gangsters) fight back against any violence

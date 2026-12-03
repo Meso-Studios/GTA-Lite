@@ -21,24 +21,24 @@ function buildSkyReflectionScene(phase: RtxEnvPhase | 'flat'): THREE.Scene {
   const cols = new Float32Array(pos.count * 3);
 
   const zenith = new THREE.Color(
-    phase === 'day' ? 0x1a68d8 : phase === 'sunset' ? 0x2a1d68 : phase === 'night' ? 0x081028 : 0x4a82c4,
+    phase === 'day' ? 0x164a9e : phase === 'sunset' ? 0x241c5c : phase === 'night' ? 0x060c20 : 0x3b6ca8,
   );
   const horizon = new THREE.Color(
-    phase === 'day' ? 0xb4e4ff : phase === 'sunset' ? 0xff8c48 : phase === 'night' ? 0x1c2b56 : 0x9ec8e8,
+    phase === 'day' ? 0xcde6f8 : phase === 'sunset' ? 0xff924a : phase === 'night' ? 0x18264c : 0xa6cce8,
   );
   const ground = new THREE.Color(
-    phase === 'day' ? 0x628090 : phase === 'sunset' ? 0x52343e : phase === 'night' ? 0x101828 : 0x5d7284,
+    phase === 'day' ? 0x383d42 : phase === 'sunset' ? 0x34242c : phase === 'night' ? 0x0c1220 : 0x424a52,
   );
   const c = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i) / 40;
     if (y >= 0) {
-      const t = Math.pow(y, 0.55);
+      const t = Math.pow(y, 0.52);
       c.copy(horizon).lerp(zenith, t);
     } else {
-      const t = Math.min(1, Math.pow(-y, 0.5));
-      c.copy(horizon).multiplyScalar(0.85).lerp(ground, t);
+      const t = Math.min(1, Math.pow(-y, 0.44));
+      c.copy(horizon).multiplyScalar(0.72).lerp(ground, t);
     }
     cols[i * 3] = c.r;
     cols[i * 3 + 1] = c.g;
@@ -50,7 +50,7 @@ function buildSkyReflectionScene(phase: RtxEnvPhase | 'flat'): THREE.Scene {
 
   if (phase === 'flat') return sc;
 
-  // High-intensity HDR specular light panels & sun disk for razor-sharp car clearcoat & glass reflections
+  // High-intensity HDR specular light panels & sun disk for razor-sharp car clearcoat, dome & glass reflections
   const addPanel = (color: number, intensity: number, x: number, y: number, z: number, sx: number, sy: number) => {
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(color).multiplyScalar(intensity),
@@ -64,30 +64,31 @@ function buildSkyReflectionScene(phase: RtxEnvPhase | 'flat'): THREE.Scene {
   };
 
   if (phase === 'day') {
-    // Natural coastal sky & sunlit marine bounce (never darkens grazing reflections)
-    addPanel(0xfff6e2, 3.0, 22, 18, 12, 9.0, 9.0);
-    addPanel(0xd8eefc, 1.5, -18, 16, -14, 18, 7);
-    addPanel(0x4cb8d6, 1.15, 0, -3.5, 24, 38, 5.5);
-    addPanel(0xf5e5c8, 1.0, -24, 3.5, 6, 16, 4.5);
-    addPanel(0x7ca6c4, 0.85, 24, 2.0, -10, 20, 4.2);
-    addPanel(0x88b4d0, 0.85, -16, 2.0, 20, 18, 3.8);
+    // Crisp sunlit afternoon coastal sky, bright solar specular disk, warm facade bounce & turquoise bay gleam
+    addPanel(0xfff4d6, 4.6, 24, 15, 14, 8.5, 8.5);
+    addPanel(0xe6f4ff, 2.0, -18, 17, -14, 22, 8.5);
+    addPanel(0xfff0d4, 1.5, 16, 6, 22, 18, 5.5);
+    addPanel(0x3cb4d4, 1.25, 0, -4.5, 24, 38, 6.0);
+    addPanel(0xebd4b2, 1.1, -24, 3.0, 8, 16, 4.5);
+    addPanel(0x526e8a, 0.72, 24, 1.5, -12, 22, 4.5);
+    addPanel(0x6c90b0, 0.78, -16, 2.2, 20, 18, 4.0);
   } else if (phase === 'sunset') {
-    // Warm golden-hour sun + natural horizon sky reflection
-    addPanel(0xffa652, 3.2, 26, 7, 10, 10.0, 7.0);
-    addPanel(0xe86c84, 1.45, 18, 4, -18, 22, 5.2);
-    addPanel(0xf09a5c, 1.35, -22, 6, 12, 20, 5.2);
-    addPanel(0x524b9e, 1.0, -10, 18, -16, 20, 8);
-    addPanel(0x38b6d4, 1.15, -18, 1.5, -18, 12, 2.4);
-    addPanel(0xd45698, 1.15, 16, 1.5, 20, 12, 2.4);
+    // Rich golden-hour sun disk + magenta/apricot clouds + cool dusk zenith contrast
+    addPanel(0xffa042, 4.8, 26, 7.5, 12, 10.5, 7.5);
+    addPanel(0xf07082, 1.8, 18, 4.5, -18, 24, 5.5);
+    addPanel(0xffaa62, 1.65, -22, 6.5, 12, 22, 5.5);
+    addPanel(0x4a4696, 1.15, -10, 19, -16, 22, 8.5);
+    addPanel(0x32b2d0, 1.25, -18, 1.5, -18, 14, 2.6);
+    addPanel(0xd45294, 1.25, 16, 1.5, 20, 14, 2.6);
   } else {
-    // Balanced night city sky with restrained neon & sodium accents
-    addPanel(0xe04894, 2.3, 22, 4, 10, 14, 3.2);
-    addPanel(0x2ec4e0, 2.2, -22, 4, -10, 14, 3.2);
-    addPanel(0xe89c46, 1.8, 10, 3, -22, 12, 2.6);
-    addPanel(0x664ec8, 1.45, -12, 5, 22, 14, 3.2);
-    addPanel(0xffe0ac, 1.65, 0, 12, 24, 6, 2.2);
-    addPanel(0xffe0ac, 1.5, 24, 10, -8, 5, 2.2);
-    addPanel(0x6b94d8, 1.15, -16, 22, 8, 9, 6);
+    // Balanced night city sky with restrained neon & warm sodium skyscraper highlights
+    addPanel(0xe04894, 2.6, 22, 4, 10, 14, 3.4);
+    addPanel(0x2ec4e0, 2.5, -22, 4, -10, 14, 3.4);
+    addPanel(0xe89c46, 2.0, 10, 3, -22, 12, 2.8);
+    addPanel(0x664ec8, 1.55, -12, 5, 22, 14, 3.4);
+    addPanel(0xffe0ac, 1.85, 0, 12, 24, 6, 2.4);
+    addPanel(0xffe0ac, 1.7, 24, 10, -8, 5, 2.4);
+    addPanel(0x6b94d8, 1.25, -16, 22, 8, 9, 6);
   }
 
   return sc;

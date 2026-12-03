@@ -36,6 +36,7 @@ const CONTROLS: [string, string][] = [
   ['Tab', 'iFruit Smartphone'],
   ['E', 'Transit, Services & Banks'],
   ['F', 'Cars, Planes, Doors & Disembark'],
+  ['Y', 'Elevator Panel (Multi-Floor)'],
   ['Q / Z / Wheel', '15 weapons · Rudder'],
   ['1–0 / - / =', 'Quick weapon slots'],
   ['R / H', 'Radio station · Horn'],
@@ -798,7 +799,7 @@ export default function App() {
               onClick={() => g.openElevatorPanel()}
               className="cursor-pointer rounded-lg bg-amber-400 px-3 py-2 text-center text-[11px] font-black uppercase tracking-wider text-black transition hover:bg-amber-300 active:scale-95"
             >
-              PUSH BUTTONS (E / G)
+              PUSH BUTTONS (Y)
             </button>
             <div className="grid grid-cols-2 gap-1.5">
               <button

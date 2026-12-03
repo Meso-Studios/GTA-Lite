@@ -1,13 +1,13 @@
 // Ray casting, shooting, melee and explosions.
 import * as THREE from 'three';
-import { WEAPONS, clamp, isMeleeWeapon } from './config';
+import { type WeaponId, WEAPONS, clamp, isMeleeWeapon } from './config';
 import { muzzleWorld } from './humans';
 import { BARE_HAND_MOVES, BARE_HAND_SEQUENCE } from './subAnimations';
 import {
   type AimTargetCandidate,
   computeAimAssist,
   registerPlayerShot,
-  shouldTriggerPistolHeadshotSlomo,
+  shouldTriggerHeadshotSlomo,
 } from './aimAssist';
 import { type HitZone, evaluateBallisticHit } from './dlssSim';
 import type { Game } from './Game';
@@ -36,9 +36,21 @@ const SPH: [number, number, HitZone][] = [
 ];
 const _m = new THREE.Vector3();
 
-export function castRay(g: Game, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number, ignoreVeh: Vehicle | null = null, ignorePed: Ped | null = null): Hit {
+export function castRay(
+  g: Game,
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  maxD: number,
+  ignoreVeh: Vehicle | null = null,
+  ignorePed: Ped | null = null,
+  ignoreNearDeckDist = 0,
+): Hit {
   const best: Hit = { t: maxD, kind: 'none' };
-  const ts = g.world.ray(ox, oy, oz, dx, dy, dz, maxD, 0.5);
+  const ts = g.world.ray(ox, oy, oz, dx, dy, dz, maxD, 0.5, true, ignoreNearDeckDist);
   if (ts >= 0) { best.t = ts; best.kind = oy + dy * ts < 0.12 ? 'ground' : 'static'; }
   for (const p of g.peds) {
     if (p === ignorePed || p.dead) continue;
@@ -127,7 +139,7 @@ export function applyHit(
       const targetPed = h.ped!;
       const wasDead = targetPed.dead;
       const zone: HitZone = h.zone ?? (h.head ? 'head' : 'upper_torso');
-      const targetArmored = targetPed.kind === 'cop' || targetPed.kind === 'guard';
+      const targetArmored = targetPed.kind === 'cop' || targetPed.kind === 'swat' || targetPed.kind === 'guard';
       const ballistic = evaluateBallisticHit({
         baseDamage: dmg,
         distanceMeters: h.t,
@@ -151,7 +163,7 @@ export function applyHit(
         if (ballistic.critical) {
           g.shake(0.11);
         }
-        if (shouldTriggerPistolHeadshotSlomo(g.player.weapon, zone === 'head', h.t)) {
+        if (shouldTriggerHeadshotSlomo(g.player.weapon, zone === 'head', h.t)) {
           g.triggerPistolHeadshotSlomo(h.t);
         }
         if (!wasDead && targetPed.dead) {
@@ -234,7 +246,7 @@ export function playerFire(g: Game) {
     g.playerFiring = true;
     g.firingT = 0.5;
     if (g.wanted === 0) {
-      for (const o of g.peds) if (o.kind === 'cop' && !o.dead && Math.hypot(o.x - p.x, o.z - p.z) < 75) { g.crime(2, 'gunfire'); break; }
+      for (const o of g.peds) if ((o.kind === 'cop' || o.kind === 'swat') && !o.dead && Math.hypot(o.x - p.x, o.z - p.z) < 75) { g.crime(2, 'gunfire'); break; }
     }
     return;
   }
@@ -242,8 +254,19 @@ export function playerFire(g: Game) {
   p.fireT = 1 / w.rate;
   const cd = g.camDir;
   const cp = g.camera.position;
-  const t0 = Math.max(0, (p.x - cp.x) * cd.x + (p.y + 1.5 - cp.y) * cd.y + (p.z - cp.z) * cd.z);
-  const ox = cp.x + cd.x * t0, oy = cp.y + cd.y * t0, oz = cp.z + cd.z * t0;
+  const eyeY = p.y + (p.move.crouching ? 1.05 : 1.52);
+  const t0 = Math.max(0, (p.x - cp.x) * cd.x + (eyeY - cp.y) * cd.y + (p.z - cp.z) * cd.z);
+  let ox = cp.x + cd.x * t0;
+  let oy = cp.y + cd.y * t0;
+  let oz = cp.z + cd.z * t0;
+  // When standing on a balcony or rooftop near a wall, ensure the ray origin never starts clipped inside the building wall behind the player
+  if (g.world.solidAt(ox, oy, oz, true)) {
+    ox = p.x + cd.x * 0.48;
+    oy = eyeY + cd.y * 0.18;
+    oz = p.z + cd.z * 0.48;
+  }
+  const elevatedShot = !g.interior && p.y > 2.0;
+  const ignoreNearDeckDist = elevatedShot ? 3.2 : 0;
   const mz = muzzleWorld(p.rig, _m);
   const mx = mz.x, my = mz.y, mzz = mz.z;
   const rightX = -cd.z, rightZ = cd.x;
@@ -265,7 +288,7 @@ export function playerFire(g: Game) {
       y: ped.y,
       z: ped.z,
       heightScale: ped.rig.root.scale.y,
-      hostile: ped.hostile || ped.kind === 'gang' || ped.kind === 'cop' || ped.kind === 'guard',
+      hostile: ped.hostile || ped.kind === 'gang' || ped.kind === 'cop' || ped.kind === 'swat' || ped.kind === 'guard',
     });
   }
   const assist = computeAimAssist(ox, oy, oz, cd.x, cd.y, cd.z, candidates, aimingNow, g.scope, w.range);
@@ -278,7 +301,7 @@ export function playerFire(g: Game) {
     let dx = baseDx + rightX * sx, dy = baseDy + sy, dz = baseDz + rightZ * sx;
     const l = Math.hypot(dx, dy, dz);
     dx /= l; dy /= l; dz /= l;
-    const h = castRay(g, ox, oy, oz, dx, dy, dz, w.range, p.vehicle, null);
+    const h = castRay(g, ox, oy, oz, dx, dy, dz, w.range, p.vehicle, null, ignoreNearDeckDist);
     const hitOnline = g.hitOnlinePlayerAtRay(ox, oy, oz, dx, dy, dz, h.t, w.dmg, p.weapon);
     if (!hitOnline) {
       applyHit(g, h, ox, oy, oz, dx, dy, dz, w.dmg, true, w.pellets > 1);
@@ -307,7 +330,7 @@ export function playerFire(g: Game) {
   g.playerFiring = true;
   g.firingT = 0.4;
   if (g.wanted === 0 && !silenced) {
-    for (const o of g.peds) if (o.kind === 'cop' && !o.dead && Math.hypot(o.x - p.x, o.z - p.z) < 55) { g.crime(1, 'gunfire'); break; }
+    for (const o of g.peds) if ((o.kind === 'cop' || o.kind === 'swat') && !o.dead && Math.hypot(o.x - p.x, o.z - p.z) < 55) { g.crime(1, 'gunfire'); break; }
   }
 }
 
@@ -390,18 +413,25 @@ export function npcShoot(g: Game, p: Ped, acc: number) {
   const mx = m.x, my = m.y, mz = m.z;
   const tx = g.playerX, ty = g.playerOnFoot ? 1.2 : 1.0, tz = g.playerZ;
   const d = Math.hypot(tx - mx, tz - mz);
-  let chance = clamp(0.58 * acc - d * 0.011 - g.playerSpeed * 0.022, 0.07, 0.62);
-  if (!g.playerOnFoot) chance *= 0.75;
-  const hit = Math.random() < chance;
-  const ex = hit ? tx : tx + (Math.random() - 0.5) * 4, ey = hit ? ty : ty + (Math.random() - 0.5) * 2, ez = hit ? tz : tz + (Math.random() - 0.5) * 4;
-  g.fx.tracer(mx, my, mz, ex, ey, ez);
-  if (d < 70) g.fx.muzzle(mx, my, mz);
-  g.audio.shot(p.kind === 'cop' ? 'pistol' : 'smg', clamp(1 - d / 110, 0.08, 1), g.panOf(p.x, p.z));
-  if (hit) {
-    if (g.playerOnFoot) g.hurtPlayer(p.dmg, 'bullet');
-    else { g.hurtPlayer(p.dmg * 0.35, 'bullet'); g.player.vehicle?.damage(2.5, g); }
-  } else if (!g.playerOnFoot) g.player.vehicle?.damage(0.8, g);
-  else g.fx.spark(ex, 0.3, ez, 0, 1, 0);
+  const pellets = Math.max(1, p.pellets || 1);
+  const weaponSound = (p.weapon && p.weapon !== 'bat' && p.weapon !== 'katana' ? p.weapon : (p.kind === 'cop' ? 'pistol' : 'smg')) as WeaponId;
+  if (d < 75) g.fx.muzzle(mx, my, mz);
+  g.audio.shot(weaponSound, clamp(1 - d / 115, 0.08, 1), g.panOf(p.x, p.z));
+  for (let i = 0; i < pellets; i++) {
+    let chance = clamp((pellets > 1 ? 0.44 : 0.58) * acc - d * (pellets > 1 ? 0.015 : 0.011) - g.playerSpeed * 0.022, 0.06, 0.64);
+    if (!g.playerOnFoot) chance *= 0.75;
+    const hit = Math.random() < chance;
+    const spread = pellets > 1 ? 5.2 : 4.0;
+    const ex = hit ? tx : tx + (Math.random() - 0.5) * spread;
+    const ey = hit ? ty : ty + (Math.random() - 0.5) * 2;
+    const ez = hit ? tz : tz + (Math.random() - 0.5) * spread;
+    g.fx.tracer(mx, my, mz, ex, ey, ez);
+    if (hit) {
+      if (g.playerOnFoot) g.hurtPlayer(p.dmg, 'bullet');
+      else { g.hurtPlayer(p.dmg * 0.35, 'bullet'); g.player.vehicle?.damage(p.kind === 'swat' ? 3.5 : 2.0, g); }
+    } else if (!g.playerOnFoot && i === 0) g.player.vehicle?.damage(0.8, g);
+    else if (i === 0) g.fx.spark(ex, 0.3, ez, 0, 1, 0);
+  }
 }
 
 export function explode(g: Game, x: number, y: number, z: number, radius: number, dmg: number, src: Vehicle | null, byPlayer = true) {

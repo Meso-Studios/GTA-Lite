@@ -140,8 +140,6 @@ float bayer4x4(vec2 fragCoord) {
 // 3) Variance-damped Contrast-Adaptive Sharpening (CAS) with strict local min/max anti-ringing
 vec3 sampleDlss5Reconstructed(vec2 uv) {
   vec3 c = texture2D(tDiffuse, uv).rgb;
-  if (uDlssActive < 0.5) return c;
-
   vec2 px = 1.0 / max(uResolution, vec2(1.0));
   vec3 n  = texture2D(tDiffuse, clamp(uv + vec2(0.0,  px.y), vec2(0.001), vec2(0.999))).rgb;
   vec3 s  = texture2D(tDiffuse, clamp(uv + vec2(0.0, -px.y), vec2(0.001), vec2(0.999))).rgb;
@@ -158,26 +156,23 @@ vec3 sampleDlss5Reconstructed(vec2 uv) {
   float lN = dot(n, LUMA), lS = dot(s, LUMA), lE = dot(e, LUMA), lW = dot(w, LUMA);
   float lNE = dot(ne, LUMA), lNW = dot(nw, LUMA), lSE = dot(se, LUMA), lSW = dot(sw, LUMA);
 
-  // Step 1: Firefly & single-pixel shimmer suppression (clamps isolated hot pixel spikes to neighborhood)
   vec3 crossMin = min(min(n, s), min(e, w));
   vec3 crossMax = max(max(n, s), max(e, w));
-  vec3 softCenter = clamp(c, crossMin * 0.96, crossMax * 1.04);
-  vec3 smoothAvg = (n + s + e + w) * 0.15 + (ne + nw + se + sw) * 0.05 + softCenter * 0.20;
 
-  // Step 2: Sub-pixel directional morphological AA along edge tangent
+  // Sub-pixel directional morphological AA strictly along high-contrast geometric edges (zero flat-surface blur!)
   float dirX = -((lNW + lNE) - (lSW + lSE));
   float dirY =  ((lNW + lSW) - (lNE + lSE));
   float dirReduce = max((lNW + lNE + lSW + lSE) * 0.04, 0.01);
   float invDir = 1.0 / (min(abs(dirX), abs(dirY)) + dirReduce);
-  vec2 dir = clamp(vec2(dirX, dirY) * invDir, vec2(-1.65), vec2(1.65)) * px;
+  vec2 dir = clamp(vec2(dirX, dirY) * invDir, vec2(-1.5), vec2(1.5)) * px;
 
   vec3 aaA = 0.5 * (
-    texture2D(tDiffuse, clamp(uv + dir * -0.25, vec2(0.001), vec2(0.999))).rgb +
-    texture2D(tDiffuse, clamp(uv + dir *  0.25, vec2(0.001), vec2(0.999))).rgb
+    texture2D(tDiffuse, clamp(uv + dir * -0.22, vec2(0.001), vec2(0.999))).rgb +
+    texture2D(tDiffuse, clamp(uv + dir *  0.22, vec2(0.001), vec2(0.999))).rgb
   );
   vec3 aaB = aaA * 0.5 + 0.25 * (
-    texture2D(tDiffuse, clamp(uv + dir * -0.5, vec2(0.001), vec2(0.999))).rgb +
-    texture2D(tDiffuse, clamp(uv + dir *  0.5, vec2(0.001), vec2(0.999))).rgb
+    texture2D(tDiffuse, clamp(uv + dir * -0.45, vec2(0.001), vec2(0.999))).rgb +
+    texture2D(tDiffuse, clamp(uv + dir *  0.45, vec2(0.001), vec2(0.999))).rgb
   );
 
   float lMin = min(lC, min(min(lN, lS), min(lE, lW)));
@@ -186,37 +181,28 @@ vec3 sampleDlss5Reconstructed(vec2 uv) {
   float lB = dot(aaB, LUMA);
   vec3 recon = (lB < lMin || lB > lMax) ? aaA : aaB;
 
-  // Blend smoothly only along real edges; suppress high-frequency stipple noise on flat/noisy surfaces
-  float edgeMask = smoothstep(0.04, 0.22, lRange);
-  float stippleEnergy = abs(lC - dot(smoothAvg, LUMA));
-  float denoiseBlend = smoothstep(0.06, 0.24, stippleEnergy) * 0.36;
-  vec3 base = mix(softCenter, recon, edgeMask * 0.56);
-  base = mix(base, smoothAvg, denoiseBlend);
+  float edgeMask = smoothstep(0.06, 0.24, lRange);
+  vec3 base = mix(c, recon, edgeMask * (uDlssActive > 0.5 ? 0.52 : 0.42));
 
-  // Step 3: Soft Variance-Damped CAS Sharpening (zero ringing halos or particle grain!)
+  // Crisp Contrast-Adaptive Sharpening (CAS) to preserve fine asphalt, brick & distant skyline detail
   vec3 minRGB = min(base, crossMin);
   vec3 maxRGB = max(base, crossMax);
   vec3 amp = clamp(min(minRGB, 2.0 - maxRGB) / max(maxRGB, vec3(1e-4)), vec3(0.0), vec3(1.0));
   amp = sqrt(amp);
-  // Dampen sharpening automatically in ultra-noisy high-variance micro-regions so particles/foliage stay silky
-  float varianceDamp = 1.0 - smoothstep(0.18, 0.52, lRange) * 0.55;
-  float sharpAmt = clamp(uDlssSharpness, 0.0, 1.0) * varianceDamp;
-  float peak = -1.0 / mix(11.0, 6.2, sharpAmt);
+  float sharpAmt = uDlssActive > 0.5 ? clamp(uDlssSharpness, 0.25, 1.0) : 0.32;
+  float peak = -1.0 / mix(10.0, 5.4, sharpAmt);
   vec3 wTap = amp * peak;
-  vec3 sharp = (base + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.45));
-  // Strict neighborhood clamp prevents bright speckle overshoot
+  vec3 sharp = (base + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.42));
   return clamp(sharp, minRGB, maxRGB);
 }
 
-// Physically-motivated continuous Rayleigh + Mie atmospheric aerial haze (smooth all the way to horizon!)
+// Physically-motivated continuous Rayleigh + Mie atmospheric aerial haze (starts beyond 240m so mid/far skylines stay crisp!)
 vec3 applyVolumetricAtmosphere(vec3 col, vec3 viewPos, float viewDist) {
-  // Exponential distance optical depth (clean foreground up to 110m, silky gradual depth haze beyond)
-  float distBeyondNear = max(0.0, viewDist - 95.0);
+  float distBeyondNear = max(0.0, viewDist - 240.0);
   float dayFactor = 1.0 - uIsNight * 0.78;
-  float opticalDepth = 1.0 - exp(-distBeyondNear * (0.00072 + uWetness * 0.00028));
-  float hazeAmt = clamp(opticalDepth * 0.44 * dayFactor, 0.0, 0.48);
+  float opticalDepth = 1.0 - exp(-distBeyondNear * (0.00038 + uWetness * 0.00018));
+  float hazeAmt = clamp(opticalDepth * 0.26 * dayFactor, 0.0, 0.32);
 
-  // Mie forward scattering lobe when looking toward the sun + Rayleigh cool horizon blue
   vec3 viewDir = normalize(viewPos);
   float sunCos = clamp(dot(viewDir, uSunDirView), -1.0, 1.0);
   float miePhase = pow(max(0.0, sunCos), 5.0) * 0.42 + pow(max(0.0, sunCos), 18.0) * 0.25;
@@ -371,8 +357,8 @@ void main() {
       rayP += rayStep;
       rayStep *= 1.12;
     }
-    float shadowFade = (1.0 - smoothstep(45.0, 90.0, viewDist)) * (1.0 - uIsNight * 0.85);
-    contactShadow = 1.0 - occHit * (0.16 + ultra * 0.06) * shadowFade * uRtxStrength;
+    float shadowFade = (1.0 - smoothstep(55.0, 105.0, viewDist)) * (1.0 - uIsNight * 0.85);
+    contactShadow = 1.0 - occHit * (0.34 + ultra * 0.10) * shadowFade * uRtxStrength;
   }
 
   // -------------------------------------------------------------------------
@@ -435,10 +421,10 @@ void main() {
   // -------------------------------------------------------------------------
   // 4. COMPOSE NATURAL LIGHTING + CONTINUOUS VOLUMETRIC HAZE
   // -------------------------------------------------------------------------
-  float softAo = mix(0.89 - ultra * 0.03, 1.0, ao);
-  float softContact = mix(0.90 - ultra * 0.03, 1.0, contactShadow);
-  float skyLift = (1.0 - uIsNight * 0.82) * (0.035 + ultra * 0.012) * uRtxStrength;
-  vec3 lit = col * softAo * softContact + giBounce * (0.48 + 0.30 * col) + col * skyLift;
+  float softAo = mix(0.82 - ultra * 0.04, 1.0, ao);
+  float softContact = mix(0.74 - ultra * 0.04, 1.0, contactShadow);
+  float skyLift = (1.0 - uIsNight * 0.82) * (0.024 + ultra * 0.010) * uRtxStrength;
+  vec3 lit = col * softAo * softContact + giBounce * (0.44 + 0.28 * col) + col * skyLift;
   lit = mix(lit, reflCol, reflMask);
   lit = applyVolumetricAtmosphere(lit, P, viewDist);
 

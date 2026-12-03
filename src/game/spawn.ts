@@ -1,12 +1,21 @@
 // World population: traffic, parked cars & two-wheelers, pedestrians, crowds, military base soldiers, and multi-floor police.
 import * as THREE from 'three';
 import { CAMPSITE_ZONE, DECK, LANE_INNER, LANE_OUTER, MILITARY_BASE, NATIONAL_PARKS, NB, Rng, VILLAGE_ZONES, clamp, groundHeight, roadLine } from './config';
-import { bankTellerLook, baristaLook, beachgoerLook, blueShirtGuyLook, civilianLook, copLook, influencerLook, soldierLook, touristLook, upgradeHumanToGlb } from './humans';
+import { bankTellerLook, baristaLook, beachgoerLook, blueShirtGuyLook, civilianLook, copLook, influencerLook, soldierLook, swatLook, touristLook, upgradeHumanToGlb } from './humans';
 import { isGlbWorldMode } from './glbAssets';
 import { Ped } from './ped';
 import { Vehicle, VMode } from './vehicle';
 import { PAINTS, VehicleType } from './vehicles';
 import { resetPoliceBreach, stepPoliceBreach } from './policeBreach';
+import {
+  SWAT_VAN_PAINT,
+  buildPatrolCopLoadout,
+  buildSwatLoadout,
+  getVehicleDeploymentCount,
+  shouldBreachUseSwat,
+  shouldDispatchSwatVan,
+} from './policeUnits';
+import { createGunfightState } from './combatAI';
 import { IDEAL_FLOW_SPOTS, nearbyFlowSpots } from './crowdFlow';
 import type { Game } from './Game';
 
@@ -216,7 +225,7 @@ export function streamPeds(g: Game, dt: number) {
       count++;
       const d = Math.hypot(p.x - g.playerX, p.z - g.playerZ);
       if (d > 235 || (d > 135 && !g.inView(p.x, p.z, 2))) { g.removePed(p); count--; }
-    } else if (p.kind === 'cop' && p.despawnT > 8) g.removePed(p);
+    } else if ((p.kind === 'cop' || p.kind === 'swat') && p.despawnT > 8) g.removePed(p);
   }
   const deficit = g.quality.peds - count;
   const batch = Math.min(4, deficit);
@@ -410,8 +419,11 @@ export function streamMilitarySoldiers(g: Game, dt: number) {
   }
 }
 
-// ------------------------------------------------------------------ police
+// ------------------------------------------------------------------ police & SWAT tactical teams
 let policeT = 0;
+let swatAnnounced = false;
+let swatSquadSeq = 0;
+
 const BREACH_SHOUTS = [
   'San Nova PD! Clear the doorway — hands up!',
   'Police! Breaching the building, drop the weapon!',
@@ -419,16 +431,38 @@ const BREACH_SHOUTS = [
   'San Nova PD! Nowhere to run, surrender now!',
 ];
 
+const SWAT_SHOUTS = [
+  'SWAT ENTRY TEAM! Flash out — drop your weapon NOW!',
+  'SWAT! Weapons free — clear the room!',
+  'Tactical team moving in! Heavy cover!',
+  'SWAT! Suspect armed — neutralize threat!',
+];
+
+function applyPoliceLoadout(p: Ped, isSwat: boolean, wanted: number, squadIdx: number) {
+  const loadout = isSwat ? buildSwatLoadout(wanted, squadIdx) : buildPatrolCopLoadout(wanted);
+  p.hp = p.maxHp = loadout.hp;
+  p.arm(loadout.weapon);
+  p.dmg = loadout.dmg;
+  p.accuracy = loadout.accuracy;
+  p.speed = loadout.speed;
+  p.sight = loadout.sight;
+  p.pellets = loadout.pellets;
+  p.dropWeaponChance = loadout.dropWeaponChance;
+  p.dropAmmo = loadout.dropAmmo;
+  p.gunAI = createGunfightState(loadout.magSize, p.id * 23 + 3);
+}
+
 export function updatePolice(g: Game, dt: number) {
   policeT -= dt;
+  if (g.wanted < 3) swatAnnounced = false;
 
-  // Police take realistic tactical time to surround, stack up, clear each floor, and breach interiors!
+  // Police & SWAT take realistic tactical time to surround, stack up, clear each floor, and breach interiors!
   if (g.interior) {
     const room = g.interior.room;
     const totalFloors = Math.max(1, room.totalFloors ?? 1);
     const floorH = Math.max(2.5, room.floorHeight ?? 3.6);
     const playerFloor = clamp(Math.floor((g.player.y - room.elevation.baseY + 0.8) / floorH) + 1, 1, totalFloors);
-    const activeIndoorCops = g.peds.filter((p) => p.indoor && p.kind === 'cop' && !p.dead).length;
+    const activeIndoorCops = g.peds.filter((p) => p.indoor && (p.kind === 'cop' || p.kind === 'swat') && !p.dead).length;
     const breach = stepPoliceBreach(g.policeBreach, {
       inInterior: true,
       roomKey: g.interior.doorKey,
@@ -449,6 +483,11 @@ export function updatePolice(g: Game, dt: number) {
       g.shake(0.18);
     }
     if (breach.spawnBatch > 0) {
+      const useSwat = shouldBreachUseSwat(g.wanted);
+      if (useSwat && !swatAnnounced) {
+        swatAnnounced = true;
+        g.ev.onToast('SWAT Entry Team breaching with heavy weapons!', 'warn');
+      }
       const entryExits = room.exits.slice(0, 2);
       const breachExit = entryExits.find((e) => Math.hypot(e.x - g.playerX, e.z - g.playerZ) > 3.5) ?? entryExits[0];
       // On upper floors (2F..6F), officers breach out of the stairwell / elevator lobby on the player's floor!
@@ -464,7 +503,7 @@ export function updatePolice(g: Game, dt: number) {
         const spread = (i - (breach.spawnBatch - 1) * 0.5) * 1.15;
         const sx = baseSpawnX + Math.cos(baseYaw) * spread;
         const sz = baseSpawnZ - Math.sin(baseYaw) * spread;
-        const p = new Ped('cop', copLook(rng));
+        const p = new Ped(useSwat ? 'swat' : 'cop', useSwat ? swatLook(rng) : copLook(rng));
         p.indoor = true;
         p.indoorRole = 'guard';
         p.indoorHomeX = sx;
@@ -478,13 +517,10 @@ export function updatePolice(g: Game, dt: number) {
         p.hostile = true;
         p.aggro = true;
         p.state = 'attack';
-        p.hp = p.maxHp = 60 + g.wanted * 6;
-        p.arm(g.wanted >= 5 ? 'carbine' : g.wanted >= 4 ? 'rifle' : g.wanted >= 3 ? 'smg' : 'pistol');
-        p.dmg = g.wanted >= 4 ? 6 : 5;
-        p.accuracy = 0.84 + g.wanted * 0.06;
-        p.speed = 4.6;
-        p.sight = 48;
-        p.freeCityLastHint = BREACH_SHOUTS[(p.id + i) % BREACH_SHOUTS.length];
+        applyPoliceLoadout(p, useSwat, g.wanted, swatSquadSeq++);
+        p.freeCityLastHint = useSwat
+          ? SWAT_SHOUTS[(p.id + i) % SWAT_SHOUTS.length]
+          : BREACH_SHOUTS[(p.id + i) % BREACH_SHOUTS.length];
         p.place(sx, sz);
         p.rig.root.position.set(p.x, p.y, p.z);
         p.rig.root.rotation.set(0, p.yaw, 0);
@@ -502,40 +538,70 @@ export function updatePolice(g: Game, dt: number) {
 
   const want = [0, 2, 3, 5, 7, 9][g.wanted];
   let cops = 0;
+  let swatVans = 0;
+  let patrolCars = 0;
   for (const v of g.vehicles) {
-    if (v.mode === 'police') cops++;
+    if (v.mode === 'police') {
+      cops++;
+      if (v.tag === 'swat-van') swatVans++;
+      else patrolCars++;
+    }
     if (g.wanted > 0 && v.type === 'police' && (v.mode === 'ai' || v.mode === 'parked') && v.hasDriver && Math.hypot(v.x - g.playerX, v.z - g.playerZ) < 200) {
-      v.mode = 'police'; v.siren = true; v.ai.cruise = 26 + Math.random() * 5; v.resnap(g); cops++;
+      v.mode = 'police'; v.siren = true; v.ai.cruise = 26 + Math.random() * 5; v.resnap(g); cops++; patrolCars++;
     }
     if (g.wanted === 0 && v.mode === 'police') {
       v.siren = false; v.mode = 'ai'; v.ai.cruise = 14; v.resnap(g);
     }
     if (g.wanted > 0 && v.mode === 'police' && Math.hypot(v.x - g.playerX, v.z - g.playerZ) > 420 && !g.inView(v.x, v.z, 8)) {
-      removeVehicle(g, v); cops--;
+      if (v.tag === 'swat-van') swatVans--;
+      else patrolCars--;
+      removeVehicle(g, v);
+      cops--;
     }
   }
   if (g.wanted > 0 && cops < want && policeT <= 0) {
     policeT = 2.2;
-    trySpawnTraffic(g, 'police', 'police', 110, 300, { driver: 'cop' });
+    const spawnSwat = shouldDispatchSwatVan(g.wanted, swatVans, patrolCars);
+    if (spawnSwat) {
+      const van = trySpawnTraffic(g, 'police', 'van', 110, 300, {
+        driver: 'cop',
+        paint: SWAT_VAN_PAINT,
+        tag: 'swat-van',
+      });
+      if (van) {
+        van.hp = van.maxHp = 260;
+        van.ai.cruise = 25 + Math.random() * 4;
+        if (!swatAnnounced) {
+          swatAnnounced = true;
+          g.ev.onToast('SWAT Tactical Units dispatched! Armored vans & heavy weapons inbound', 'warn');
+        }
+      }
+    } else {
+      trySpawnTraffic(g, 'police', 'police', 110, 300, { driver: 'cop' });
+    }
   }
 }
 
 export function deployCops(g: Game, car: Vehicle) {
-  const n = g.wanted >= 4 ? 3 : 2;
+  const isSwatVan = car.tag === 'swat-van';
+  const n = getVehicleDeploymentCount(isSwatVan, g.wanted);
   car.removeDriverBust();
   car.mode = 'idle';
   for (let i = 0; i < n; i++) {
     const side = i % 2 ? 1 : -1;
     const rx = -car.fz, rz = car.fx;
-    const x = car.x + rx * side * (car.spec.W / 2 + 0.9) + car.fx * (i - 1) * 0.8, z = car.z + rz * side * (car.spec.W / 2 + 0.9) + car.fz * (i - 1) * 0.8;
-    const p = new Ped('cop', copLook(rng));
+    const rowOff = Math.floor(i / 2) - 0.5;
+    const x = car.x + rx * side * (car.spec.W / 2 + 0.95) + car.fx * rowOff * 1.1;
+    const z = car.z + rz * side * (car.spec.W / 2 + 0.95) + car.fz * rowOff * 1.1;
+    const p = new Ped(isSwatVan ? 'swat' : 'cop', isSwatVan ? swatLook(rng) : copLook(rng));
     p.place(x, z);
     p.yaw = Math.atan2(g.playerX - x, g.playerZ - z);
-    p.hostile = true; p.aggro = true; p.hp = p.maxHp = 55;
-    p.arm(g.wanted >= 5 ? 'carbine' : g.wanted >= 4 ? 'rifle' : g.wanted >= 3 ? 'smg' : 'pistol');
-    p.dmg = g.wanted >= 4 ? 6 : 5;
-    p.accuracy = 0.85 + g.wanted * 0.08;
-    p.speed = 5;
+    p.hostile = true;
+    p.aggro = true;
+    applyPoliceLoadout(p, isSwatVan, g.wanted, swatSquadSeq++);
+    if (isSwatVan) {
+      p.freeCityLastHint = SWAT_SHOUTS[(p.id + i) % SWAT_SHOUTS.length];
+    }
     g.addPed(p);
   }
 }

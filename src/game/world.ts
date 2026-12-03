@@ -225,12 +225,34 @@ export class World {
     return best;
   }
 
-  /** Is point (x,y,z) inside a static solid? */
-  solidAt(x: number, y: number, z: number): Collider | null {
+  /** Open railings, fences & thin fixtures that players cannot walk through, yet bullets & rockets shoot cleanly past. */
+  private static readonly PROJECTILE_SKIP_TAGS = new Set([
+    'rooftop_fence',
+    'fence',
+    'guardrail',
+    'shrub',
+    'lamp',
+    'signal',
+    'post',
+    'hydrant',
+  ]);
+
+  /** Is point (x,y,z) inside a static solid? When forProjectile=true, open railings/rooftop fences never act as invisible bullet barriers. */
+  solidAt(
+    x: number,
+    y: number,
+    z: number,
+    forProjectile = false,
+    ignoreRoofTopBelowY = -999,
+  ): Collider | null {
     const arr = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!arr) return null;
     for (let i = 0; i < arr.length; i++) {
       const c = arr[i];
+      if (forProjectile && c.tag && World.PROJECTILE_SKIP_TAGS.has(c.tag)) continue;
+      if (forProjectile && ignoreRoofTopBelowY > -900) {
+        if (c.tag === 'balcony_deck' || c.h <= ignoreRoofTopBelowY) continue;
+      }
       if (y >= c.h || y < c.minY) continue;
       if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
       if (c.type === 1) {
@@ -242,12 +264,25 @@ export class World {
     return null;
   }
 
-  /** March a ray against static geometry; returns distance or -1 */
-  ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number, step = 0.6): number {
+  /** March a projectile/LOS ray against static geometry; returns distance or -1. Passes freely through balcony & rooftop railings. */
+  ray(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxD: number,
+    step = 0.6,
+    forProjectile = true,
+    ignoreNearDeckDist = 0,
+  ): number {
+    const roofIgnoreY = ignoreNearDeckDist > 0 ? oy - 0.15 : -999;
     for (let t = step; t <= maxD; t += step) {
       const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t;
       if (y < 0.02) return t;
-      if (this.solidAt(x, y, z)) return t;
+      const nearY = t <= ignoreNearDeckDist ? roofIgnoreY : -999;
+      if (this.solidAt(x, y, z, forProjectile, nearY)) return t;
     }
     return -1;
   }
@@ -255,6 +290,6 @@ export class World {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     const d = Math.hypot(dx, dy, dz);
     if (d < 1) return true;
-    return this.ray(ax, ay, az, dx / d, dy / d, dz / d, d - 0.5, 1.2) < 0;
+    return this.ray(ax, ay, az, dx / d, dy / d, dz / d, d - 0.5, 1.2, true, 0) < 0;
   }
 }

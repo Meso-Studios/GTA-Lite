@@ -200,18 +200,34 @@ export function stepRecoilRecovery(st: RecoilState, dt: number): number {
   return 0;
 }
 
-/** Returns true when a weapon is a pistol eligible for the 30ft+ headshot slomo grayscale killcam. */
+const NON_GUN_WEAPONS = new Set(['fists', 'bat', 'katana', 'grenade', 'rpg']);
+
+/** Returns true when a weapon is a pistol. */
 export function isPistolWeapon(weapon: string): boolean {
   return weapon === 'pistol' || weapon === 'silenced';
 }
 
-/** Checks whether a shot qualifies for the 30-foot (9.144m)+ pistol headshot slomo grayscale effect. */
+/** Returns true when a weapon is any firearm/gun eligible for the headshot slow-motion killcam. */
+export function isGunWeapon(weapon: string): boolean {
+  return Boolean(weapon) && !NON_GUN_WEAPONS.has(weapon);
+}
+
+/** Checks whether a headshot from any gun qualifies for the cinematic slow-motion killcam. */
+export function shouldTriggerHeadshotSlomo(
+  weapon: string,
+  isHeadshot: boolean,
+  distanceMeters: number,
+): boolean {
+  return isGunWeapon(weapon) && isHeadshot && Number.isFinite(distanceMeters) && distanceMeters >= 0;
+}
+
+/** Backwards-compatible alias that now enables headshot slow-motion across all guns. */
 export function shouldTriggerPistolHeadshotSlomo(
   weapon: string,
   isHeadshot: boolean,
   distanceMeters: number,
 ): boolean {
-  return isPistolWeapon(weapon) && isHeadshot && distanceMeters >= PISTOL_HEADSHOT_MIN_METERS;
+  return shouldTriggerHeadshotSlomo(weapon, isHeadshot, distanceMeters);
 }
 
 export interface SlomoKillcamState {
@@ -241,9 +257,12 @@ export function createSlomoKillcamState(): SlomoKillcamState {
 export function triggerPistolHeadshotSlomo(st: SlomoKillcamState, distanceMeters: number): void {
   st.active = true;
   st.elapsed = 0;
-  st.duration = 1.75;
-  st.distanceFeet = Math.round(distanceMeters * FEET_PER_METER);
-  st.label = `LONGSHOT HEADSHOT · ${st.distanceFeet} FT`;
+  st.duration = 1.65;
+  st.distanceFeet = Math.max(1, Math.round(distanceMeters * FEET_PER_METER));
+  st.label =
+    st.distanceFeet >= PISTOL_HEADSHOT_MIN_FEET
+      ? `LONGSHOT HEADSHOT · ${st.distanceFeet} FT`
+      : `HEADSHOT · ${st.distanceFeet} FT`;
   st.timeScale = 0.22;
   st.grayscale = 0.96;
   st.vignette = 0.85;

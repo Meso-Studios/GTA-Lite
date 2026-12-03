@@ -11,13 +11,19 @@ function mk(w: number, h: number): [HTMLCanvasElement, Ctx] {
   c.height = h;
   return [c, c.getContext('2d', { willReadFrequently: true })!];
 }
+let defaultTextureAnisotropy = 16;
+export function setDefaultTextureAnisotropy(n: number) {
+  defaultTextureAnisotropy = Math.max(1, Math.min(16, Math.round(n || 1)));
+}
+
 function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: boolean; aniso?: number } = {}) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   if (opts.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = opts.aniso ?? 8;
+  t.anisotropy = Math.min(opts.aniso ?? 16, defaultTextureAnisotropy);
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
   return t;
 }
 function addNoise(ctx: Ctx, w: number, h: number, amt: number, rng: Rng) {
@@ -34,7 +40,7 @@ function hsl(h: number, s: number, l: number) {
 }
 
 /** Derives a linear grayscale bump map from an albedo canvas for crisp tactile PBR relief. */
-export function bumpFromCanvas(src: HTMLCanvasElement, contrast = 1.4, aniso = 4): THREE.CanvasTexture {
+export function bumpFromCanvas(src: HTMLCanvasElement, contrast = 1.4, aniso = 16): THREE.CanvasTexture {
   const w = Math.min(512, src.width), h = Math.min(512, src.height);
   const [c, ctx] = mk(w, h);
   ctx.drawImage(src, 0, 0, w, h);
@@ -419,74 +425,142 @@ export function makeStorefront(seed: number) {
 export const ROAD_TILE_LEN = 12.5;
 export function makeRoad(seed = 5) {
   const rng = new Rng(seed);
-  const W = 512, H = 320; // 20m wide x 12.5m long -> 25.6 px/m
+  const W = 1024, H = 640; // 20m wide x 12.5m long -> 51.2 px/m crisp high-res asphalt
   const [c, d] = mk(W, H);
-  d.fillStyle = '#2d3036';
+  d.fillStyle = '#33363c';
   d.fillRect(0, 0, W, H);
-  // fine asphalt stone aggregate
-  addNoise(d, W, H, 34, rng);
-  const ppm = 25.6;
-  // subtle edge gutter AO darkening
-  const gl = d.createLinearGradient(0, 0, 34, 0);
-  gl.addColorStop(0, 'rgba(0,0,0,0.42)'); gl.addColorStop(1, 'rgba(0,0,0,0)');
-  d.fillStyle = gl; d.fillRect(0, 0, 34, H);
-  const gr = d.createLinearGradient(W - 34, 0, W, 0);
-  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.42)');
-  d.fillStyle = gr; d.fillRect(W - 34, 0, 34, H);
-  // tire wear tracks with subtle sheen contrast
+  // Broad subtle sun-bleached crown vs cooler outer shoulders
+  const crown = d.createLinearGradient(0, 0, W, 0);
+  crown.addColorStop(0, '#2a2d33');
+  crown.addColorStop(0.18, '#363a41');
+  crown.addColorStop(0.5, '#3b3f46');
+  crown.addColorStop(0.82, '#363a41');
+  crown.addColorStop(1, '#2a2d33');
+  d.fillStyle = crown;
+  d.fillRect(0, 0, W, H);
+
+  // Subtle asphalt patching & resurfacing tone variation
+  for (let k = 0; k < 10; k++) {
+    const px = rng.range(40, W - 150), py = rng.range(0, H - 100);
+    const pw = rng.range(60, 175), ph = rng.range(42, 130);
+    d.fillStyle = k % 2 === 0 ? 'rgba(26,28,33,0.34)' : 'rgba(66,70,77,0.22)';
+    d.fillRect(px, py, pw, ph);
+    d.strokeStyle = 'rgba(14,15,18,0.52)';
+    d.lineWidth = 2;
+    d.strokeRect(px, py, pw, ph);
+  }
+
+  // Multi-scale mineral aggregate (light quartz pebbles + dark basalt flecks)
+  addNoise(d, W, H, 38, rng);
+  for (let k = 0; k < 4200; k++) {
+    const gx = rng.range(0, W), gy = rng.range(0, H);
+    const r = rng.range(0.8, 2.2);
+    d.fillStyle = rng.chance(0.52) ? 'rgba(148,154,164,0.16)' : 'rgba(14,16,20,0.24)';
+    d.fillRect(gx, gy, r, r);
+  }
+
+  const ppm = 51.2;
+  // Curbside gutter drainage darkening + subtle debris grit
+  const gl = d.createLinearGradient(0, 0, 72, 0);
+  gl.addColorStop(0, 'rgba(8,10,12,0.58)');
+  gl.addColorStop(0.45, 'rgba(20,22,25,0.22)');
+  gl.addColorStop(1, 'rgba(0,0,0,0)');
+  d.fillStyle = gl; d.fillRect(0, 0, 72, H);
+  const gr = d.createLinearGradient(W - 72, 0, W, 0);
+  gr.addColorStop(0, 'rgba(0,0,0,0)');
+  gr.addColorStop(0.55, 'rgba(20,22,25,0.22)');
+  gr.addColorStop(1, 'rgba(8,10,12,0.58)');
+  d.fillStyle = gr; d.fillRect(W - 72, 0, 72, H);
+
+  // Subtle curbside storm-drain grate + concrete gutter apron seams
+  for (const gx of [12, W - 36]) {
+    d.fillStyle = '#24272d';
+    d.fillRect(gx, H * 0.42, 24, 54);
+    d.fillStyle = '#0c0e11';
+    for (let bar = 0; bar < 7; bar++) d.fillRect(gx + 3, H * 0.42 + 4 + bar * 7, 18, 3.5);
+  }
+
+  // Realistic dual rubber tire tracks in each traffic lane + faint center oil drip streak
   for (const off of [-5.9, -2.4, 2.4, 5.9]) {
-    for (const o of [-0.75, 0.75]) {
-      d.fillStyle = 'rgba(14,15,18,0.22)';
-      d.fillRect(W / 2 + (off + o) * ppm - 14, 0, 28, H);
+    const cxLane = W / 2 + off * ppm;
+    // faint center engine-oil darkening
+    const oil = d.createLinearGradient(cxLane - 26, 0, cxLane + 26, 0);
+    oil.addColorStop(0, 'rgba(10,11,14,0)');
+    oil.addColorStop(0.5, 'rgba(10,11,14,0.14)');
+    oil.addColorStop(1, 'rgba(10,11,14,0)');
+    d.fillStyle = oil;
+    d.fillRect(cxLane - 26, 0, 52, H);
+    for (const o of [-0.76, 0.76]) {
+      const tx = W / 2 + (off + o) * ppm;
+      const tg = d.createLinearGradient(tx - 34, 0, tx + 34, 0);
+      tg.addColorStop(0, 'rgba(12,13,16,0)');
+      tg.addColorStop(0.35, 'rgba(12,13,16,0.24)');
+      tg.addColorStop(0.5, 'rgba(10,11,14,0.34)');
+      tg.addColorStop(0.65, 'rgba(12,13,16,0.24)');
+      tg.addColorStop(1, 'rgba(12,13,16,0)');
+      d.fillStyle = tg;
+      d.fillRect(tx - 34, 0, 68, H);
     }
   }
-  // asphalt cracks & tar repairs
-  d.strokeStyle = 'rgba(10,10,12,0.62)';
-  d.lineWidth = 1.4;
-  for (let k = 0; k < 10; k++) {
+
+  // Branching tar-sealed thermal asphalt cracks
+  d.strokeStyle = 'rgba(10,11,14,0.72)';
+  d.lineWidth = 2.1;
+  for (let k = 0; k < 16; k++) {
     d.beginPath();
-    let x = rng.range(0, W), y = rng.range(0, H);
+    let x = rng.range(30, W - 30), y = rng.range(0, H);
     d.moveTo(x, y);
-    for (let s = 0; s < 6; s++) { x += rng.range(-24, 24); y += rng.range(-24, 24); d.lineTo(x, y); }
+    for (let s = 0; s < 7; s++) {
+      x += rng.range(-36, 36);
+      y += rng.range(-34, 34);
+      d.lineTo(x, y);
+    }
     d.stroke();
   }
-  d.fillStyle = 'rgba(20,22,26,0.48)';
-  for (let k = 0; k < 4; k++) d.fillRect(rng.range(0, W - 70), rng.range(0, H - 50), rng.range(30, 75), rng.range(20, 55));
-  // double yellow centerlines
-  d.fillStyle = '#f2c229';
-  d.fillRect(W / 2 - 0.35 * ppm - 2.5, 0, 5, H);
-  d.fillRect(W / 2 + 0.35 * ppm - 2.5, 0, 5, H);
-  // crisp lane & edge markings
-  d.fillStyle = '#edf0f5';
+
+  // Thermoplastic double yellow centerlines with subtle shoulder bead
+  d.fillStyle = '#ebb826';
+  d.fillRect(W / 2 - 0.35 * ppm - 5, 0, 10, H);
+  d.fillRect(W / 2 + 0.35 * ppm - 5, 0, 10, H);
+  // Crisp dashed lane dividers & solid edge lines
+  d.fillStyle = '#e7ebf0';
   for (const s of [-1, 1]) {
     const x = W / 2 + s * 4.15 * ppm;
-    d.fillRect(x - 2, 0, 4, H * 0.46);
-    d.fillRect(W / 2 + s * 7.85 * ppm - 2.5, 0, 5, H);
+    d.fillRect(x - 4, 0, 8, H * 0.45);
+    d.fillRect(W / 2 + s * 7.85 * ppm - 5, 0, 10, H);
   }
-  // subtle paint wear
-  d.globalCompositeOperation = 'destination-out';
-  d.fillStyle = 'rgba(0,0,0,0.18)';
-  for (let k = 0; k < 110; k++) d.fillRect(rng.range(0, W), rng.range(0, H), rng.range(2, 7), rng.range(2, 9));
-  d.globalCompositeOperation = 'source-over';
+  // Subtle stone-chip paint abrasion over road markings
+  for (let k = 0; k < 320; k++) {
+    d.fillStyle = 'rgba(42,45,51,0.42)';
+    d.fillRect(rng.range(0, W), rng.range(0, H), rng.range(2, 9), rng.range(2, 11));
+  }
   return toTex(c, { aniso: 16 });
 }
 
 export function makeRoadBump(seed = 55) {
   const rng = new Rng(seed);
-  const [c, d] = mk(256, 256);
+  const S = 512;
+  const [c, d] = mk(S, S);
   d.fillStyle = '#808080';
-  d.fillRect(0, 0, 256, 256);
-  addNoise(d, 256, 256, 65, rng);
-  d.strokeStyle = '#303030';
-  d.lineWidth = 1.5;
-  for (let k = 0; k < 8; k++) {
+  d.fillRect(0, 0, S, S);
+  // Multi-scale crushed aggregate grit (medium pebbles + fine sand grain)
+  for (let k = 0; k < 4800; k++) {
+    const v = rng.chance(0.5) ? Math.floor(rng.range(155, 220)) : Math.floor(rng.range(45, 105));
+    d.fillStyle = `rgb(${v},${v},${v})`;
+    d.fillRect(rng.range(0, S), rng.range(0, S), rng.range(1, 2.8), rng.range(1, 2.8));
+  }
+  addNoise(d, S, S, 76, rng);
+  // Deep recessed tar crack grooves
+  d.strokeStyle = '#202020';
+  d.lineWidth = 2.2;
+  for (let k = 0; k < 14; k++) {
     d.beginPath();
-    let x = rng.range(0, 256), y = rng.range(0, 256);
+    let x = rng.range(0, S), y = rng.range(0, S);
     d.moveTo(x, y);
-    for (let s = 0; s < 5; s++) { x += rng.range(-25, 25); y += rng.range(-25, 25); d.lineTo(x, y); }
+    for (let s = 0; s < 6; s++) { x += rng.range(-38, 38); y += rng.range(-38, 38); d.lineTo(x, y); }
     d.stroke();
   }
-  return toTex(c, { srgb: false, aniso: 8 });
+  return toTex(c, { srgb: false, aniso: 16 });
 }
 
 /** Procedural weathered asphalt micro-roughness map (natural matte aggregate + subtle tire-polished tracks, zero glassy puddles). */
@@ -497,23 +571,23 @@ export function makeRoadRoughness(seed = 58) {
   // Matte sun-baked asphalt base (~0.90 -> #e6e6e6)
   d.fillStyle = '#e6e6e6';
   d.fillRect(0, 0, S, S);
-  addNoise(d, S, S, 24, rng);
+  addNoise(d, S, S, 26, rng);
 
-  // Subtle tire-polished wheel tracks along traffic lanes (satin-matte ~0.78–0.86, never mirror glossy)
+  // Subtle tire-polished wheel tracks along traffic lanes (satin-matte ~0.76–0.86, never mirror glossy)
   for (const x of [76, 178, 334, 436]) {
     const w = rng.range(42, 68);
     const g = d.createLinearGradient(x - w, 0, x + w, 0);
     g.addColorStop(0, 'rgba(205,205,205,0)');
-    g.addColorStop(0.35, 'rgba(198,198,198,0.34)');
-    g.addColorStop(0.5, 'rgba(186,186,186,0.46)');
-    g.addColorStop(0.65, 'rgba(198,198,198,0.34)');
+    g.addColorStop(0.35, 'rgba(194,194,194,0.38)');
+    g.addColorStop(0.5, 'rgba(180,180,180,0.52)');
+    g.addColorStop(0.65, 'rgba(194,194,194,0.38)');
     g.addColorStop(1, 'rgba(205,205,205,0)');
     d.fillStyle = g;
     d.fillRect(x - w, 0, w * 2, S);
   }
 
-  // Subtle weathered asphalt patch variation (keeps roughness firmly matte ~0.76–0.92)
-  for (let k = 0; k < 10; k++) {
+  // Subtle weathered asphalt patch variation
+  for (let k = 0; k < 12; k++) {
     const cx = rng.range(48, S - 48);
     const cy = rng.range(48, S - 48);
     const rx = rng.range(24, 58);
@@ -522,8 +596,8 @@ export function makeRoadRoughness(seed = 58) {
     d.translate(cx, cy);
     d.scale(1, ry / rx);
     const g = d.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx);
-    g.addColorStop(0, 'rgba(196,196,196,0.32)');
-    g.addColorStop(0.6, 'rgba(212,212,212,0.18)');
+    g.addColorStop(0, 'rgba(192,192,192,0.36)');
+    g.addColorStop(0.6, 'rgba(210,210,210,0.18)');
     g.addColorStop(1, 'rgba(230,230,230,0)');
     d.fillStyle = g;
     d.beginPath();
@@ -531,8 +605,8 @@ export function makeRoadRoughness(seed = 58) {
     d.fill();
     d.restore();
   }
-  addNoise(d, S, S, 16, rng);
-  return toTex(c, { srgb: false, aniso: 8 });
+  addNoise(d, S, S, 18, rng);
+  return toTex(c, { srgb: false, aniso: 16 });
 }
 
 /** Crisp airport asphalt runway texture with painted edge lines and centerline dashes. */
@@ -542,46 +616,66 @@ export function makeRunwayTexture(seed = 88) {
   const [c, d] = mk(W, H);
   d.fillStyle = '#2d3036';
   d.fillRect(0, 0, W, H);
-  addNoise(d, W, H, 24, rng);
-  // Rubber tire skid marks down the center
-  for (let k = 0; k < 22; k++) {
-    d.fillStyle = 'rgba(14,15,18,0.22)';
+  addNoise(d, W, H, 28, rng);
+  for (let k = 0; k < 24; k++) {
+    d.fillStyle = 'rgba(14,15,18,0.26)';
     const x = W / 2 + rng.range(-70, 70);
     d.fillRect(x, 0, rng.range(4, 14), H);
   }
-  // Solid white runway side stripes
   d.fillStyle = '#eef2f6';
   d.fillRect(22, 0, 10, H);
   d.fillRect(W - 32, 0, 10, H);
-  // Bold white centerline dashes
   d.fillRect(W / 2 - 6, 40, 12, 220);
   d.fillRect(W / 2 - 6, 320, 12, 160);
-  // Touchdown aim bars
-  d.fillStyle = 'rgba(240,244,248,0.75)';
+  d.fillStyle = 'rgba(240,244,248,0.78)';
   for (const s of [-1, 1]) {
     d.fillRect(W / 2 + s * 115 - 12, 80, 24, 140);
   }
-  return toTex(c, { aniso: 12 });
+  return toTex(c, { aniso: 16 });
 }
 
 export function makeIntersection(seed = 6) {
   const rng = new Rng(seed);
-  const S = 512;
+  const S = 1024;
   const [c, d] = mk(S, S);
-  d.fillStyle = '#383a3e';
+  d.fillStyle = '#363940';
   d.fillRect(0, 0, S, S);
-  addNoise(d, S, S, 30, rng);
-  for (const off of [-5.9, -2.4, 2.4, 5.9]) {
-    d.fillStyle = 'rgba(0,0,0,0.12)';
-    d.fillRect(S / 2 + off * 25.6 - 16, 0, 32, S);
-    d.fillRect(0, S / 2 + off * 25.6 - 16, S, 32);
+  addNoise(d, S, S, 36, rng);
+  for (let k = 0; k < 4600; k++) {
+    d.fillStyle = rng.chance(0.5) ? 'rgba(146,152,162,0.15)' : 'rgba(14,16,20,0.22)';
+    d.fillRect(rng.range(0, S), rng.range(0, S), rng.range(1, 2.5), rng.range(1, 2.5));
   }
-  // manhole cover detail
-  d.strokeStyle = 'rgba(20,22,25,0.65)';
-  d.fillStyle = '#474a50';
+  // Crossing dual tire wear bands
+  for (const off of [-5.9, -2.4, 2.4, 5.9]) {
+    for (const o of [-0.72, 0.72]) {
+      const p = S / 2 + (off + o) * 51.2;
+      d.fillStyle = 'rgba(12,13,16,0.16)';
+      d.fillRect(p - 22, 0, 44, S);
+      d.fillRect(0, p - 22, S, 44);
+    }
+  }
+  // Subtle curved turning skid arcs + tar cracks
+  d.strokeStyle = 'rgba(10,11,14,0.58)';
+  d.lineWidth = 2;
+  for (let k = 0; k < 12; k++) {
+    d.beginPath();
+    let x = rng.range(60, S - 60), y = rng.range(60, S - 60);
+    d.moveTo(x, y);
+    for (let s = 0; s < 5; s++) { x += rng.range(-42, 42); y += rng.range(-42, 42); d.lineTo(x, y); }
+    d.stroke();
+  }
+  // Cast-iron utility manhole cover with bolted rim & crosshatch
+  const mx = S * 0.56, my = S * 0.44;
+  d.fillStyle = '#25282e';
+  d.beginPath(); d.arc(mx, my, 24, 0, Math.PI * 2); d.fill();
+  d.fillStyle = '#4a4e56';
+  d.strokeStyle = '#181a1f';
   d.lineWidth = 3;
-  d.beginPath(); d.arc(S * 0.56, S * 0.44, 11, 0, Math.PI * 2); d.fill(); d.stroke();
-  return toTex(c, { aniso: 12 });
+  d.beginPath(); d.arc(mx, my, 19, 0, Math.PI * 2); d.fill(); d.stroke();
+  d.strokeStyle = 'rgba(20,22,26,0.55)';
+  d.lineWidth = 1.5;
+  d.beginPath(); d.arc(mx, my, 11, 0, Math.PI * 2); d.stroke();
+  return toTex(c, { aniso: 16 });
 }
 export function makeCrosswalk() {
   const W = 128, H = 512;
@@ -594,17 +688,17 @@ export function makeCrosswalk() {
     d.fillStyle = `rgba(0,0,0,${rng.range(0.08, 0.45)})`;
     d.fillRect(rng.range(0, W), rng.range(0, H), rng.range(2, 11), rng.range(2, 9));
   }
-  return toTex(c, { repeat: false });
+  return toTex(c, { repeat: false, aniso: 16 });
 }
 export function makeStopLine() {
   const [c, d] = mk(32, 256);
   d.fillStyle = 'rgba(235,235,235,0.9)';
   d.fillRect(0, 0, 32, 256);
-  return toTex(c, { repeat: false });
+  return toTex(c, { repeat: false, aniso: 16 });
 }
 
 // ---------------------------------------------------------------- ground & interior surfaces
-function surfaceCanvas(base: string, noiseAmt: number, seed: number, size = 256, extra?: (d: Ctx, rng: Rng, s: number) => void) {
+function surfaceCanvas(base: string, noiseAmt: number, seed: number, size = 512, extra?: (d: Ctx, rng: Rng, s: number) => void) {
   const rng = new Rng(seed);
   const [c, d] = mk(size, size);
   d.fillStyle = base;
@@ -613,120 +707,242 @@ function surfaceCanvas(base: string, noiseAmt: number, seed: number, size = 256,
   addNoise(d, size, size, noiseAmt, rng);
   return c;
 }
-function surface(base: string, noiseAmt: number, seed: number, size = 256, extra?: (d: Ctx, rng: Rng, s: number) => void) {
-  return toTex(surfaceCanvas(base, noiseAmt, seed, size, extra));
+function surface(base: string, noiseAmt: number, seed: number, size = 512, extra?: (d: Ctx, rng: Rng, s: number) => void) {
+  return toTex(surfaceCanvas(base, noiseAmt, seed, size, extra), { aniso: 16 });
 }
 
 export const makeSidewalk = () =>
-  surface('#585650', 28, 11, 512, (d, rng, s) => {
-    const cell = s / 2;
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+  surface('#4e4d48', 24, 11, 1024, (d, rng, s) => {
+    const cell = s / 4; // 4x4 realistic poured-concrete flagstone slabs per tile
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
       const x0 = i * cell + 5, y0 = j * cell + 5, w = cell - 10, h = cell - 10;
-      d.fillStyle = hsl(34, 8, rng.range(47, 54));
+      const warmShift = rng.range(-4, 5);
+      const lit = rng.range(48, 56);
+      d.fillStyle = hsl(34 + warmShift, rng.range(6, 11), lit);
       d.fillRect(x0, y0, w, h);
-      // subtle directional broom-finish concrete grain
-      for (let line = 0; line < 18; line++) {
-        d.fillStyle = line % 2 === 0 ? 'rgba(255,252,244,0.035)' : 'rgba(20,18,16,0.045)';
-        d.fillRect(x0, y0 + rng.range(0, h - 2), w, rng.range(1, 3));
+
+      // Soft organic troweled concrete mottling patches
+      for (let m = 0; m < 5; m++) {
+        const mx = x0 + rng.range(16, w - 16);
+        const my = y0 + rng.range(16, h - 16);
+        const mr = rng.range(24, 72);
+        const mg = d.createRadialGradient(mx, my, 4, mx, my, mr);
+        mg.addColorStop(0, m % 2 === 0 ? 'rgba(30,28,24,0.11)' : 'rgba(248,244,234,0.08)');
+        mg.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = mg;
+        d.fillRect(x0, y0, w, h);
       }
-      // soft pedestrian weathering patches
-      d.fillStyle = 'rgba(34,32,28,0.07)';
-      d.fillRect(x0 + rng.range(8, w * 0.5), y0 + rng.range(8, h * 0.5), rng.range(36, 92), rng.range(28, 76));
-      // crisp top-edge sunlight catch & bottom recessed mortar bevel
-      d.fillStyle = 'rgba(255,250,240,0.16)';
+
+      // Fine directional broom-brushed concrete grooves
+      for (let line = 0; line < 26; line++) {
+        d.fillStyle = line % 2 === 0 ? 'rgba(255,252,244,0.04)' : 'rgba(22,20,18,0.055)';
+        d.fillRect(x0, y0 + rng.range(0, h - 2), w, rng.range(1, 2.2));
+      }
+
+      // Exposed sand/quartz micro-aggregate speckles
+      for (let p = 0; p < 220; p++) {
+        d.fillStyle = p % 3 === 0 ? 'rgba(248,244,232,0.16)' : 'rgba(36,34,30,0.18)';
+        d.fillRect(x0 + rng.range(2, w - 4), y0 + rng.range(2, h - 4), rng.range(1, 2.4), rng.range(1, 2.4));
+      }
+
+      // Occasional subtle hairline concrete crack
+      if (rng.chance(0.32)) {
+        d.strokeStyle = 'rgba(24,22,20,0.42)';
+        d.lineWidth = 1.25;
+        d.beginPath();
+        let cx = x0 + rng.range(18, w - 18), cy = y0 + rng.range(18, h - 18);
+        d.moveTo(cx, cy);
+        for (let k = 0; k < 5; k++) { cx += rng.range(-22, 22); cy += rng.range(-22, 22); d.lineTo(Math.max(x0 + 4, Math.min(x0 + w - 4, cx)), Math.max(y0 + 4, Math.min(y0 + h - 4, cy))); }
+        d.stroke();
+      }
+
+      // Crisp chamfered slab edge sunlight catch & deep expansion-joint groove shadow
+      d.fillStyle = 'rgba(255,250,240,0.18)';
       d.fillRect(x0, y0, w, 3);
-      d.fillRect(x0, y0, 2, h);
-      d.fillStyle = 'rgba(12,12,10,0.28)';
+      d.fillRect(x0, y0, 2.5, h);
+      d.fillStyle = 'rgba(16,15,13,0.34)';
       d.fillRect(x0, y0 + h - 3, w, 3);
-      d.fillRect(x0 + w - 2, y0, 2, h);
+      d.fillRect(x0 + w - 2.5, y0, 2.5, h);
+    }
+    // Subtle grit & occasional olive moss flecks inside expansion joints
+    for (let k = 0; k < 90; k++) {
+      const horiz = rng.chance(0.5);
+      const seam = Math.floor(rng.range(0, 4)) * cell;
+      d.fillStyle = rng.chance(0.35) ? 'rgba(54,72,38,0.34)' : 'rgba(28,25,22,0.36)';
+      if (horiz) d.fillRect(rng.range(0, s), seam - 2, rng.range(4, 18), 4);
+      else d.fillRect(seam - 2, rng.range(0, s), 4, rng.range(4, 18));
     }
   });
 
 export const makeSidewalkBump = () =>
   bumpFromCanvas(
-    surfaceCanvas('#909090', 26, 111, 256, (d, _r, s) => {
-      d.strokeStyle = '#202020';
+    surfaceCanvas('#949494', 36, 111, 512, (d, rng, s) => {
+      const cell = s / 4;
+      d.strokeStyle = '#181818';
       d.lineWidth = 4;
-      d.strokeRect(0, 0, s, s);
-      d.beginPath(); d.moveTo(s / 2, 0); d.lineTo(s / 2, s); d.moveTo(0, s / 2); d.lineTo(s, s / 2); d.stroke();
+      for (let i = 0; i <= 4; i++) {
+        const p = i * cell;
+        d.beginPath(); d.moveTo(p, 0); d.lineTo(p, s); d.moveTo(0, p); d.lineTo(s, p); d.stroke();
+      }
+      // Subtle aggregate pitting & micro-cracks
+      for (let k = 0; k < 1600; k++) {
+        const v = rng.chance(0.5) ? 185 : 88;
+        d.fillStyle = `rgb(${v},${v},${v})`;
+        d.fillRect(rng.range(0, s), rng.range(0, s), 1.8, 1.8);
+      }
     }),
-    1.5,
+    1.65,
+    16,
   );
 
 export const makeConcrete = () =>
-  surface('#93938d', 18, 12, 256, (d, rng, s) => {
-    d.strokeStyle = 'rgba(38,38,40,0.38)';
-    d.lineWidth = 2;
+  surface('#8e8e88', 22, 12, 512, (d, rng, s) => {
+    const cell = s / 2;
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const x0 = i * cell + 3, y0 = j * cell + 3, w = cell - 6, h = cell - 6;
+      d.fillStyle = hsl(36, rng.range(5, 9), rng.range(53, 59));
+      d.fillRect(x0, y0, w, h);
+    }
+    // Weathered mineral blotches & formwork tie-holes
+    for (let k = 0; k < 32; k++) {
+      const mx = rng.range(0, s), my = rng.range(0, s), mr = rng.range(14, 48);
+      const mg = d.createRadialGradient(mx, my, 2, mx, my, mr);
+      mg.addColorStop(0, k % 2 === 0 ? 'rgba(26,26,28,0.12)' : 'rgba(246,244,238,0.09)');
+      mg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = mg;
+      d.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+    }
+    for (let k = 0; k < 1800; k++) {
+      d.fillStyle = k % 2 === 0 ? 'rgba(245,244,238,0.14)' : 'rgba(32,32,34,0.16)';
+      d.fillRect(rng.range(0, s), rng.range(0, s), 1.6, 1.6);
+    }
+    d.strokeStyle = 'rgba(32,32,34,0.48)';
+    d.lineWidth = 3;
     d.strokeRect(0, 0, s, s);
     d.beginPath(); d.moveTo(s / 2, 0); d.lineTo(s / 2, s); d.moveTo(0, s / 2); d.lineTo(s, s / 2); d.stroke();
-    for (let k = 0; k < 20; k++) {
-      d.fillStyle = 'rgba(0,0,0,0.08)';
-      d.beginPath(); d.arc(rng.range(0, s), rng.range(0, s), rng.range(2, 10), 0, Math.PI * 2); d.fill();
-    }
   });
 
+export const makeConcreteBump = () =>
+  bumpFromCanvas(
+    surfaceCanvas('#8a8a8a', 34, 121, 512, (d, rng, s) => {
+      d.strokeStyle = '#222222';
+      d.lineWidth = 3;
+      d.strokeRect(0, 0, s, s);
+      d.beginPath(); d.moveTo(s / 2, 0); d.lineTo(s / 2, s); d.moveTo(0, s / 2); d.lineTo(s, s / 2); d.stroke();
+      for (let k = 0; k < 1400; k++) {
+        const v = rng.chance(0.5) ? 178 : 96;
+        d.fillStyle = `rgb(${v},${v},${v})`;
+        d.fillRect(rng.range(0, s), rng.range(0, s), 1.8, 1.8);
+      }
+    }),
+    1.55,
+    16,
+  );
+
 export const makeAsphaltLot = () =>
-  surface('#45474b', 28, 13, 256, (d, rng, s) => {
-    d.strokeStyle = 'rgba(0,0,0,0.44)';
-    for (let k = 0; k < 8; k++) {
+  surface('#3e4147', 30, 13, 512, (d, rng, s) => {
+    for (let k = 0; k < 16; k++) {
+      const mx = rng.range(0, s), my = rng.range(0, s), mr = rng.range(24, 72);
+      const mg = d.createRadialGradient(mx, my, 4, mx, my, mr);
+      mg.addColorStop(0, k % 3 === 0 ? 'rgba(12,13,16,0.28)' : 'rgba(72,76,84,0.16)');
+      mg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = mg;
+      d.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+    }
+    for (let k = 0; k < 2600; k++) {
+      d.fillStyle = k % 2 === 0 ? 'rgba(150,156,166,0.15)' : 'rgba(16,18,22,0.22)';
+      d.fillRect(rng.range(0, s), rng.range(0, s), 1.8, 1.8);
+    }
+    d.strokeStyle = 'rgba(10,11,14,0.58)';
+    d.lineWidth = 1.8;
+    for (let k = 0; k < 14; k++) {
       d.beginPath(); let x = rng.range(0, s), y = rng.range(0, s); d.moveTo(x, y);
-      for (let q = 0; q < 5; q++) { x += rng.range(-30, 30); y += rng.range(-30, 30); d.lineTo(x, y); }
+      for (let q = 0; q < 6; q++) { x += rng.range(-38, 38); y += rng.range(-38, 38); d.lineTo(x, y); }
       d.stroke();
     }
   });
 
 export const makeGrass = () =>
-  surface('#4e7d34', 28, 14, 256, (d, rng, s) => {
-    for (let k = 0; k < 2400; k++) {
-      d.strokeStyle = hsl(rng.range(74, 108), rng.range(34, 58), rng.range(22, 44));
+  surface('#487430', 22, 14, 512, (d, rng, s) => {
+    // Rich organic soil & lush/sunlit turf mottling under blades
+    for (let k = 0; k < 26; k++) {
+      const mx = rng.range(0, s), my = rng.range(0, s), mr = rng.range(26, 84);
+      const mg = d.createRadialGradient(mx, my, 4, mx, my, mr);
+      mg.addColorStop(0, k % 3 === 0 ? 'rgba(62,54,32,0.22)' : k % 2 === 0 ? 'rgba(116,154,58,0.22)' : 'rgba(34,68,24,0.26)');
+      mg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = mg;
+      d.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+    }
+    // Layered dense grass blades with warm sunlit tips & shadowed roots
+    d.lineWidth = 1.25;
+    for (let k = 0; k < 6200; k++) {
+      d.strokeStyle = hsl(rng.range(72, 110), rng.range(32, 56), rng.range(18, 46));
       const x = rng.range(0, s), y = rng.range(0, s);
-      d.beginPath(); d.moveTo(x, y); d.lineTo(x + rng.range(-2.2, 2.2), y - rng.range(2, 7)); d.stroke();
+      d.beginPath(); d.moveTo(x, y); d.lineTo(x + rng.range(-3.2, 3.2), y - rng.range(3, 10)); d.stroke();
+    }
+    // Occasional tiny wildflower/clover specks
+    for (let k = 0; k < 95; k++) {
+      d.fillStyle = k % 4 === 0 ? 'rgba(232,222,164,0.42)' : 'rgba(128,168,74,0.38)';
+      d.fillRect(rng.range(0, s), rng.range(0, s), 2, 2);
     }
   });
 
+export const makeGrassBump = () =>
+  bumpFromCanvas(
+    surfaceCanvas('#787878', 42, 141, 512, (d, rng, s) => {
+      d.lineWidth = 1.4;
+      for (let k = 0; k < 4200; k++) {
+        const v = rng.chance(0.55) ? Math.floor(rng.range(160, 232)) : Math.floor(rng.range(32, 92));
+        d.strokeStyle = `rgb(${v},${v},${v})`;
+        const x = rng.range(0, s), y = rng.range(0, s);
+        d.beginPath(); d.moveTo(x, y); d.lineTo(x + rng.range(-2.6, 2.6), y - rng.range(3, 9)); d.stroke();
+      }
+    }),
+    1.5,
+    16,
+  );
+
 /** Tactile wind-rippled golden sand albedo + matching bump map. */
 export const makeSand = () =>
-  surface('#dec992', 24, 15, 256, (d, rng, s) => {
-    // subtle wind-blown ripples
-    for (let y = 0; y < s; y += 16) {
-      const g = d.createLinearGradient(0, y, 0, y + 16);
-      g.addColorStop(0, 'rgba(255,244,210,0.18)');
-      g.addColorStop(0.5, 'rgba(175,142,84,0.18)');
-      g.addColorStop(1, 'rgba(255,244,210,0.15)');
+  surface('#dec992', 22, 15, 512, (d, rng, s) => {
+    for (let y = 0; y < s; y += 22) {
+      const g = d.createLinearGradient(0, y, 0, y + 22);
+      g.addColorStop(0, 'rgba(255,244,210,0.20)');
+      g.addColorStop(0.5, 'rgba(170,136,78,0.20)');
+      g.addColorStop(1, 'rgba(255,244,210,0.16)');
       d.fillStyle = g;
       d.beginPath();
       d.moveTo(0, y);
-      for (let x = 0; x <= s; x += 16) {
-        d.lineTo(x, y + Math.sin((x / s) * Math.PI * 2 + y * 0.08) * 3.5);
+      for (let x = 0; x <= s; x += 24) {
+        d.lineTo(x, y + Math.sin((x / s) * Math.PI * 2 + y * 0.06) * 5.2);
       }
-      d.lineTo(s, y + 16);
-      d.lineTo(0, y + 16);
+      d.lineTo(s, y + 22);
+      d.lineTo(0, y + 22);
       d.closePath();
       d.fill();
     }
-    // tiny quartz & shell flecks
-    for (let k = 0; k < 450; k++) {
-      d.fillStyle = rng.chance(0.5) ? 'rgba(255,250,232,0.35)' : 'rgba(130,104,64,0.28)';
-      d.fillRect(rng.range(0, s), rng.range(0, s), 1.5, 1.5);
+    for (let k = 0; k < 2400; k++) {
+      d.fillStyle = rng.chance(0.5) ? 'rgba(255,250,232,0.36)' : 'rgba(126,98,58,0.28)';
+      d.fillRect(rng.range(0, s), rng.range(0, s), 1.8, 1.8);
     }
   });
 
 export const makeSandBump = () => {
-  const c = surfaceCanvas('#808080', 38, 151, 256, (d, _rng, s) => {
-    for (let y = 0; y < s; y += 16) {
-      const g = d.createLinearGradient(0, y, 0, y + 16);
-      g.addColorStop(0, '#c8c8c8');
-      g.addColorStop(0.5, '#464646');
-      g.addColorStop(1, '#c8c8c8');
+  const c = surfaceCanvas('#808080', 44, 151, 512, (d, _rng, s) => {
+    for (let y = 0; y < s; y += 22) {
+      const g = d.createLinearGradient(0, y, 0, y + 22);
+      g.addColorStop(0, '#cecece');
+      g.addColorStop(0.5, '#404040');
+      g.addColorStop(1, '#cecece');
       d.fillStyle = g;
-      d.fillRect(0, y, s, 16);
+      d.fillRect(0, y, s, 22);
     }
   });
-  return toTex(c, { srgb: false, aniso: 6 });
+  return toTex(c, { srgb: false, aniso: 16 });
 };
 
-export const makeGravel = () => surface('#58585a', 44, 16, 128);
-export const makeDirt = () => surface('#6d5a45', 34, 17, 256);
+export const makeGravel = () => surface('#565659', 48, 16, 256);
+export const makeDirt = () => surface('#6a5642', 36, 17, 512);
 
 export const makeWood = () =>
   surface('#8b6240', 14, 18, 512, (d, rng, s) => {

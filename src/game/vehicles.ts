@@ -15,6 +15,7 @@ import {
   repaintGlbRoot,
 } from './glbAssets';
 import { microtextures } from './microtextures';
+import { SWAT_VAN_PAINT } from './policeUnits';
 
 export type VehicleType =
   | 'sedan' | 'sports' | 'suv' | 'pickup' | 'taxi' | 'police' | 'van'
@@ -222,7 +223,7 @@ function getVehicleShadowMat() {
     vehicleShadowMat = new THREE.MeshBasicMaterial({
       map: makeVehicleShadow(),
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.85,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -4,
@@ -239,14 +240,35 @@ function wheelGeo(R: number) {
   const k = Math.round(R * 100);
   let g = wheelGeoCache.get(k);
   if (!g) {
-    const tire = new THREE.CylinderGeometry(R, R, 0.26, 20).rotateZ(Math.PI / 2);
-    const rim = new THREE.CylinderGeometry(R * 0.64, R * 0.64, 0.275, 14).rotateZ(Math.PI / 2);
-    const hub = new THREE.CylinderGeometry(R * 0.18, R * 0.18, 0.3, 8).rotateZ(Math.PI / 2);
-    const parts = [finish(tire, 0x121212), finish(rim, 0xb9bdc4), finish(hub, 0x555555)];
+    // Realistic beveled rubber tire + dark inner barrel + metallic brake rotor + caliper + split-spoke alloy rim
+    const tire = new THREE.CylinderGeometry(R, R, 0.27, 24).rotateZ(Math.PI / 2);
+    const sidewall = new THREE.CylinderGeometry(R * 0.92, R * 0.92, 0.285, 22).rotateZ(Math.PI / 2);
+    const barrel = new THREE.CylinderGeometry(R * 0.68, R * 0.68, 0.286, 18).rotateZ(Math.PI / 2);
+    const rotor = new THREE.CylinderGeometry(R * 0.49, R * 0.49, 0.292, 16).rotateZ(Math.PI / 2);
+    const caliper = new THREE.BoxGeometry(0.295, R * 0.24, R * 0.16);
+    caliper.translate(0, R * 0.18, R * 0.34);
+    const rimLip = new THREE.TorusGeometry(R * 0.65, R * 0.055, 8, 20).rotateY(Math.PI / 2);
+    rimLip.translate(0.125, 0, 0);
+    const hub = new THREE.CylinderGeometry(R * 0.17, R * 0.17, 0.308, 12).rotateZ(Math.PI / 2);
+    const parts = [
+      finish(tire, 0x111317),
+      finish(sidewall, 0x1a1d22),
+      finish(barrel, 0x12151a),
+      finish(rotor, 0x8e96a0),
+      finish(caliper, 0xb83028),
+      finish(rimLip, 0xd8dee6),
+      finish(hub, 0x454a52),
+    ];
     for (let i = 0; i < 5; i++) {
-      const sp = new THREE.BoxGeometry(0.29, R * 0.1, R * 1.15);
-      sp.rotateX((i / 5) * Math.PI);
-      parts.push(finish(sp, 0x70747a));
+      const ang = (i / 5) * Math.PI * 2;
+      const sp1 = new THREE.BoxGeometry(0.298, R * 0.068, R * 0.62);
+      sp1.translate(0, 0, R * 0.31);
+      sp1.rotateX(ang + 0.11);
+      parts.push(finish(sp1, 0xcad1db));
+      const sp2 = new THREE.BoxGeometry(0.298, R * 0.068, R * 0.62);
+      sp2.translate(0, 0, R * 0.31);
+      sp2.rotateX(ang - 0.11);
+      parts.push(finish(sp2, 0xcad1db));
     }
     g = mergeGeometries(parts, false)!;
     wheelGeoCache.set(k, g);
@@ -573,9 +595,9 @@ function bikeWheelGeo(radius: number, tireW: number): THREE.BufferGeometry {
   hub.rotateZ(Math.PI / 2);
   parts.push(hub);
   for (let i = 0; i < 6; i++) {
-    const spk = box(0.018, radius * 1.18, 0.022, 0, 0, 0, 0xbec7d2);
+    const spk = new THREE.BoxGeometry(0.016, radius * 1.18, 0.018);
     spk.rotateX((i / 6) * Math.PI);
-    parts.push(spk);
+    parts.push(finish(spk, 0xbec7d2));
   }
   return mergeGeometries(parts, false)!;
 }
@@ -663,12 +685,14 @@ function buildTwoWheeler(type: 'ebike' | 'motorcycle' | 'cruiser_moto', paint: n
 
   const bodyMesh = new THREE.Mesh(mergeGeometries(body, false)!, paintMat(paint));
   bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
   tilt.add(bodyMesh);
   const glass = new THREE.Mesh(mergeGeometries(glassGeo, false)!, glassMat);
   glass.castShadow = false;
   tilt.add(glass);
   const trimMesh = new THREE.Mesh(mergeGeometries(trim, false)!, trimMat);
   trimMesh.castShadow = true;
+  trimMesh.receiveShadow = true;
   tilt.add(trimMesh);
 
   // LED Headlight & Crimson Taillight
@@ -686,6 +710,7 @@ function buildTwoWheeler(type: 'ebike' | 'motorcycle' | 'cruiser_moto', paint: n
     const spin = new THREE.Group();
     const m = new THREE.Mesh(wg, wheelMat);
     m.castShadow = true;
+    m.receiveShadow = true;
     spin.add(m);
     pivot.add(spin);
     tilt.add(pivot);
@@ -821,16 +846,27 @@ export function buildVehicle(type: VehicleType, paint: number, allowHeroSite = f
     trim.push(box(0.02, 0.1, 1.8, W / 2 + 0.014, 0.65, zs(2.35), 0x111111));
     trim.push(box(0.02, 0.1, 1.8, -W / 2 - 0.014, 0.65, zs(2.35), 0x111111));
   }
-  if (type === 'van') trim.push(box(W + 0.02, 0.05, 3.6, 0, 1.28, zs(1.8), 0xdddddd));
+  const isSwatVan = type === 'van' && paint === SWAT_VAN_PAINT;
+  if (isSwatVan) {
+    // Armored SWAT Tactical Response Van: steel ramming bullbar, white SWAT side stripe & roof hatch
+    trim.push(box(W + 0.04, 0.18, 3.8, 0, 1.36, zs(1.9), 0xe2e8f0));
+    trim.push(box(W * 0.72, 0.52, 0.16, 0, 0.64, L / 2 + 0.16, 0x141820));
+    trim.push(box(W * 0.55, 0.09, 0.9, 0, 2.28, zs(1.6), 0x1b212b));
+    trim.push(box(W * 0.86, 0.08, 0.34, 0, 0.38, -L / 2 - 0.16, 0x202630));
+  } else if (type === 'van') {
+    trim.push(box(W + 0.02, 0.05, 3.6, 0, 1.28, zs(1.8), 0xdddddd));
+  }
 
   const bodyMesh = new THREE.Mesh(mergeGeometries(body, false)!, paintMat(paintColor));
   bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
   tilt.add(bodyMesh);
   const glass = new THREE.Mesh(mergeGeometries(glassGeo.map((x) => (x.attributes.color ? x : finish(x, white))), false)!, glassMat);
   glass.castShadow = false;
   tilt.add(glass);
   const trimMesh = new THREE.Mesh(mergeGeometries(trim, false)!, trimMat);
   trimMesh.castShadow = true;
+  trimMesh.receiveShadow = true;
   tilt.add(trimMesh);
 
   // lights
@@ -856,6 +892,7 @@ export function buildVehicle(type: VehicleType, paint: number, allowHeroSite = f
     const spin = new THREE.Group();
     const m = new THREE.Mesh(wg, wheelMat);
     m.castShadow = true;
+    m.receiveShadow = true;
     if (sx < 0) m.rotation.y = Math.PI;
     spin.add(m);
     pivot.add(spin);
@@ -878,15 +915,16 @@ export function buildVehicle(type: VehicleType, paint: number, allowHeroSite = f
   g.add(beam);
 
   let bar: THREE.Mesh[] | null = null;
-  if (type === 'police') {
-    const y = pf.roof[2];
-    const zc = zs((pf.roof[0] + pf.roof[1]) / 2);
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.06, 0.3), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+  if (type === 'police' || isSwatVan) {
+    const y = isSwatVan ? 2.24 : pf.roof[2];
+    const zc = isSwatVan ? zs(3.55) : zs((pf.roof[0] + pf.roof[1]) / 2);
+    const barW = isSwatVan ? 1.35 : 1.0;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.06, 0.32), new THREE.MeshStandardMaterial({ color: 0x111111 }));
     base.position.set(0, y + 0.05, zc);
-    const r = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.28), sirenRed);
-    r.position.set(0.25, y + 0.14, zc);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.28), sirenBlue);
-    b.position.set(-0.25, y + 0.14, zc);
+    const r = new THREE.Mesh(new THREE.BoxGeometry(barW * 0.48, 0.13, 0.28), sirenRed);
+    r.position.set(barW * 0.25, y + 0.14, zc);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(barW * 0.48, 0.13, 0.28), sirenBlue);
+    b.position.set(-barW * 0.25, y + 0.14, zc);
     tilt.add(base, r, b);
     bar = [r, b];
   }

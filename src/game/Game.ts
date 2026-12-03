@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RayTracePipeline, type RayTracePostFX } from './raytracePass';
 import { buildRtxEnvironments, RtxEnvPack } from './rtxEnv';
+import { setDefaultTextureAnisotropy } from './textures';
 import {
   type AimTargetCandidate,
   type RecoilState,
@@ -196,9 +197,9 @@ import type { ActiveTransitRide } from './transit3d';
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
 export const QUALITY: Record<QualityTier, Quality> = {
   low: { traffic: 16, parked: 18, peds: 32, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
-  medium: { traffic: 26, parked: 36, peds: 52, shadows: true, bloom: true, pr: 1, msaa: 0, shadowSize: 1024 },
-  high: { traffic: 36, parked: 48, peds: 72, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 2, shadowSize: 1024 },
-  ultra: { traffic: 48, parked: 62, peds: 96, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 4, shadowSize: 2048 },
+  medium: { traffic: 26, parked: 36, peds: 52, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 2, shadowSize: 2048 },
+  high: { traffic: 36, parked: 48, peds: 72, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.75), msaa: 4, shadowSize: 2048 },
+  ultra: { traffic: 48, parked: 62, peds: 96, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 2.0), msaa: 4, shadowSize: 4096 },
 };
 
 export interface Goal { x: number; z: number; kind: 'goal' | 'enemy' | 'vehicle' | 'item'; r: number; label?: string; beam?: boolean }
@@ -453,6 +454,8 @@ export class Game {
   private boxingOpponentPed: Ped | null = null;
   private _frustumSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   private _shadowFrame = 0;
+  private _lastShadowX = -99999;
+  private _lastShadowZ = -99999;
   private _wasIndoorVis = false;
   policeInv: PoliceInvestigationState = createPoliceInvestigationState();
   policeInvHud: PoliceStepResult['hudStatus'] = null;
@@ -516,7 +519,7 @@ export class Game {
   ev: GameEvents;
   time = 0;
   dt = 0.016;
-  hour = 11.2;
+  hour = 15.6;
   timeScale = 1;
   dayLength = 30; // real seconds per in-game hour
   night = 0;
@@ -609,26 +612,27 @@ export class Game {
     this.quality = QUALITY[qKey];
     const Q = this.quality;
     const w = container.clientWidth || window.innerWidth, h = container.clientHeight || window.innerHeight;
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
     const gl = this.renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     const renName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
-    this.isSoftwareGl = /swiftshader|llvmpipe|software|mesa/i.test(renName);
+    const stdRen = String(gl.getParameter(gl.RENDERER) ?? '');
+    this.isSoftwareGl = /swiftshader|llvmpipe|software|mesa/i.test(`${renName} ${stdRen}`);
 
-    const shadowsOn = Q.shadows && !this.isSoftwareGl;
+    const shadowsOn = !this.isSoftwareGl && Q.shadows;
     const pr = this.isSoftwareGl ? 1 : Q.pr;
 
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.32;
+    this.renderer.toneMappingExposure = 1.10;
     this.renderer.shadowMap.enabled = shadowsOn;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.75, 8400);
+    this.camera = new THREE.PerspectiveCamera(this.cameraSettings.fov, w / h, 0.75, 9600);
     this.scene.add(this.camera);
     this.initParachuteMesh();
 
@@ -637,21 +641,22 @@ export class Game {
       this.rayTrace = new RayTracePipeline(w, h, pr, this.dlssMode, this.qualityName === 'ultra');
     }
 
-    // Bright sunlit 4-light outdoor GI + soft rim rig
-    this.hemi = new THREE.HemisphereLight(0xdaf0ff, 0x8c7b66, 1.25);
+    // Cinematic warm/cool outdoor PBR 4-light rig with crisp key-to-fill shadow contrast
+    this.hemi = new THREE.HemisphereLight(0x88c2f4, 0x4b3f32, 0.74);
     this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xfff7e8, 3.55);
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 3.35);
     this.sun.castShadow = shadowsOn;
-    this.sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
+    const effShadowSize = this.isSoftwareGl ? 1024 : Q.shadowSize;
+    this.sun.shadow.mapSize.set(effShadowSize, effShadowSize);
     const sc = this.sun.shadow.camera;
-    sc.left = -68; sc.right = 68; sc.top = 68; sc.bottom = -68; sc.near = 1; sc.far = 650;
-    this.sun.shadow.bias = -0.00025;
-    this.sun.shadow.normalBias = 0.03;
-    this.sun.shadow.radius = 2.2;
+    sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 1; sc.far = 680;
+    this.sun.shadow.bias = -0.00014;
+    this.sun.shadow.normalBias = 0.016;
+    this.sun.shadow.radius = 1.85;
     this.scene.add(this.sun, this.sun.target);
-    this.bounceLight = new THREE.DirectionalLight(0x98d4ff, 0.62);
+    this.bounceLight = new THREE.DirectionalLight(0x74b0ea, 0.36);
     this.scene.add(this.bounceLight, this.bounceLight.target);
-    this.rimLight = new THREE.DirectionalLight(0xffeed8, 0.32);
+    this.rimLight = new THREE.DirectionalLight(0xffebd2, 0.38);
     this.scene.add(this.rimLight, this.rimLight.target);
     this.neonLight = new THREE.PointLight(0xff4da2, 0, 74, 1.35);
     this.neonLight2 = new THREE.PointLight(0x28d8f8, 0, 74, 1.35);
@@ -669,17 +674,15 @@ export class Game {
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
-    this.scene.fog = new THREE.Fog(0x9cc3e6, 360, 6800);
+    this.scene.fog = new THREE.Fog(0xbcd8ee, 180, 4200);
     this.rtxEnvs = buildRtxEnvironments(this.renderer);
     this.scene.environment = this.rtxEnvs.day;
-    if (this.isSoftwareGl) {
-      this.hemi.intensity = 1.15;
-    }
 
     // Begin preloading real binary .glb models for cars, hero buildings, player & NPCs
     preloadGlbAssets();
 
-    // world
+    // world (full 16x anisotropic filtering on hardware GPUs, 1x on software WebGL to prevent CPU rasterizer stalls)
+    setDefaultTextureAnisotropy(this.isSoftwareGl ? 1 : Math.min(16, this.renderer.capabilities.getMaxAnisotropy()));
     this.city = buildCity();
     this.world = this.city.world;
     this.rooms = this.city.rooms ?? [];
@@ -1153,9 +1156,9 @@ export class Game {
       this.setOnlineChatOpen(!this.onlineChatOpen);
       return;
     }
-    // Quick Elevator Panel (G) and Floor Step ([ / ]) when inside a multi-floor building
+    // Dedicated Elevator Panel keybind (Y at all times) and Floor Step ([ / ]) when inside a multi-floor building
     if (this.state === 'playing' && this.interior?.room.elevatorPos && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
-      if (e.code === 'KeyG') {
+      if (e.code === 'KeyY') {
         if (this.elevatorOpen) this.closeElevatorPanel();
         else this.openElevatorPanel();
         return;
@@ -1319,17 +1322,19 @@ export class Game {
   setQuality(q: QualityTier) {
     this.qualityName = q;
     this.quality = QUALITY[q] ?? QUALITY.high;
-    const shadowsOn = this.quality.shadows && !this.isSoftwareGl;
+    const shadowsOn = this.quality.shadows;
     const pr = this.isSoftwareGl ? 1 : this.quality.pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sun.castShadow = shadowsOn;
-    if (this.sun.shadow.mapSize.x !== this.quality.shadowSize) {
-      this.sun.shadow.mapSize.set(this.quality.shadowSize, this.quality.shadowSize);
+    const effShadowSize = this.isSoftwareGl ? 1024 : this.quality.shadowSize;
+    if (this.sun.shadow.mapSize.x !== effShadowSize) {
+      this.sun.shadow.mapSize.set(effShadowSize, effShadowSize);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
     }
-    this.sun.shadow.radius = q === 'ultra' ? 2.8 : 2.2;
+    this.sun.shadow.radius = q === 'ultra' ? 2.0 : 1.75;
+    this.renderer.shadowMap.needsUpdate = true;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
@@ -1497,11 +1502,13 @@ export class Game {
     const occupation = lp?.occupation ?? (ped.indoorRole ? ped.indoorRole : ped.kind);
     const personality = lp
       ? `${lp.traits.join(', ')} (lives in ${lp.homeDistrict})`
-      : ped.kind === 'cop'
-        ? 'by-the-book officer'
-        : ped.kind === 'gang'
-          ? 'tough streetwise hustler'
-          : 'streetwise San Nova local';
+      : ped.kind === 'swat'
+        ? 'heavily armed SWAT tactical operator'
+        : ped.kind === 'cop'
+          ? 'by-the-book patrol officer'
+          : ped.kind === 'gang'
+            ? 'tough streetwise hustler'
+            : 'streetwise San Nova local';
     const existing = this.geminiDirector.getDecision(ped.id);
     return {
       id: ped.id,
@@ -2035,7 +2042,7 @@ export class Game {
       this.camYaw = pose.yaw;
       this.camPitch = 0.24;
       this.updateCamera(0.016, true);
-      this.city.update(0, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, false);
+      this.city.update(0, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, false, this.isSoftwareGl);
     }
   }
 
@@ -2885,7 +2892,7 @@ export class Game {
     p.rig.root.position.set(p.x, p.y, p.z);
     for (let i = 0; i < 6; i++) streamCrowds(this, 1);
     this.updateCamera(0.016, true);
-    this.city.update(0, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, Boolean(this.interior));
+    this.city.update(0, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, Boolean(this.interior), this.isSoftwareGl);
     this.emitHud(true);
   }
 
@@ -3059,7 +3066,7 @@ export class Game {
     for (const p of this.peds) {
       if (p.dead || Boolean(this.interior) !== p.indoor) continue;
       const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
-      if ((p.kind === 'cop' || p.kind === 'soldier') && d < 62) {
+      if ((p.kind === 'cop' || p.kind === 'swat' || p.kind === 'soldier') && d < 62) {
         if (this.interior || this.world.los(p.x, p.y + 1.5, p.z, this.playerX, this.player.y + 1.4, this.playerZ)) {
           directCopWitness = true;
           break;
@@ -3146,7 +3153,7 @@ export class Game {
           }
         }
         if (p.state !== 'flee' || Math.random() < 0.2) p.flee(this, x, z, 8 + Math.random() * 5);
-      } else if (gunfire && p.kind !== 'cop' && d < radius * 0.6) {
+      } else if (gunfire && p.kind !== 'cop' && p.kind !== 'swat' && d < radius * 0.6) {
         p.aggro = true;
       }
     }
@@ -3170,14 +3177,15 @@ export class Game {
     }
   }
   alertAround(src: Ped, radius: number) {
-    for (const p of this.peds) if (p.hostile && !p.dead && !p.aggro && p.kind !== 'cop' && Math.hypot(p.x - src.x, p.z - src.z) < radius) p.aggro = true;
+    for (const p of this.peds) if (p.hostile && !p.dead && !p.aggro && p.kind !== 'cop' && p.kind !== 'swat' && Math.hypot(p.x - src.x, p.z - src.z) < radius) p.aggro = true;
   }
   onPedKilled(p: Ped, byPlayer: boolean) {
     if (byPlayer && p.tag !== 'playerbody') {
       this.playerKills++;
       this.emitHud(true);
     }
-    if (byPlayer && p.kind === 'cop') this.ev.onToast('Officer down! Wanted level increased', 'warn');
+    if (byPlayer && p.kind === 'swat') this.ev.onToast('SWAT operator down! Heavy reinforcements inbound', 'warn');
+    else if (byPlayer && p.kind === 'cop') this.ev.onToast('Officer down! Wanted level increased', 'warn');
   }
   ejectPlayer(dead: boolean) {
     const p = this.player;
@@ -3409,8 +3417,18 @@ export class Game {
   render() {
     if (this.renderer.getContext().isContextLost()) return;
     if (this.renderer.shadowMap.enabled) {
-      this._shadowFrame = (this._shadowFrame + 1) & 1;
-      if (this._shadowFrame === 0) this.renderer.shadowMap.needsUpdate = true;
+      if (this.isSoftwareGl) {
+        // Software WebGL updates crisp shadows on first paint & whenever camera repositions > 2.5m (fast + accurate!)
+        const moved = Math.hypot(this.camX - this._lastShadowX, this.camZ - this._lastShadowZ);
+        if (this._shadowFrame === 0 || moved > 2.5) {
+          this.renderer.shadowMap.needsUpdate = true;
+          this._lastShadowX = this.camX;
+          this._lastShadowZ = this.camZ;
+        }
+        this._shadowFrame++;
+      } else {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
     const isUltra = this.qualityName === 'ultra';
     const dlssOn = this.dlssMode !== 'off';
@@ -3572,7 +3590,7 @@ export class Game {
     this.updateRoute(dt);
     this.updateCamera(dt, false);
     this.updateLightsAndAudio(dt);
-    this.city.update(dt, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, isInInterior);
+    this.city.update(dt, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, isInInterior, this.isSoftwareGl);
     if (this.onlineClient.connected) {
       this.pushOnlineState(false);
       this.onlineSync.update(dt, this.interior ? this.interior.room.kind : null, this.camera.position);
@@ -3659,7 +3677,7 @@ export class Game {
             pedId: closestSpoken.ped.id,
             who: `${closestSpoken.name} (Gemini AI)`,
             text: closestSpoken.text,
-            kind: closestSpoken.ped.kind === 'soldier' ? 'cop' : closestSpoken.ped.kind,
+            kind: closestSpoken.ped.kind === 'soldier' || closestSpoken.ped.kind === 'swat' ? 'cop' : closestSpoken.ped.kind,
             remaining: 4.5,
             x: closestSpoken.ped.x,
             z: closestSpoken.ped.z,
@@ -3760,25 +3778,26 @@ export class Game {
     this.hour = (this.hour + (dt * this.timeScale > 0 ? dt : 0) / this.dayLength) % 24;
     const h = this.hour;
     const a = ((h - 6) / 24) * Math.PI * 2;
-    const sunDir = new THREE.Vector3(Math.cos(a) * 0.85, Math.sin(a), 0.35).normalize();
+    // Architectural sun trajectory with persistent lateral azimuth so facades always catch warm raking light & sculpted shadow sides
+    const sunDir = new THREE.Vector3(Math.cos(a) * 0.88, Math.sin(a) * 0.80, 0.44).normalize();
     const elev = sunDir.y;
     const day = smooth(-0.08, 0.2, elev);
     this.night = 1 - smooth(-0.06, 0.16, elev);
-    const dusk = Math.exp(-Math.pow(elev / 0.2, 2));
+    const dusk = Math.exp(-Math.pow(elev / 0.24, 2));
     const U = this.skyMat.uniforms;
-    const top = new THREE.Color(0x04091b).lerp(new THREE.Color(0x1656b8), day).lerp(new THREE.Color(0x28347a), dusk * 0.45 * day);
-    const hor = new THREE.Color(0x0c1630).lerp(new THREE.Color(0x9ad4f2), day).lerp(new THREE.Color(0xff7e42), dusk * 0.68);
+    const top = new THREE.Color(0x050b1e).lerp(new THREE.Color(0x1d56a8), day).lerp(new THREE.Color(0x2c3674), dusk * 0.48 * day);
+    const hor = new THREE.Color(0x0e1834).lerp(new THREE.Color(0xc4e0f6), day).lerp(new THREE.Color(0xff9252), dusk * 0.62);
     U.top.value.copy(top); U.hor.value.copy(hor);
     U.sunDir.value.copy(sunDir);
-    const sunC = new THREE.Color(1.0, 0.96, 0.88).lerp(new THREE.Color(1.0, 0.46, 0.16), 1 - smooth(0, 0.45, elev));
+    const sunC = new THREE.Color(1.0, 0.94, 0.82).lerp(new THREE.Color(1.0, 0.56, 0.22), 1 - smooth(0, 0.52, elev));
     U.sunCol.value.copy(sunC).multiplyScalar(day);
     U.night.value = this.night;
     U.time.value = this.time;
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(hor).lerp(top, 0.08).multiplyScalar(0.96);
+    fog.color.copy(hor).lerp(top, 0.10).lerp(new THREE.Color(0xffd2a8), dusk * 0.16 * day);
     const camAlt = Math.max(0, this.camera.position.y);
-    fog.near = this.interior ? 260 : Math.min(900, 380 + camAlt * 0.9);
-    fog.far = this.interior ? 2800 : Math.min(10800, 6800 + Math.max(0, camAlt - 60) * 6.5);
+    fog.near = this.interior ? 260 : Math.min(720, 175 + camAlt * 0.85);
+    fog.far = this.interior ? 2800 : Math.min(8600, 4100 + Math.max(0, camAlt - 40) * 6.0);
     this.city.setAtmosphere(top, hor, sunDir, U.sunCol.value, fog.color, this.night, fog.near, fog.far);
     if (this.interior) {
       // Venue-aware architectural interior lighting with warm/cool contrast & real spatial mood (zero flat washout!)
@@ -3868,31 +3887,41 @@ export class Game {
         (this.scene as any).environmentIntensity = 0.26;
       }
     } else {
-      this.hemi.color.set(0x4a66a2).lerp(new THREE.Color(0xe6f4ff), day).lerp(new THREE.Color(0xffc9a0), dusk * 0.30);
-      this.hemi.groundColor.set(0x283040).lerp(new THREE.Color(0xb2a088), day);
-      this.hemi.intensity = (this.isSoftwareGl ? 0.85 : 0.72) + day * (this.isSoftwareGl ? 1.15 : 1.15);
+      // High-contrast cinematic warm-key / cool-shadow outdoor lighting (never flat washed-out midday!)
+      this.hemi.color.set(0x364f8a).lerp(new THREE.Color(0x88c2f4), day).lerp(new THREE.Color(0xffb480), dusk * 0.40);
+      this.hemi.groundColor.set(0x1c2230).lerp(new THREE.Color(0x4b3f32), day);
+      this.hemi.intensity = 0.42 + day * 0.34 + dusk * 0.08;
       const useSun = elev > 0.02;
       const dir = useSun ? sunDir : sunDir.clone().negate();
-      const cx = this.camX, cz = this.camZ;
-      this.sun.position.set(cx + dir.x * 220, dir.y * 220 + 20, cz + dir.z * 220);
-      this.sun.target.position.set(cx, 0, cz);
-      this.sun.color.copy(useSun ? sunC : new THREE.Color(0xb4d0ff));
-      this.sun.intensity = useSun ? day * (this.rtxEnabled ? 3.75 : 3.55) * (0.58 + 0.42 * smooth(0, 0.32, elev)) : this.night * (this.rtxEnabled ? 0.82 : 0.65);
-      // Tighten sun shadow frustum when RTX is enabled for crisper contact shadows
+      // Forward-biased, texel-snapped shadow frustum so crisp shadows cover the full forward view with zero shimmer!
+      const span = this.rtxEnabled ? 58 : 76;
+      const shadowRes = Math.max(1024, this.sun.shadow.mapSize.x || 2048);
+      const texelWorld = (span * 2) / shadowRes;
+      const fwdLen = Math.hypot(this.camDir.x, this.camDir.z) || 1;
+      const focusX = this.camX + (this.camDir.x / fwdLen) * (span * 0.42);
+      const focusZ = this.camZ + (this.camDir.z / fwdLen) * (span * 0.42);
+      const snapX = Math.round(focusX / texelWorld) * texelWorld;
+      const snapZ = Math.round(focusZ / texelWorld) * texelWorld;
+      this.sun.position.set(snapX + dir.x * 240, dir.y * 240 + 24, snapZ + dir.z * 240);
+      this.sun.target.position.set(snapX, 0, snapZ);
+      this.sun.target.updateMatrixWorld();
+      this.sun.color.copy(useSun ? sunC : new THREE.Color(0x9ec4ff));
+      this.sun.intensity = useSun
+        ? day * (this.rtxEnabled ? 3.45 : 3.15) * (0.62 + 0.38 * smooth(0, 0.34, elev))
+        : this.night * (this.rtxEnabled ? 0.88 : 0.68);
       if (this.rtxShadowTight !== this.rtxEnabled) {
         this.rtxShadowTight = this.rtxEnabled;
         const sc = this.sun.shadow.camera;
-        const span = this.rtxEnabled ? 64 : 96;
         sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span;
         sc.updateProjectionMatrix();
-        this.sun.shadow.bias = this.rtxEnabled ? -0.00022 : -0.00048;
-        this.sun.shadow.normalBias = this.rtxEnabled ? 0.026 : 0.05;
-        this.sun.shadow.radius = this.rtxEnabled ? 2.0 : 3.0;
+        this.sun.shadow.bias = this.rtxEnabled ? -0.00014 : -0.00032;
+        this.sun.shadow.normalBias = this.rtxEnabled ? 0.016 : 0.032;
+        this.sun.shadow.radius = this.rtxEnabled ? 1.85 : 2.3;
       }
       // Dynamic HDR PMREM environment selection (Day / Golden-Hour Sunset / Night / Flat)
       const targetEnv = !this.rtxEnabled
         ? this.rtxEnvs.flat
-        : dusk > 0.34 && this.night < 0.72
+        : dusk > 0.30 && this.night < 0.72
           ? this.rtxEnvs.sunset
           : this.night > 0.45
             ? this.rtxEnvs.night
@@ -3900,32 +3929,34 @@ export class Game {
       if (this.scene.environment !== targetEnv) {
         this.scene.environment = targetEnv;
       }
-      // Bright natural multi-bounce sky/ground GI fill (non-shiny architectural balance)
-      this.bounceLight.position.set(cx - dir.x * 160, 48, cz - dir.z * 160);
+      // Subtle cool sky fill on shaded facades (preserves strong 3D key-to-fill modeling!)
+      const cx = snapX, cz = snapZ;
+      this.bounceLight.position.set(cx - dir.x * 165, 52, cz - dir.z * 165);
       this.bounceLight.target.position.set(cx, 0, cz);
-      this.bounceLight.color.set(0x9ed6ff).lerp(new THREE.Color(0xf8c698), dusk * 0.60 + (1 - this.night) * 0.22);
-      this.bounceLight.intensity = this.rtxEnabled ? (0.58 + day * 0.48 + dusk * 0.30) : (0.42 + day * 0.34);
-      this.rimLight.position.set(cx - dir.z * 120, 92, cz + dir.x * 120);
+      this.bounceLight.color.set(0x6aa6e6).lerp(new THREE.Color(0xf4a878), dusk * 0.55);
+      this.bounceLight.intensity = this.rtxEnabled ? (0.24 + day * 0.16 + dusk * 0.18) : (0.18 + day * 0.14);
+      // Warm golden edge-rim light separating silhouettes from the sky & background
+      this.rimLight.position.set(cx - dir.z * 130, 88, cz + dir.x * 130);
       this.rimLight.target.position.set(cx, 0, cz);
-      this.rimLight.color.set(0xfff4e4).lerp(new THREE.Color(0x8ac4f8), this.night * 0.8);
-      this.rimLight.intensity = this.rtxEnabled ? (0.28 + dusk * 0.24 + this.night * 0.18) : 0.20;
+      this.rimLight.color.set(0xffe6c4).lerp(new THREE.Color(0x7cb8f4), this.night * 0.85);
+      this.rimLight.intensity = this.rtxEnabled ? (0.34 + dusk * 0.28 + this.night * 0.20) : 0.22;
       if (this.rtxEnabled) {
         const neonPhase = (Math.sin(this.time * 0.35 + this.player.x * 0.018) + 1) * 0.5;
         const sx = Math.cos(this.camYaw), sz = -Math.sin(this.camYaw);
         this.neonLight.color.set(0xf05c9a).lerp(new THREE.Color(0xf29658), dusk * 0.65 + neonPhase * 0.25);
         this.neonLight.position.set(this.player.x + sx * 17, this.player.y + 9.5, this.player.z + sz * 17);
-        this.neonLight.intensity = this.night * 2.2 + dusk * 0.45;
+        this.neonLight.intensity = this.night * 2.4 + dusk * 0.35;
         this.neonLight2.color.set(0x3cc8e8).lerp(new THREE.Color(0xf2ba74), dusk * 0.55 + (1 - neonPhase) * 0.25);
         this.neonLight2.position.set(this.player.x - sx * 17, this.player.y + 9.5, this.player.z - sz * 17);
-        this.neonLight2.intensity = this.night * 2.0 + dusk * 0.40;
+        this.neonLight2.intensity = this.night * 2.1 + dusk * 0.30;
       } else {
         this.neonLight.intensity = 0;
         this.neonLight2.intensity = 0;
       }
-      this.renderer.toneMappingExposure = lerp(this.rtxEnabled ? 1.22 : 1.18, this.rtxEnabled ? 1.36 : 1.32, day);
+      this.renderer.toneMappingExposure = lerp(this.rtxEnabled ? 1.04 : 1.02, this.rtxEnabled ? 1.12 : 1.08, day);
       (this.scene as any).environmentIntensity = this.rtxEnabled
-        ? (0.24 + day * 0.20 + dusk * 0.12 + this.night * 0.16)
-        : (0.18 + day * 0.18);
+        ? (0.48 + day * 0.26 + dusk * 0.18 + this.night * 0.22)
+        : (0.30 + day * 0.20);
     }
     this.city.setNight(this.night);
     headMat.emissiveIntensity = 0.2 + this.night * 2.2;
@@ -4318,11 +4349,7 @@ export class Game {
           }
         }
       }
-      // Multi-story Elevator Push-Button Panel with E when standing at elevator bank
-      if (preferBankOrEvent && room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
-        this.openElevatorPanel();
-        return;
-      }
+      // Elevator uses dedicated Y keybind (never hijacks E for shops/services or G for scope)
       // Boxing Ring Bout Trigger when standing on or beside the Championship Boxing Ring!
       if (room.boxingRing && Math.hypot(p.x - room.boxingRing.cx, p.z - room.boxingRing.cz) < 5.2) {
         if (this.isBoxingMatchActive()) {
@@ -4756,7 +4783,7 @@ export class Game {
       }
       if (!copProximitySight) {
         for (const p of this.peds) {
-          if ((p.kind !== 'cop' && p.kind !== 'soldier') || p.dead || p.indoor) continue;
+          if ((p.kind !== 'cop' && p.kind !== 'swat' && p.kind !== 'soldier') || p.dead || p.indoor) continue;
           const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
           if (Math.hypot(p.x - this.policeInv.lkpX, p.z - this.policeInv.lkpZ) < 44) copAtLkp = true;
           if (d < 15) { copProximitySight = true; copDirectSight = true; break; }
@@ -4980,7 +5007,7 @@ export class Game {
         if (Math.abs(ped.x - p.x) > 25 || Math.abs(ped.z - p.z) > 25) continue;
         this.ambientCandidates.push({
           id: ped.id,
-          kind: ped.kind === 'soldier' ? 'cop' : ped.kind,
+          kind: ped.kind === 'soldier' || ped.kind === 'swat' ? 'cop' : ped.kind,
           x: ped.x,
           y: ped.y,
           z: ped.z,
@@ -5225,7 +5252,7 @@ export class Game {
       for (let t = 0.55; t <= d; t += stepT) {
         const x = tx - fx * cosP * t, y = ty + sinP * t, z = tz - fz * cosP * t;
         const floorClearY = this.groundAt(x, z, p.y) + 0.35;
-        if (y < floorClearY || this.world.solidAt(x, y, z)) { d = Math.max(0.85, t - 0.35); break; }
+        if (y < floorClearY || this.world.solidAt(x, y, z, true)) { d = Math.max(0.85, t - 0.35); break; }
       }
     }
     let cx = tx - fx * cosP * d, cy = ty + sinP * d, cz = tz - fz * cosP * d;
@@ -5294,7 +5321,7 @@ export class Game {
           y: ped.y,
           z: ped.z,
           heightScale: ped.rig.root.scale.y,
-          hostile: ped.hostile || ped.kind === 'gang' || ped.kind === 'cop' || ped.kind === 'guard',
+          hostile: ped.hostile || ped.kind === 'gang' || ped.kind === 'cop' || ped.kind === 'swat' || ped.kind === 'guard',
         });
       }
       const aimPrev = computeAimAssist(aox, aoy, aoz, this.camDir.x, this.camDir.y, this.camDir.z, cands, aiming, this.scope, wDef.range);
@@ -6064,7 +6091,7 @@ export class Game {
         if (nearAtm) return 'Press E — NovaBank Lobby ATM';
       }
       if (room.elevatorPos && Math.hypot(p.x - room.elevatorPos.x, p.z - room.elevatorPos.z) < 5.0) {
-        return `Press E — Push Elevator Buttons (${room.totalFloors} Floors)  |  [ / ] Quick Floor`;
+        return `Press Y — Push Elevator Buttons (${room.totalFloors} Floors)  |  [ / ] Quick Floor`;
       }
       if (room.boxingRing && Math.hypot(p.x - room.boxingRing.cx, p.z - room.boxingRing.cz) < 5.2) {
         return this.isBoxingMatchActive()
@@ -6075,8 +6102,8 @@ export class Game {
       if (room.kind === 'cathedral') {
         const curFl = Math.max(1, Math.min(room.totalFloors, Math.round((p.y - room.elevation.baseY) / Math.max(1, room.floorHeight)) + 1));
         return curFl === 1
-          ? 'Press E — Mall Clothing & Shops  |  Press G — Elevator (Real 750ft Roof!)  |  Walk to Sliding Doors to Exit'
-          : `Floor ${curFl}F  |  Press E — Mall Shops  |  Press G — Elevator (Real 750ft Roof / 1F Exit)`;
+          ? 'Press E — Mall Clothing & Shops  |  Press Y — Elevator (Real 750ft Roof!)  |  Walk to Sliding Doors to Exit'
+          : `Floor ${curFl}F  |  Press E — Mall Shops  |  Press Y — Elevator (Real 750ft Roof / 1F Exit)`;
       }
       const svcCat = getServiceCatalogForVenue(room.kind, this.interior.name);
       if (svcCat) return `Press E — ${svcCat.title} (Order Meals & Services)`;

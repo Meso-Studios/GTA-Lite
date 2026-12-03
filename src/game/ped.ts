@@ -29,7 +29,7 @@ import type { Game } from './Game';
 import type { PushOut } from './world';
 import type { IndoorNpcRole } from './interiors';
 
-export type PedKind = 'civ' | 'tourist' | 'cop' | 'gang' | 'guard' | 'target' | 'ally' | 'soldier';
+export type PedKind = 'civ' | 'tourist' | 'cop' | 'swat' | 'gang' | 'guard' | 'target' | 'ally' | 'soldier';
 type Node4 = [number, number, number, number];
 type State = 'walk' | 'wait' | 'flee' | 'idle' | 'attack' | 'guard' | 'cower' | 'crowd_stroll' | 'photo' | 'brawl';
 const _po: PushOut = { x: 0, z: 0, nx: 0, nz: 0, hit: false, depth: 0 };
@@ -66,6 +66,9 @@ export class Ped {
   sight = 35;
   dmg = 6;
   accuracy = 1;
+  pellets = 1;
+  dropWeaponChance = 0;
+  dropAmmo = 0;
   rvx = 0; rvy = 0; rvz = 0; spin = 0; rotX = 0; restX = -Math.PI / 2; landed = false; deadT = 0;
   tag = '';
   mission = false;
@@ -131,7 +134,7 @@ export class Ped {
     this.speed = 1.25 + Math.random() * 0.5;
     this.lat = (Math.random() - 0.5) * 2.2;
     this.meleeAI = createMeleeCombatState(this.id * 19 + 5);
-    this.gunAI = createGunfightState(kind === 'cop' ? 10 : 14, this.id * 23 + 3);
+    this.gunAI = createGunfightState(kind === 'cop' ? 8 : kind === 'swat' ? 28 : 14, this.id * 23 + 3);
     if (kind === 'civ' || kind === 'tourist' || kind === 'guard') {
       this.freeCity = createFreeCityBrain(this.id * 13 + 7, kind);
     }
@@ -300,13 +303,15 @@ export class Ped {
         this.aggro = true;
         this.state = 'attack';
         this.handsUp = 0;
-        if (!this.weapon) this.arm('pistol');
-        this.freeCityLastHint = this.kind === 'cop'
-          ? 'San Nova PD! Drop the weapon now!'
-          : this.indoor
-            ? 'Security! Drop it or get dropped!'
-            : 'Wrong street to start shooting!';
-        if (this.kind === 'cop' || this.indoorRole === 'guard') g.alertAround(this, 26);
+        if (!this.weapon) this.arm(this.kind === 'swat' ? 'carbine' : 'pistol');
+        this.freeCityLastHint = this.kind === 'swat'
+          ? 'SWAT! Drop the weapon immediately!'
+          : this.kind === 'cop'
+            ? 'San Nova PD! Drop the weapon now!'
+            : this.indoor
+              ? 'Security! Drop it or get dropped!'
+              : 'Wrong street to start shooting!';
+        if (this.kind === 'cop' || this.kind === 'swat' || this.indoorRole === 'guard') g.alertAround(this, this.kind === 'swat' ? 42 : 26);
       }
       return;
     }
@@ -385,8 +390,9 @@ export class Ped {
     if (byPlayer) {
       if (this.kind === 'civ' || this.kind === 'tourist') g.crime(1, 'assault');
       else if (this.kind === 'cop') g.crime(2, 'assault');
+      else if (this.kind === 'swat') g.crime(4, 'assault');
       else if (this.kind === 'soldier') g.crime(4, 'assault');
-      if (this.hostile) { this.aggro = true; g.alertAround(this, this.kind === 'soldier' ? 65 : 28); }
+      if (this.hostile) { this.aggro = true; g.alertAround(this, this.kind === 'soldier' || this.kind === 'swat' ? 65 : 28); }
     }
     const groundY = g.groundAt(this.x, this.z, this.y);
     const hitY = this.y + (
@@ -496,11 +502,19 @@ export class Ped {
     if (byPlayer) {
       if (this.kind === 'civ' || this.kind === 'tourist') g.crime(1, 'murder');
       if (this.kind === 'cop') g.crime(3, 'cop-kill');
+      if (this.kind === 'swat') g.crime(4, 'cop-kill');
       if (this.kind === 'soldier') g.crime(4, 'cop-kill');
     }
     if ((this.kind === 'civ' || this.kind === 'tourist') && Math.random() < 0.65) g.spawnPickup('cash', this.x, this.z, Math.floor(15 + Math.random() * 190));
     if (this.kind === 'gang' || this.kind === 'guard' || this.kind === 'target') g.spawnPickup('cash', this.x, this.z, Math.floor(50 + Math.random() * 250));
-    if ((this.kind === 'cop' || this.kind === 'soldier') && Math.random() < 0.45) g.spawnPickup('armor', this.x, this.z, 25);
+    if (this.kind === 'swat') {
+      if (Math.random() < 0.65) g.spawnPickup('armor', this.x, this.z, 35);
+      if (this.weapon && Math.random() < (this.dropWeaponChance || 0.55)) {
+        g.spawnPickup('weapon', this.x + 0.5, this.z, this.dropAmmo || 45, this.weapon as any);
+      }
+    } else if ((this.kind === 'cop' || this.kind === 'soldier') && Math.random() < (this.kind === 'cop' ? 0.25 : 0.45)) {
+      g.spawnPickup('armor', this.x, this.z, 25);
+    }
     g.onPedKilled(this, byPlayer);
     if (this.rig.weapon) {
       // drop the gun visually
@@ -553,7 +567,7 @@ export class Ped {
     }
     if (byPlayer) {
       if (this.kind === 'civ' || this.kind === 'tourist') g.crime(1, 'roadkill');
-      else if (this.kind === 'cop') g.crime(2, 'roadkill');
+      else if (this.kind === 'cop' || this.kind === 'swat') g.crime(this.kind === 'swat' ? 3 : 2, 'roadkill');
     }
     if (impact.lethal || this.hp <= 0) {
       this.hp = Math.min(this.hp, 0);
@@ -668,7 +682,7 @@ export class Ped {
 
     // Tactical Hostile Gunfight AI (cover crouch, peek-and-aim telegraph, burst fire, flanking, reload)
     if (this.hostile) {
-      if (this.kind === 'cop') {
+      if (this.kind === 'cop' || this.kind === 'swat') {
         this.aggro = g.wanted > 0;
         if (!this.aggro) {
           this.despawnT += dt;
@@ -713,7 +727,7 @@ export class Ped {
           this.vx *= 0.78;
           this.vz *= 0.78;
         }
-        if (gunOut.shootNow && los && dp < (this.kind === 'soldier' ? 78 : 62) && this.weapon) {
+        if (gunOut.shootNow && los && dp < (this.kind === 'soldier' ? 78 : this.kind === 'swat' ? 74 : this.kind === 'cop' ? 46 : 62) && this.weapon) {
           const disruptPenalty = this.aimDisruptT > 0 ? 0.55 : this.underFireT > 0.8 ? 0.78 : 1.0;
           g.npcShoot(this, this.accuracy * disruptPenalty);
         }
@@ -1186,7 +1200,7 @@ export class Ped {
     let best = 30;
     for (const p of g.peds) {
       if (p === this || p.dead || !p.hostile) continue;
-      if (p.kind === 'cop' && g.wanted === 0 && !p.aggro) continue;
+      if ((p.kind === 'cop' || p.kind === 'swat') && g.wanted === 0 && !p.aggro) continue;
       const d = Math.hypot(p.x - this.x, p.z - this.z);
       if (d > best) continue;
       if (!g.world.los(this.x, 1.5, this.z, p.x, 1.3, p.z)) continue;

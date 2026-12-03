@@ -146,7 +146,7 @@ export function ElevatorModal({ game, hud }: Props) {
             </button>
           </div>
           <span className="text-[10px] font-semibold uppercase tracking-wider text-white/50">
-            Tip: [ / ] quick step · G toggles panel
+            Tip: [ / ] quick step · Y toggles panel
           </span>
         </div>
 

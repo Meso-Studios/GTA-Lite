@@ -40,7 +40,7 @@ export interface CityData {
   rooms: Room[];
   flights: DepartingFlightManager['flights'];
   transitFleet: TransitFleetManager;
-  update(dt: number, time: number, camX?: number, camZ?: number, camY?: number, inInterior?: boolean): void;
+  update(dt: number, time: number, camX?: number, camZ?: number, camY?: number, inInterior?: boolean, softwareGl?: boolean): void;
   setNight(n: number): void;
   setAtmosphere(
     top: THREE.Color,
@@ -77,23 +77,23 @@ export function buildCity(): CityData {
     const t = T.makeFacade(s, 100 + i * 17);
     const m = s === 'glass'
       ? new THREE.MeshPhysicalMaterial({
-        map: t.map, bumpMap: t.bump, bumpScale: 0.08,
+        map: t.map, bumpMap: t.bump, bumpScale: 0.10,
         emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true,
-        roughness: 0.24, metalness: 0.36, clearcoat: 0.16, clearcoatRoughness: 0.24, envMapIntensity: 0.52,
+        roughness: 0.14, metalness: 0.48, clearcoat: 0.42, clearcoatRoughness: 0.12, envMapIntensity: 0.92,
       })
       : new THREE.MeshStandardMaterial({
-        map: t.map, bumpMap: t.bump, bumpScale: 0.28,
+        map: t.map, bumpMap: t.bump, bumpScale: 0.36,
         emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true,
-        roughness: 0.90, metalness: 0.02, envMapIntensity: 0.22,
+        roughness: 0.88, metalness: 0.03, envMapIntensity: 0.28,
       });
     mats['f_' + s] = m;
     facadeMats.push(m);
   });
   const st = T.makeStorefront(55);
   mats.store = new THREE.MeshPhysicalMaterial({
-    map: st.map, bumpMap: st.bump, bumpScale: 0.14,
+    map: st.map, bumpMap: st.bump, bumpScale: 0.18,
     emissiveMap: st.emissive, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true,
-    roughness: 0.76, metalness: 0.06, clearcoat: 0.0, clearcoatRoughness: 0.52, envMapIntensity: 0.24,
+    roughness: 0.64, metalness: 0.10, clearcoat: 0.18, clearcoatRoughness: 0.32, envMapIntensity: 0.40,
   });
   facadeMats.push(mats.store as THREE.MeshStandardMaterial);
   const atlas = T.makeSignAtlas();
@@ -108,43 +108,43 @@ export function buildCity(): CityData {
   const adMat = new THREE.MeshStandardMaterial({ map: ads, emissiveMap: ads, emissive: 0xffffff, emissiveIntensity: 0.25, vertexColors: true, roughness: 0.68 });
   mats.ad = adMat;
   const leafAtlas = T.makeLeafAtlas();
-  mats.leaf = new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, metalness: 0 });
-  mats.leaf.userData.cast = false;
+  mats.leaf = new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.86, metalness: 0 });
+  mats.leaf.userData.cast = true;
   mats.emit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  mats.glass = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xbcd4e2, roughness: 0.16, metalness: 0.12, clearcoat: 0.22, clearcoatRoughness: 0.14, transparent: true, opacity: 0.34, envMapIntensity: 0.48 });
+  mats.glass = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xb8d6ea, roughness: 0.10, metalness: 0.22, clearcoat: 0.55, clearcoatRoughness: 0.10, transparent: true, opacity: 0.42, envMapIntensity: 0.92 });
   mats.greenDome = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
     color: 0x10b981,
-    emissive: 0x064e3b,
-    emissiveIntensity: 0.28,
-    roughness: 0.14,
-    metalness: 0.18,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.12,
+    emissive: 0x065f46,
+    emissiveIntensity: 0.22,
+    roughness: 0.10,
+    metalness: 0.24,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.08,
     transparent: true,
-    opacity: 0.76,
+    opacity: 0.80,
     depthWrite: false,
-    envMapIntensity: 0.72,
+    envMapIntensity: 1.05,
   });
   const brickWallBump = T.makeBrickBump();
   mats.brickWall = new THREE.MeshStandardMaterial({
     map: T.makeBrickWall(),
     bumpMap: brickWallBump,
-    bumpScale: 0.34,
+    bumpScale: 0.44,
     vertexColors: true,
     roughness: 0.90,
     metalness: 0.02,
-    envMapIntensity: 0.18,
+    envMapIntensity: 0.22,
   });
   const timberSidingBump = T.makeTimberBump();
   mats.woodSiding = new THREE.MeshStandardMaterial({
     map: T.makeTimberSiding(),
     bumpMap: timberSidingBump,
-    bumpScale: 0.28,
+    bumpScale: 0.36,
     vertexColors: true,
-    roughness: 0.84,
-    metalness: 0.0,
-    envMapIntensity: 0.18,
+    roughness: 0.82,
+    metalness: 0.02,
+    envMapIntensity: 0.24,
   });
   const floorWoodBump = T.makeFloorboardsBump();
   const upholsteryTex = T.makeUpholstery();
@@ -218,33 +218,35 @@ export function buildCity(): CityData {
   mats.intMarble.userData.cast = false;
   const gravel = T.makeGravel();
   mats.roof = new THREE.MeshStandardMaterial({ map: gravel, bumpMap: propBump, bumpScale: 0.06, vertexColors: true, roughness: 0.98, envMapIntensity: 0.14 });
-  mats.prop = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.042, vertexColors: true, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.16 });
-  mats.propMetal = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.022, vertexColors: true, roughness: 0.44, metalness: 0.54, envMapIntensity: 0.44 });
+  mats.prop = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.045, vertexColors: true, roughness: 0.84, metalness: 0.04, envMapIntensity: 0.24 });
+  mats.propMetal = new THREE.MeshStandardMaterial({ bumpMap: propBump, bumpScale: 0.026, vertexColors: true, roughness: 0.28, metalness: 0.72, envMapIntensity: 0.78 });
   mats.red = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 0.12, 0.08), toneMapped: false });
-  const gSidewalk = new THREE.MeshStandardMaterial({ map: T.makeSidewalk(), bumpMap: T.makeSidewalkBump(), bumpScale: 0.11, vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
-  const gConc = new THREE.MeshStandardMaterial({ map: T.makeConcrete(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
-  const gAsph = new THREE.MeshStandardMaterial({ map: T.makeAsphaltLot(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.45, polygonOffsetUnits: 0.45 });
-  const gGrass = new THREE.MeshStandardMaterial({ map: T.makeGrass(), vertexColors: true, roughness: 0.98, envMapIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: 0.4, polygonOffsetUnits: 0.4 });
-  const gSand = new THREE.MeshStandardMaterial({ map: T.makeSand(), bumpMap: T.makeSandBump(), bumpScale: 0.16, vertexColors: true, roughness: 0.97, envMapIntensity: 0.14 });
-  const gWood = new THREE.MeshStandardMaterial({ map: T.makeWood(), bumpMap: floorWoodBump, bumpScale: 0.14, vertexColors: true, roughness: 0.82, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.2, polygonOffsetUnits: 0.2 });
-  const runwayMat = new THREE.MeshStandardMaterial({ map: T.makeRunwayTexture(), bumpMap: T.makeRoadBump(), bumpScale: 0.08, vertexColors: true, roughness: 0.92, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -0.25, polygonOffsetUnits: -0.25 });
+  const roadBump = T.makeRoadBump();
+  const concBump = T.makeConcreteBump();
+  const grassBump = T.makeGrassBump();
+  const gSidewalk = new THREE.MeshStandardMaterial({ map: T.makeSidewalk(), bumpMap: T.makeSidewalkBump(), bumpScale: 0.24, vertexColors: true, roughness: 0.94, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
+  const gConc = new THREE.MeshStandardMaterial({ map: T.makeConcrete(), bumpMap: concBump, bumpScale: 0.20, vertexColors: true, roughness: 0.93, envMapIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: 0.35, polygonOffsetUnits: 0.35 });
+  const gAsph = new THREE.MeshStandardMaterial({ map: T.makeAsphaltLot(), bumpMap: roadBump, bumpScale: 0.22, vertexColors: true, roughness: 0.93, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.45, polygonOffsetUnits: 0.45 });
+  const gGrass = new THREE.MeshStandardMaterial({ map: T.makeGrass(), bumpMap: grassBump, bumpScale: 0.22, vertexColors: true, roughness: 0.96, envMapIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: 0.4, polygonOffsetUnits: 0.4 });
+  const gSand = new THREE.MeshStandardMaterial({ map: T.makeSand(), bumpMap: T.makeSandBump(), bumpScale: 0.24, vertexColors: true, roughness: 0.96, envMapIntensity: 0.14 });
+  const gWood = new THREE.MeshStandardMaterial({ map: T.makeWood(), bumpMap: floorWoodBump, bumpScale: 0.18, vertexColors: true, roughness: 0.80, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.2, polygonOffsetUnits: 0.2 });
+  const runwayMat = new THREE.MeshStandardMaterial({ map: T.makeRunwayTexture(), bumpMap: roadBump, bumpScale: 0.16, vertexColors: true, roughness: 0.92, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -0.25, polygonOffsetUnits: -0.25 });
   for (const m of [gSidewalk, gConc, gAsph, gGrass, gSand, gWood, runwayMat]) m.userData.cast = false;
   Object.assign(mats, { g_sidewalk: gSidewalk, conc: gConc, g_asph: gAsph, g_grass: gGrass, g_sand: gSand, wood: gWood, runway: runwayMat });
   mats.water = new THREE.MeshPhysicalMaterial({ color: 0x2692ba, emissive: 0x0a3044, emissiveIntensity: 0.28, roughness: 0.22, metalness: 0.02, clearcoat: 0.22, clearcoatRoughness: 0.24, vertexColors: true, envMapIntensity: 0.72, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
   mats.pool = new THREE.MeshPhysicalMaterial({ color: 0x35c4e6, roughness: 0.12, metalness: 0.04, clearcoat: 0.28, emissive: 0x0e5668, emissiveIntensity: 0.45, envMapIntensity: 0.65, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -0.6 });
   mats.water.userData.cast = false; mats.pool.userData.cast = false;
-  const roadBump = T.makeRoadBump();
   const roadRough = T.makeRoadRoughness();
   roadRough.repeat.set(1, 1);
   const roadMat = new THREE.MeshPhysicalMaterial({
-    map: T.makeRoad(), bumpMap: roadBump, bumpScale: 0.11,
-    roughnessMap: roadRough, roughness: 0.95, metalness: 0.0,
+    map: T.makeRoad(), bumpMap: roadBump, bumpScale: 0.22,
+    roughnessMap: roadRough, roughness: 0.94, metalness: 0.0,
     clearcoat: 0.0, clearcoatRoughness: 0.85, envMapIntensity: 0.18, vertexColors: true,
     polygonOffset: true, polygonOffsetFactor: 0.25, polygonOffsetUnits: 0.25,
   });
   const interMat = new THREE.MeshPhysicalMaterial({
-    map: T.makeIntersection(), bumpMap: roadBump, bumpScale: 0.11,
-    roughnessMap: roadRough, roughness: 0.95, metalness: 0.0,
+    map: T.makeIntersection(), bumpMap: roadBump, bumpScale: 0.22,
+    roughnessMap: roadRough, roughness: 0.94, metalness: 0.0,
     clearcoat: 0.0, clearcoatRoughness: 0.85, envMapIntensity: 0.18, vertexColors: true,
     polygonOffset: true, polygonOffsetFactor: 0.15, polygonOffsetUnits: 0.15,
   });
@@ -303,8 +305,9 @@ export function buildCity(): CityData {
         const inMil = isInMilitaryBase(vx, vz, 12);
         const inVil = villageAt(vx, vz, 8) !== null;
         const inAirport = vx >= ap.x0 - 20 && vx <= ap.x1 + 20 && vz >= ap.z0 - 20 && vz <= ap.z1 + 30;
+        const inExtraCity = extraCityAt(vx, vz, 24) !== null;
         const inDowntownBeach = Math.abs(vx) <= 650 && vz > 522 && vz <= coastlineZAt(vx) + 4;
-        if (flatCore || inSuburb || inGasPad || inMil || inVil || inAirport) {
+        if (flatCore || inSuburb || inGasPad || inMil || inVil || inAirport || inExtraCity) {
           vy = -0.24;
         } else if (inDowntownBeach) {
           // Sit cleanly beneath the high-res shoreline-conforming downtown beach strip
@@ -314,7 +317,7 @@ export function buildCity(): CityData {
         }
       }
       pos.setXYZ(i, vx, vy, vz);
-      uvAttr.setXY(i, vx / 40, vz / 40);
+      uvAttr.setXY(i, vx / 14, vz / 14);
 
       if (oceanPt) {
         const sd = signedCoastDistanceAt(vx, vz);
@@ -387,14 +390,14 @@ export function buildCity(): CityData {
     }
     tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     tGeo.computeVertexNormals();
-    const sandDetail = T.makeSand();
-    sandDetail.repeat.set(1, 1);
-    const sandBump = T.makeSandBump();
-    sandBump.repeat.set(1, 1);
+    const terrainDetail = T.makeGrass();
+    terrainDetail.repeat.set(1, 1);
+    const terrainBump = T.makeGrassBump();
+    terrainBump.repeat.set(1, 1);
     const terrainMesh = new THREE.Mesh(
       tGeo,
       new THREE.MeshStandardMaterial({
-        map: sandDetail, bumpMap: sandBump, bumpScale: 0.14, vertexColors: true, roughness: 0.94, metalness: 0.01,
+        map: terrainDetail, bumpMap: terrainBump, bumpScale: 0.26, vertexColors: true, roughness: 0.95, metalness: 0.01,
         polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
       }),
     );
@@ -597,52 +600,52 @@ export function buildCity(): CityData {
         vec3 N = normalize(vec3(-wg.x * 1.35, 1.0, -wg.y * 1.35));
 
         // Coastal bathymetry: luminous turquoise shoals -> sunlit azure midwater -> rich Atlantic sapphire
-        float shallowT = 1.0 - smoothstep(0.0, 120.0, vDepth);
-        float deepT = smoothstep(70.0, 520.0, vDepth);
-        vec3 cShallow = vec3(0.11, 0.56, 0.62);
-        vec3 cMid = vec3(0.055, 0.32, 0.50);
-        vec3 cDeep = vec3(0.032, 0.18, 0.36);
+        float shallowT = 1.0 - smoothstep(0.0, 140.0, vDepth);
+        float deepT = smoothstep(85.0, 560.0, vDepth);
+        vec3 cShallow = vec3(0.09, 0.58, 0.65);
+        vec3 cMid = vec3(0.045, 0.34, 0.54);
+        vec3 cDeep = vec3(0.025, 0.19, 0.40);
         vec3 waterBody = mix(cMid, cDeep, deepT);
         waterBody = mix(waterBody, cShallow, shallowT);
 
         // Day/night illumination on subsurface water body
         float dayLit = 1.0 - uNight * 0.78;
-        float sunHeight = clamp(uSunDir.y * 1.35 + 0.32, 0.22, 1.15);
+        float sunHeight = clamp(uSunDir.y * 1.25 + 0.38, 0.28, 1.18);
         waterBody *= dayLit * sunHeight;
         // Subtle turquoise subsurface sun scatter in wave crests & shallows
-        float sss = pow(clamp(dot(V, -uSunDir) * 0.5 + 0.5, 0.0, 1.0), 2.5) * (0.35 + 0.65 * shallowT);
-        waterBody += vec3(0.04, 0.24, 0.28) * sss * (1.0 - uNight);
+        float sss = pow(clamp(dot(V, -uSunDir) * 0.5 + 0.5, 0.0, 1.0), 2.2) * (0.40 + 0.60 * shallowT);
+        waterBody += vec3(0.05, 0.28, 0.32) * sss * (1.0 - uNight);
 
         // Live sky reflection — reflection Y clamped strictly > 0 so grazing angles NEVER reflect black!
         vec3 R = reflect(-V, N);
-        float ry = clamp(abs(R.y), 0.03, 1.0);
-        vec3 skyRefl = mix(uSkyHor, uSkyTop, pow(ry, 0.52));
-        // Gentle horizon warmth on sunset/sunrise reflections
-        skyRefl = mix(skyRefl, uFogColor, smoothstep(0.35, 0.03, ry) * 0.28);
+        float ry = clamp(abs(R.y), 0.04, 1.0);
+        vec3 skyRefl = mix(uSkyHor, uSkyTop, pow(ry, 0.48));
+        skyRefl = mix(skyRefl, uFogColor, smoothstep(0.38, 0.04, ry) * 0.34);
 
-        // Calibrated Schlick Fresnel (clamped to keep rich ocean blue visible alongside bright sky reflection)
+        // Calibrated Schlick Fresnel (keeps vivid ocean color alongside natural sky glint)
         float ndotv = clamp(dot(N, V), 0.0, 1.0);
-        float fresnel = clamp(0.04 + 0.68 * pow(1.0 - ndotv, 3.6), 0.04, 0.74);
-        fresnel *= mix(0.78, 1.0, uRtx);
+        float fresnel = clamp(0.05 + 0.64 * pow(1.0 - ndotv, 3.4), 0.05, 0.72);
+        fresnel *= mix(0.80, 1.0, uRtx);
 
         vec3 col = mix(waterBody, skyRefl, fresnel);
 
-        // Animated coastal shoreline surf & gentle wave crests near beaches/islands
-        float surfBand = 1.0 - smoothstep(0.0, 22.0, vDepth);
+        // Animated coastal shoreline surf & subtle offshore wave whitecaps
+        float surfBand = 1.0 - smoothstep(0.0, 24.0, vDepth);
         float surfWave = sin(vDepth * 0.62 - uTime * 2.4 + sin(vWorldPos.x * 0.05 + vWorldPos.z * 0.05) * 2.2);
         float foam = smoothstep(0.45, 0.92, surfWave) * surfBand * (1.0 - smoothstep(200.0, 1800.0, dist));
-        foam += smoothstep(0.0, 5.5, 5.5 - vDepth) * 0.45 * (1.0 - smoothstep(240.0, 2200.0, dist));
-        vec3 foamCol = mix(vec3(0.86, 0.94, 0.98), vec3(0.24, 0.34, 0.48), uNight);
-        col = mix(col, foamCol, clamp(foam * 0.68, 0.0, 0.75));
+        foam += smoothstep(0.0, 6.0, 6.0 - vDepth) * 0.48 * (1.0 - smoothstep(240.0, 2200.0, dist));
+        float crestFoam = smoothstep(0.44, 0.72, length(wg)) * 0.22 * detailFade;
+        vec3 foamCol = mix(vec3(0.90, 0.96, 0.99), vec3(0.24, 0.34, 0.48), uNight);
+        col = mix(col, foamCol, clamp(foam * 0.70 + crestFoam, 0.0, 0.78));
 
         // Sun & Moon specular glitter path
         vec3 lightDir = uNight > 0.55 ? normalize(-uSunDir) : normalize(uSunDir);
         vec3 H = normalize(lightDir + V);
         float ndoth = max(dot(N, H), 0.0);
-        float specTight = pow(ndoth, 190.0) * (1.15 + 0.55 * uRtx);
-        float specBroad = pow(ndoth, 24.0) * 0.16;
+        float specTight = pow(ndoth, 160.0) * (1.35 + 0.65 * uRtx);
+        float specBroad = pow(ndoth, 20.0) * 0.22;
         vec3 specCol = uNight > 0.55 ? vec3(0.55, 0.68, 0.92) * 0.55 : uSunCol;
-        col += specCol * (specTight + specBroad) * (0.35 + 0.65 * smoothstep(-0.02, 0.25, lightDir.y));
+        col += specCol * (specTight + specBroad) * (0.38 + 0.62 * smoothstep(-0.02, 0.25, lightDir.y));
 
         // Seamless distance atmospheric fog matching scene.fog so ocean melts naturally into horizon sky
         float fogFactor = smoothstep(uFogNear, uFogFar, dist);
@@ -1206,25 +1209,26 @@ export function buildCity(): CityData {
       interMat.needsUpdate = true;
       const fGlass = mats.f_glass as THREE.MeshPhysicalMaterial;
       if (fGlass) {
-        fGlass.clearcoat = enabled ? 0.16 : 0.0;
-        fGlass.clearcoatRoughness = enabled ? 0.24 : 0.38;
-        fGlass.metalness = enabled ? 0.36 : 0.24;
-        fGlass.roughness = enabled ? 0.24 : 0.38;
-        fGlass.envMapIntensity = enabled ? 0.52 : 0.32;
+        fGlass.clearcoat = enabled ? 0.42 : 0.08;
+        fGlass.clearcoatRoughness = enabled ? 0.12 : 0.30;
+        fGlass.metalness = enabled ? 0.48 : 0.28;
+        fGlass.roughness = enabled ? 0.14 : 0.34;
+        fGlass.envMapIntensity = enabled ? 0.92 : 0.42;
         fGlass.needsUpdate = true;
       }
       const pm = mats.propMetal as THREE.MeshStandardMaterial;
       if (pm) {
-        pm.roughness = enabled ? 0.48 : 0.54;
-        pm.envMapIntensity = enabled ? 0.34 : 0.24;
+        pm.roughness = enabled ? 0.28 : 0.42;
+        pm.metalness = enabled ? 0.72 : 0.52;
+        pm.envMapIntensity = enabled ? 0.78 : 0.36;
         pm.needsUpdate = true;
       }
       const stM = mats.store as THREE.MeshPhysicalMaterial;
       if (stM) {
-        stM.clearcoat = 0.0;
-        stM.clearcoatRoughness = 0.62;
-        stM.roughness = 0.76;
-        stM.envMapIntensity = enabled ? 0.24 : 0.18;
+        stM.clearcoat = enabled ? 0.18 : 0.0;
+        stM.clearcoatRoughness = 0.32;
+        stM.roughness = 0.64;
+        stM.envMapIntensity = enabled ? 0.40 : 0.22;
         stM.needsUpdate = true;
       }
       oceanMat.uniforms.uRtx.value = enabled ? 1.0 : 0.45;
@@ -1255,11 +1259,13 @@ export function buildCity(): CityData {
       grassUserVisible = visible;
       grassField.setVisible(visible);
     },
-    update(dt: number, time: number, camX = 0, camZ = 0, camY = 0, inInterior = false) {
+    update(dt: number, time: number, camX = 0, camZ = 0, camY = 0, inInterior = false, softwareGl = false) {
       // Zero-allocation indoor/outdoor + altitude-adaptive chunk culling & shadow-caster distance cutoff
       const cullOutdoor = inInterior;
-      const viewDist = Math.min(7600, 2100 + Math.max(0, camY) * 24);
-      const shadowDist = 148;
+      const viewDist = softwareGl
+        ? Math.min(2600, 1300 + Math.max(0, camY) * 14)
+        : Math.min(10800, 3400 + Math.max(0, camY) * 28);
+      const shadowDist = 210;
       for (let i = 0; i < chunkMeshes.length; i++) {
         const m = chunkMeshes[i];
         const ud = m.userData;

@@ -402,7 +402,7 @@ export class Rocket {
     let hit = this.life <= 0;
     const gh = g.groundAt(this.x, this.z, this.y);
     if (this.y <= gh + 0.15) hit = true;
-    if (!hit && g.world.solidAt(this.x, this.y, this.z)) hit = true;
+    if (!hit && g.world.solidAt(this.x, this.y, this.z, true)) hit = true;
     if (!hit) {
       for (const v of g.vehicles) {
         if (Math.hypot(v.x - this.x, v.z - this.z) < v.spec.L * 0.55 && Math.abs(v.y + 0.9 - this.y) < 1.6) {

@@ -177,43 +177,52 @@ function leafCard(cx: number, cy: number, cz: number, w: number, h: number, yaw:
 function leaves(cards: THREE.BufferGeometry[]) { return mergeGeometries(cards, false)!; }
 function trees() {
   if (treeTpl) return treeTpl;
-  const trunkC = 0x5a4030, tint = 0xffffff;
+  const trunkC = 0x6b4e38, tint = 0xffffff;
   const broad = (scale: number, tint2: number, trunkH: number, cell = 0) => {
     const cards: THREE.BufferGeometry[] = [];
-    const cy = trunkH + 1.1;
-    const R = 2.4 * scale;
-    for (let i = 0; i < 3; i++) cards.push(leafCard(0, cy, 0, 4.6 * scale, 3.5 * scale, (i / 3) * Math.PI, 0, cell, tint2));
-    for (let i = 0; i < 2; i++) cards.push(leafCard(0, cy + 0.5 * scale, 0, 4.4 * scale, 3.3 * scale, (i / 2) * Math.PI + 0.4, -Math.PI / 2 + 0.35, cell, tint2));
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      cards.push(leafCard(Math.cos(a) * R * 0.42, cy - 0.4 * scale, Math.sin(a) * R * 0.42, 2.6 * scale, 2.2 * scale, a + Math.PI / 2, 0, cell, tint2));
+    const cy = trunkH + 1.25;
+    const R = 2.6 * scale;
+    for (let i = 0; i < 4; i++) cards.push(leafCard(0, cy, 0, 4.9 * scale, 3.8 * scale, (i / 4) * Math.PI, 0, cell, tint2));
+    for (let i = 0; i < 3; i++) cards.push(leafCard(0, cy + 0.6 * scale, 0, 4.5 * scale, 3.4 * scale, (i / 3) * Math.PI + 0.3, -Math.PI / 2 + 0.32, cell, tint2));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      cards.push(leafCard(Math.cos(a) * R * 0.44, cy - 0.45 * scale, Math.sin(a) * R * 0.44, 2.9 * scale, 2.5 * scale, a + Math.PI / 2, 0.12, cell, tint2));
     }
     const wood = mergeGeometries([
-      cyl(0.2 * scale, 0.32 * scale, trunkH + 0.5, 0, 0, 0, trunkC, 8),
-      cyl(0.09, 0.13, 1.5, 0.4 * scale, trunkH - 0.6, 0.1, trunkC, 6),
-      cyl(0.08, 0.12, 1.3, -0.35 * scale, trunkH - 0.4, -0.2, trunkC, 6),
-      cyl(0.07, 0.1, 1.2, 0, trunkH - 0.3, 0.35 * scale, trunkC, 6),
+      cyl(0.22 * scale, 0.38 * scale, trunkH + 0.6, 0, 0, 0, trunkC, 9),
+      cyl(0.09, 0.14, 1.8, 0.44 * scale, trunkH - 0.7, 0.12, trunkC, 6),
+      cyl(0.08, 0.13, 1.6, -0.40 * scale, trunkH - 0.5, -0.22, trunkC, 6),
+      cyl(0.08, 0.11, 1.5, 0.08, trunkH - 0.4, 0.42 * scale, trunkC, 6),
     ], false)!;
     return { wood, leaf: leaves(cards) };
   };
   const pine = () => {
     const cards: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 3; i++) {
-      const y = 2.2 + i * 1.7, w = (4.4 - i * 1.0);
-      for (let k = 0; k < 2; k++) cards.push(leafCard(0, y + 1.0, 0, w, 3.6, (k / 2) * Math.PI, 0, 1, 0xffffff));
+    // Lush 4-tier broad conifer silhouette with 360-degree layered boughs
+    for (let i = 0; i < 4; i++) {
+      const y = 2.1 + i * 1.55;
+      const w = 5.4 - i * 0.95;
+      const h = 3.5 - i * 0.32;
+      for (let k = 0; k < 3; k++) cards.push(leafCard(0, y + 0.9, 0, w, h, (k / 3) * Math.PI + i * 0.35, 0.08, 1, 0xe8f5e4));
+      cards.push(leafCard(0, y + 0.55, 0, w * 0.84, w * 0.84, i * 0.6, -Math.PI / 2 + 0.22, 1, 0xd8ecd4));
     }
-    cards.push(leafCard(0, 7.4, 0, 2.2, 2.6, 0.4, 0, 1, 0xffffff));
-    return { wood: cyl(0.17, 0.27, 2.4, 0, 0, 0, trunkC, 7), leaf: leaves(cards) };
+    cards.push(leafCard(0, 8.2, 0, 2.4, 2.8, 0.4, 0, 1, 0xf2faee));
+    cards.push(leafCard(0, 8.2, 0, 2.4, 2.8, 1.97, 0, 1, 0xf2faee));
+    return { wood: cyl(0.18, 0.34, 3.2, 0, 0, 0, trunkC, 8), leaf: leaves(cards) };
   };
   const palm = () => {
     const cards: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      cards.push(leafCard(Math.cos(a) * 1.5, 6.6 + (i % 2) * 0.35, Math.sin(a) * 1.5, 4.6, 2.3, a + Math.PI / 2, 0.22, 2, 0xffffff));
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const droop = i % 2 === 0 ? 0.28 : 0.16;
+      cards.push(leafCard(Math.cos(a) * 1.75, 6.6 + (i % 2) * 0.42, Math.sin(a) * 1.75, 5.0, 2.5, a + Math.PI / 2, droop, 2, 0xf2f8ec));
     }
-    cards.push(leafCard(0, 7.2, 0, 3.2, 1.8, 0.2, -Math.PI / 2 + 0.2, 2, 0xffffff));
-    const trunkParts: THREE.BufferGeometry[] = [cyl(0.13, 0.27, 6.6, 0, 0, 0, 0x9a7a52, 8)];
-    for (let i = 0; i < 14; i++) trunkParts.push(cyl(0.26 - i * 0.004, 0.27 - i * 0.005, 0.2, 0, 0.5 + i * 0.46, 0, 0x8a6a45, 8));
+    cards.push(leafCard(0, 7.35, 0, 3.6, 2.1, 0.2, -Math.PI / 2 + 0.18, 2, 0xffffff));
+    const trunkParts: THREE.BufferGeometry[] = [cyl(0.15, 0.32, 6.8, 0, 0, 0, 0xa8865c, 9)];
+    for (let i = 0; i < 15; i++) {
+      const bend = Math.sin((i / 15) * Math.PI) * 0.24;
+      trunkParts.push(cyl(0.28 - i * 0.006, 0.30 - i * 0.006, 0.22, bend, 0.45 + i * 0.44, 0, 0x917049, 8));
+    }
     return { wood: mergeGeometries(trunkParts, false)!, leaf: leaves(cards) };
   };
   treeTpl = [broad(1, tint, 3.6), broad(0.86, 0xa8d6a0, 3.1), pine(), palm()];
@@ -238,7 +247,7 @@ export function addTree(c: BCtx, x: number, z: number, kind = -1, s = 1, collide
   const sc = s * c.rng.range(0.82, 1.22);
   const yaw = c.rng.range(0, 6.28);
   const gy = Math.max(0, groundHeight(x, z)) - 0.12;
-  c.b.add('prop', place(t[k].wood, x, gy, z, yaw, sc), c.chunk(x, z));
+  c.b.add('wood', place(t[k].wood, x, gy, z, yaw, sc), c.chunk(x, z));
   c.b.add('leaf', place(t[k].leaf, x, gy, z, yaw, sc), c.chunk(x, z));
   if (collide) c.world.addCircle(x, z, 0.4 * sc, gy + 7, 'tree');
   if (c.rng.chance(0.35)) addShrub(c, x + c.rng.range(-2, 2), z + c.rng.range(-2, 2), 0.7);
@@ -381,6 +390,23 @@ export function addBuilding(c: BCtx, o: BOpts) {
   const tint = o.tint ?? r.pick(TINTS[style]);
   const uOff = [0, 1, 2, 3].map(() => r.int(0, 7) / 8);
   c.b.add('f_' + style, walls(w, H, d, cx, y0, cz, tint, uOff), ch);
+  if (y0 === 0) {
+    // Dark recessed ground-contact shadow plinth anchoring every downtown building to the sidewalk
+    c.b.add('prop', box(w + 0.52, 0.36, d + 0.52, cx, 0.02, cz, 0x222830), ch);
+    // Architectural corner pilasters & mid-height cornice ledge on taller towers
+    if (floors >= 6 && style !== 'industrial') {
+      const pMat = style === 'glass' ? 'propMetal' : 'prop';
+      const pCol = style === 'glass' ? 0x9aa8b6 : style === 'brick' ? 0xc2b8aa : 0xd0cbc0;
+      for (const sx of [-w / 2, w / 2]) {
+        for (const sz of [-d / 2, d / 2]) {
+          c.b.add(pMat, box(0.68, H + 0.25, 0.68, cx + sx, 0.05, cz + sz, pCol), ch);
+        }
+      }
+      if (floors >= 10) {
+        c.b.add(pMat, box(w + 0.55, 0.45, d + 0.55, cx, Math.floor(floors * 0.55) * FLOOR_H, cz, pCol), ch);
+      }
+    }
+  }
   if (o.neonTrim && y0 === 0) {
     // Glowing Vice/Art-Deco architectural neon trim band
     c.b.add('emit', box(w + 0.5, 0.24, d + 0.5, cx, Math.min(H - 0.6, 4.7), cz, o.neonTrim), ch);

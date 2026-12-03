@@ -704,8 +704,8 @@ export class MapRenderer {
     }
     if (g.waypoint) list.push({ x: g.waypoint.x, z: g.waypoint.z, kind: 'waypoint' });
     if (g.finderOn) for (const pk of g.pickups) if (pk.kind === 'package' && !pk.taken && Math.hypot(pk.x - g.playerX, pk.z - g.playerZ) < 200) list.push({ x: pk.x, z: pk.z, kind: 'package' });
-    if (g.wanted > 0) for (const p of g.peds) if (p.kind === 'cop' && !p.dead) list.push({ x: p.x, z: p.z, kind: 'cop' });
-    if (g.wanted > 0) for (const v of g.vehicles) if (v.mode === 'police') list.push({ x: v.x, z: v.z, kind: 'cop' });
+    if (g.wanted > 0) for (const p of g.peds) if ((p.kind === 'cop' || p.kind === 'swat') && !p.dead) list.push({ x: p.x, z: p.z, kind: p.kind === 'swat' ? 'swat' : 'cop' });
+    if (g.wanted > 0) for (const v of g.vehicles) if (v.mode === 'police') list.push({ x: v.x, z: v.z, kind: v.tag === 'swat-van' ? 'swat' : 'cop' });
     for (const h of g.policeHelis) if (h.state.phase !== 'crashed') list.push({ x: h.state.x, z: h.state.z, kind: 'heli' });
     return list;
   }
@@ -733,6 +733,16 @@ export class MapRenderer {
     if (kind === 'cop') {
       d.fillStyle = Math.floor(t * 4) % 2 ? '#ff2a2a' : '#2a6aff';
       d.beginPath(); d.arc(0, 0, 3.5 * s, 0, 7); d.fill();
+      return;
+    }
+    if (kind === 'swat') {
+      d.fillStyle = Math.floor(t * 6) % 2 ? '#38bdf8' : '#f8fafc';
+      d.strokeStyle = '#0f172a';
+      d.lineWidth = 2.2;
+      d.beginPath();
+      d.moveTo(0, -5.2 * s); d.lineTo(4.6 * s, 0); d.lineTo(0, 5.2 * s); d.lineTo(-4.6 * s, 0);
+      d.closePath();
+      d.fill(); d.stroke();
       return;
     }
     if (kind === 'heli') {

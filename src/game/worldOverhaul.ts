@@ -13,7 +13,7 @@ import {
   VILLAGE_ZONES,
   terrainHeightAt,
 } from './config';
-import { box, cone, cyl, finish, flat, gable, place, sph } from './geo';
+import { box, cone, curbFrame, cyl, finish, flat, gable, place, sph } from './geo';
 import { BCtx, addLamp, addTree } from './buildings';
 
 function addGableRoof(
@@ -329,7 +329,7 @@ function buildExtraCities(c: BCtx, rng: Rng) {
     const gridMin = -2 * step;
     const gridMax = 2 * step;
 
-    // Horizontal & Vertical Avenues + Clean Intersections
+    // Horizontal & Vertical Avenues + Clean Intersections + Zebra Crosswalks
     for (let i = -2; i <= 2; i++) {
       const zLine = ec.cz + i * step;
       const xLine = ec.cx + i * step;
@@ -344,7 +344,15 @@ function buildExtraCities(c: BCtx, rng: Rng) {
       }
       for (let j = -2; j <= 2; j++) {
         const ix = ec.cx + j * step;
-        c.b.add('inter', flat(ix - roadHalf, zLine - roadHalf, ix + roadHalf, zLine + roadHalf, y0 + 0.05, (px, pz) => [(px - (ix - roadHalf)) / 19, (pz - (zLine - roadHalf)) / 19]), c.chunk(ix, zLine));
+        const iCh = c.chunk(ix, zLine);
+        c.b.add('inter', flat(ix - roadHalf, zLine - roadHalf, ix + roadHalf, zLine + roadHalf, y0 + 0.05, (px, pz) => [(px - (ix - roadHalf)) / 19, (pz - (zLine - roadHalf)) / 19]), iCh);
+        // Crisp pedestrian zebra crosswalks framing every interior intersection
+        if (Math.abs(i) < 2 && Math.abs(j) < 2) {
+          c.b.add('xwalk', flat(ix - roadHalf + 1.2, zLine - roadHalf - 3.0, ix + roadHalf - 1.2, zLine - roadHalf - 0.3, y0 + 0.07, (px, pz) => [(px - ix) / 3.2, (pz - zLine) / 2.6]), iCh);
+          c.b.add('xwalk', flat(ix - roadHalf + 1.2, zLine + roadHalf + 0.3, ix + roadHalf - 1.2, zLine + roadHalf + 3.0, y0 + 0.07, (px, pz) => [(px - ix) / 3.2, (pz - zLine) / 2.6]), iCh);
+          c.b.add('xwalk', flat(ix - roadHalf - 3.0, zLine - roadHalf + 1.2, ix - roadHalf - 0.3, zLine + roadHalf - 1.2, y0 + 0.07, (px, pz) => [(pz - zLine) / 3.2, (px - ix) / 2.6]), iCh);
+          c.b.add('xwalk', flat(ix + roadHalf + 0.3, zLine - roadHalf + 1.2, ix + roadHalf + 3.0, zLine + roadHalf - 1.2, y0 + 0.07, (px, pz) => [(pz - zLine) / 3.2, (px - ix) / 2.6]), iCh);
+        }
       }
     }
 
@@ -360,98 +368,187 @@ function buildExtraCities(c: BCtx, rng: Rng) {
 
     c.mapRects.push({ x0: ec.cx - 260, z0: ec.cz - 260, x1: ec.cx + 260, z1: ec.cz + 260, c: cityMapColor });
 
+    const portAwningCols = [0x1e5c52, 0x8f2d26, 0x1e4b6e, 0x3b4d5a];
+    const solaraAwningCols = [0x0d9488, 0xc2612b, 0xb45309, 0x1e6b78];
+
     // Populate all 16 City Blocks (bi, bj in 0..3) around the 5x5 grid
     for (let bi = 0; bi < 4; bi++) {
       for (let bj = 0; bj < 4; bj++) {
         const bx = ec.cx + (bi - 1.5) * step;
         const bz = ec.cz + (bj - 1.5) * step;
         const bCh = c.chunk(bx, bz);
-        const halfB = step * 0.5 - roadHalf - 1.5;
+        const halfB = step * 0.5 - roadHalf;
 
-        // Crisp sidewalk curb slab for each block
-        c.b.add('g_sidewalk', flat(bx - halfB, bz - halfB, bx + halfB, bz + halfB, y0 + 0.14, (px, pz) => [px / 4, pz / 4]), bCh);
+        // Crisp raised sidewalk slab + beveled stone perimeter curb frame flush with road edge
+        c.b.add('g_sidewalk', flat(bx - halfB, bz - halfB, bx + halfB, bz + halfB, y0 + 0.18, (px, pz) => [px / 4, pz / 4]), bCh);
+        c.b.add('conc', curbFrame(bx - halfB, bz - halfB, bx + halfB, bz + halfB, y0 - 0.04, y0 + 0.18, isPort ? 0xb4bcc2 : 0xd6c7b2), bCh);
 
-        // ---- CENTRAL CIVIC LANDMARK PLAZA (Block (1,1) & (2,1)) ----
+        // ---- CENTRAL CIVIC LANDMARK PLAZA (Block (1,1)) ----
         if (bi === 1 && bj === 1) {
           if (isPort) {
-            // PORT STIX BRICK CLOCKTOWER SQUARE
-            c.b.add('brickWall', box(14, 38, 14, bx, y0 + 0.14, bz, 0xd48e76), bCh);
-            c.b.add('prop', box(15.6, 1.4, 15.6, bx, y0 + 38.1, bz, 0xc8bfb0), bCh);
-            c.b.add('brickWall', box(10.5, 11, 10.5, bx, y0 + 39.5, bz, 0xc9826c), bCh);
-            c.b.add('emit', box(10.9, 5.2, 5.2, bx, y0 + 42.4, bz, 0xfef08a), bCh);
-            c.b.add('emit', box(5.2, 5.2, 10.9, bx, y0 + 42.4, bz, 0xfef08a), bCh);
-            c.b.add('propMetal', cone(7.4, 11.5, bx, y0 + 50.5, bz, 0x1e5c52, 4), bCh);
-            c.world.addBox(bx - 7.5, bx + 7.5, bz - 7.5, bz + 7.5, y0 + 62);
+            // PORT STIX BRICK CLOCKTOWER SQUARE with recessed stone plinth, corner buttresses, arched base & café tables
+            c.b.add('prop', box(15.6, 0.65, 15.6, bx, y0 + 0.16, bz, 0x262f36), bCh);
+            c.b.add('conc', box(14.8, 1.4, 14.8, bx, y0 + 0.45, bz, 0xc4beb2), bCh);
+            c.b.add('brickWall', box(13.8, 37, 13.8, bx, y0 + 1.8, bz, 0xd48e76), bCh);
+            // 4 Vertical Limestone Corner Pilasters & Belt Courses framing the clocktower shaft
+            for (const sx of [-6.95, 6.95]) {
+              for (const sz of [-6.95, 6.95]) {
+                c.b.add('prop', box(1.3, 37.6, 1.3, bx + sx, y0 + 1.6, bz + sz, 0xc8bfb0), bCh);
+              }
+            }
+            for (const bh of [14, 26, 38.6]) {
+              c.b.add('prop', box(15.4, 1.1, 15.4, bx, y0 + bh, bz, 0xc8bfb0), bCh);
+            }
+            c.b.add('brickWall', box(10.5, 11.2, 10.5, bx, y0 + 39.7, bz, 0xc9826c), bCh);
+            c.b.add('propMetal', box(10.9, 5.8, 5.8, bx, y0 + 42.2, bz, 0x1e293b), bCh);
+            c.b.add('propMetal', box(5.8, 5.8, 10.9, bx, y0 + 42.2, bz, 0x1e293b), bCh);
+            c.b.add('emit', box(11.1, 4.8, 4.8, bx, y0 + 42.7, bz, 0xfef08a), bCh);
+            c.b.add('emit', box(4.8, 4.8, 11.1, bx, y0 + 42.7, bz, 0xfef08a), bCh);
+            c.b.add('propMetal', cone(7.6, 11.8, bx, y0 + 50.9, bz, 0x1e5c52, 4), bCh);
+            c.b.add('propMetal', cyl(0.18, 0.34, 5.5, bx, y0 + 62.2, bz, 0xe2e8f0, 8), bCh);
+            c.world.addBox(bx - 7.8, bx + 7.8, bz - 7.8, bz + 7.8, y0 + 64);
             for (const [tx, tz] of [[-24, -24], [24, -24], [-24, 24], [24, 24]] as [number, number][]) {
-              addTree(c, bx + tx, bz + tz, 0, 1.15);
-              c.b.add('wood', box(3.4, 0.55, 0.9, bx + tx * 0.6, y0 + 0.15, bz + tz * 0.6, 0x865d38), bCh);
+              addTree(c, bx + tx, bz + tz, 0, 1.2);
+              c.b.add('wood', box(3.6, 0.48, 0.85, bx + tx * 0.62, y0 + 0.22, bz + tz * 0.62, 0x865d38), bCh);
+              c.b.add('propMetal', cyl(0.06, 0.06, 2.4, bx + tx * 0.42, y0 + 0.2, bz + tz * 0.42, 0x26323d, 6), bCh);
+              c.b.add('prop', cone(1.75, 0.55, bx + tx * 0.42, y0 + 2.45, bz + tz * 0.42, 0x1e5c52, 8), bCh);
             }
           } else {
-            // SOLARA CITY SUNBELT BOTANICAL FOUNTAIN PLAZA
-            c.b.add('prop', cyl(18, 19.5, 0.95, bx, y0 + 0.14, bz, 0xe6be8a, 20), bCh);
-            c.b.add('pool', cyl(16.2, 16.2, 0.45, bx, y0 + 0.72, bz, 0x14b8a6, 20), bCh);
-            c.b.add('prop', cyl(5.2, 6.8, 3.8, bx, y0 + 0.9, bz, 0xdca06a, 14), bCh);
-            c.b.add('emit', sph(2.8, bx, y0 + 6.4, bz, 0xfde047, 1, 1, 1, 12), bCh);
-            c.world.addCircle(bx, bz, 18.5, y0 + 8.5, 'solara_fountain');
+            // SOLARA CITY SUNBELT BOTANICAL FOUNTAIN PLAZA with stepped sandstone tiers, pergola shade & palms
+            c.b.add('prop', cyl(19.6, 20.6, 0.55, bx, y0 + 0.16, bz, 0x3b2c22, 24), bCh);
+            c.b.add('prop', cyl(18.2, 19.4, 0.95, bx, y0 + 0.32, bz, 0xe6be8a, 24), bCh);
+            c.b.add('pool', cyl(16.4, 16.4, 0.45, bx, y0 + 0.85, bz, 0x14b8a6, 24), bCh);
+            c.b.add('prop', cyl(5.6, 7.2, 3.8, bx, y0 + 1.0, bz, 0xdca06a, 16), bCh);
+            c.b.add('propMetal', cyl(3.4, 3.8, 0.55, bx, y0 + 4.8, bz, 0xc89642, 16), bCh);
+            c.b.add('emit', sph(2.8, bx, y0 + 6.9, bz, 0xfde047, 1, 1, 1, 14), bCh);
+            c.world.addCircle(bx, bz, 19.0, y0 + 9.0, 'solara_fountain');
             for (let p = 0; p < 8; p++) {
               const a = (p / 8) * Math.PI * 2;
-              addTree(c, bx + Math.cos(a) * 29, bz + Math.sin(a) * 29, 2, 1.35);
+              addTree(c, bx + Math.cos(a) * 29, bz + Math.sin(a) * 29, 3, 1.38);
+              c.b.add('wood', box(3.0, 0.48, 0.72, bx + Math.cos(a) * 22.5, y0 + 0.22, bz + Math.sin(a) * 22.5, 0x8f623c, -a), bCh);
             }
           }
           continue;
         }
 
-        // ---- 2 TO 3 BESPOKE SKYLINE TOWERS / BRICK LOFTS / ART-DECO MID-RISES PER BLOCK ----
+        // ---- 2 TO 3 BESPOKE ARCHITECTURALLY ARTICULATED TOWERS / LOFTS PER BLOCK ----
         const isCore = (bi === 1 || bi === 2) && (bj === 1 || bj === 2);
         const layouts: [number, number, number, number][] = isCore
-          ? [[-18, -14, 28, 32], [18, 12, 28, 34]]
-          : [[-19, -18, 28, 28], [19, -18, 26, 28], [0, 19, 54, 24]];
+          ? [[-18, -14, 27, 31], [18, 12, 27, 33]]
+          : [[-19, -18, 27, 27], [19, -18, 25, 27], [0, 19, 52, 23]];
 
         layouts.forEach(([ox, oz, w, d], lIdx) => {
           const tx = bx + ox, tz = bz + oz;
-          const floors = isCore ? rng.int(11, 21) : rng.int(4, 11);
+          const floors = isCore ? rng.int(11, 20) : rng.int(4, 11);
           const h = floors * 3.5;
 
+          // Recessed dark ground-contact AO shadow plinth anchoring every building firmly to the sidewalk!
+          c.b.add('prop', box(w + 0.85, 0.42, d + 0.85, tx, y0 + 0.16, tz, 0x1e252d), bCh);
+
           if (isPort) {
-            // PORT STIX: Authentic Kiln-Fired Brick Towers, Timber-Trimmed Harbor Lofts & Blue-Glass Maritime Skyscrapers
+            // PORT STIX: Authentic Kiln-Fired Brick Towers, Timber-Trimmed Harbor Lofts & Reflective Maritime Skyscrapers
             const useGlass = isCore && lIdx === 0;
             const useRawBrick = !useGlass && (bi + bj + lIdx) % 3 === 0;
             const mat = useGlass ? 'f_glass' : useRawBrick ? 'brickWall' : 'f_brick';
             const col = useGlass ? 0x9ec4d8 : useRawBrick ? 0xcf8972 : (lIdx % 2 ? 0xd99a84 : 0xc6826c);
+            const awnCol = portAwningCols[(bi + bj + lIdx) % portAwningCols.length];
 
-            c.b.add(mat, box(w, h, d, tx, y0 + 0.14, tz, col), bCh);
-            // Architectural stone cornice + brick penthouse setback + rooftop timber water tank
-            c.b.add('prop', box(w + 1.0, 0.85, d + 1.0, tx, y0 + 0.14 + h, tz, 0xc8bfb0), bCh);
-            if (floors >= 9) {
-              c.b.add(useGlass ? 'f_glass' : 'brickWall', box(w * 0.62, 6.2, d * 0.62, tx, y0 + 0.99 + h, tz, col), bCh);
-              if (useGlass) {
-                c.b.add('propMetal', cyl(0.25, 0.5, 11, tx, y0 + 7.2 + h, tz, 0xdce4ea, 8), bCh);
-              } else {
-                // Classic wooden rooftop water tower on brick harbor lofts!
-                c.b.add('wood', cyl(2.6, 2.6, 3.8, tx + w * 0.2, y0 + 2.8 + h, tz, 0x8a603b, 10), bCh);
-                c.b.add('prop', cone(2.9, 1.8, tx + w * 0.2, y0 + 6.6 + h, tz, 0x3b444c, 10), bCh);
+            // Main shaft
+            c.b.add(mat, box(w, h, d, tx, y0 + 0.32, tz, col), bCh);
+
+            // Ground-floor architectural timber/stone storefront arcade with recessed glass, warm interior glow & projecting fabric awnings!
+            c.b.add(useGlass ? 'propMetal' : 'woodSiding', box(w + 0.45, 4.0, d + 0.45, tx, y0 + 0.32, tz, useGlass ? 0x2c3a46 : 0x7a5436), bCh);
+            c.b.add('glass', box(w * 0.78, 2.75, d + 0.56, tx, y0 + 0.85, tz, 0x264d62), bCh);
+            c.b.add('glass', box(w + 0.56, 2.75, d * 0.72, tx, y0 + 0.85, tz, 0x264d62), bCh);
+            c.b.add('emit', box(w * 0.62, 0.55, d + 0.48, tx, y0 + 3.15, tz, 0xffe8b6), bCh);
+            // Projecting storefront awnings on front & back facades
+            c.b.add('prop', box(w * 0.82, 0.24, 1.9, tx, y0 + 3.85, tz + d / 2 + 0.85, awnCol), bCh);
+            c.b.add('prop', box(w * 0.82, 0.24, 1.9, tx, y0 + 3.85, tz - d / 2 - 0.85, awnCol), bCh);
+            // Storefront cornice ledge separating ground arcade from upper tower
+            c.b.add('prop', box(w + 1.1, 0.58, d + 1.1, tx, y0 + 4.25, tz, 0xc6bdb0), bCh);
+
+            // Vertical Architectural Corner Pilasters & Mid-Height Stone Stringcourses (breaks up box silhouettes!)
+            const pilCol = useGlass ? 0xcad4de : 0xc8bfb0;
+            const pilMat = useGlass ? 'propMetal' : 'prop';
+            for (const sx of [-w / 2, w / 2]) {
+              for (const sz of [-d / 2, d / 2]) {
+                c.b.add(pilMat, box(0.95, h + 0.3, 0.95, tx + sx, y0 + 0.32, tz + sz, pilCol), bCh);
               }
             }
-            // Ground-floor warm wood/glass storefront fascia
-            c.b.add('woodSiding', box(w + 0.35, 3.8, d + 0.35, tx, y0 + 0.14, tz, 0x7b5638), bCh);
-            c.b.add('glass', box(w * 0.72, 2.6, d + 0.45, tx, y0 + 0.6, tz, 0x2a5468), bCh);
+            if (floors >= 7) {
+              const midY = y0 + 0.32 + Math.floor(floors * 0.55) * 3.5;
+              c.b.add('prop', box(w + 0.75, 0.52, d + 0.75, tx, midY, tz, 0xc8bfb0), bCh);
+              // Projecting cast-iron harbor loft balconies on upper levels
+              for (const bFl of [Math.floor(floors * 0.45), Math.floor(floors * 0.75)]) {
+                const by = y0 + 0.32 + bFl * 3.5;
+                c.b.add('propMetal', box(w * 0.46, 0.18, 1.45, tx, by, tz + d / 2 + 0.68, 0x26323d), bCh);
+                c.b.add('propMetal', box(w * 0.46, 0.92, 0.08, tx, by + 0.18, tz + d / 2 + 1.36, 0x1e293b), bCh);
+              }
+            }
+
+            // Detailed Roofline: Deep Cornice + Parapet Coping + Mechanical Penthouse + HVAC Units / Timber Water Tank
+            c.b.add('prop', box(w + 1.25, 0.92, d + 1.25, tx, y0 + 0.32 + h, tz, 0xc8bfb0), bCh);
+            c.b.add('roof', box(w - 0.8, 0.25, d - 0.8, tx, y0 + 1.1 + h, tz, 0x4b5158), bCh);
+            // Rooftop HVAC chiller box with dark louver face
+            c.b.add('propMetal', box(4.4, 1.65, 3.6, tx - w * 0.22, y0 + 1.25 + h, tz - d * 0.16, 0x9aa4ae), bCh);
+            c.b.add('prop', box(3.8, 1.1, 0.18, tx - w * 0.22, y0 + 1.55 + h, tz - d * 0.16 + 1.82, 0x262f38), bCh);
+            if (floors >= 8) {
+              c.b.add(useGlass ? 'f_glass' : 'brickWall', box(w * 0.58, 5.8, d * 0.58, tx, y0 + 1.2 + h, tz, col), bCh);
+              c.b.add('prop', box(w * 0.62, 0.55, d * 0.62, tx, y0 + 7.0 + h, tz, 0xc8bfb0), bCh);
+              if (useGlass) {
+                c.b.add('propMetal', cyl(0.24, 0.52, 12.5, tx, y0 + 7.5 + h, tz, 0xdce4ea, 8), bCh);
+              } else {
+                // Classic wooden rooftop water tower on steel stilt legs
+                for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) {
+                  c.b.add('propMetal', cyl(0.14, 0.16, 2.6, tx + w * 0.2 + lx, y0 + 1.2 + h, tz + lz, 0x334155, 6), bCh);
+                }
+                c.b.add('wood', cyl(2.6, 2.6, 3.8, tx + w * 0.2, y0 + 3.6 + h, tz, 0x8a603b, 12), bCh);
+                c.b.add('propMetal', cyl(2.68, 2.68, 0.16, tx + w * 0.2, y0 + 4.5 + h, tz, 0x26323d, 12), bCh);
+                c.b.add('propMetal', cyl(2.68, 2.68, 0.16, tx + w * 0.2, y0 + 6.1 + h, tz, 0x26323d, 12), bCh);
+                c.b.add('prop', cone(2.95, 1.85, tx + w * 0.2, y0 + 7.4 + h, tz, 0x3b444c, 12), bCh);
+              }
+            }
           } else {
-            // SOLARA CITY: Desert-Modern Stepped Art-Deco Sandstone Towers, Solar Bronze Glass & Terracotta Mid-Rises
+            // SOLARA CITY: Sunbelt Stepped Art-Deco Sandstone Towers, Bronze Solar Glass & Shaded Brise-Soleil Balconies
             const useSolarGlass = isCore && lIdx === 1;
             const mat = useSolarGlass ? 'f_glass' : (bi + bj + lIdx) % 2 === 0 ? 'f_stone' : 'f_apartment';
             const col = useSolarGlass ? 0xe5c488 : lIdx % 2 === 0 ? 0xecd2ab : 0xe2b285;
+            const awnCol = solaraAwningCols[(bi + bj + lIdx) % solaraAwningCols.length];
 
-            c.b.add(mat, box(w, h, d, tx, y0 + 0.14, tz, col), bCh);
-            // Stepped Art-Deco Sunset Crown & Glowing Gold Trim Band
-            c.b.add('prop', box(w + 0.9, 0.9, d + 0.9, tx, y0 + 0.14 + h, tz, 0xd48e58), bCh);
-            if (floors >= 8) {
-              c.b.add('f_stone', box(w * 0.66, 7.0, d * 0.66, tx, y0 + 1.0 + h, tz, 0xf2dfc2), bCh);
-              c.b.add('emit', box(w * 0.68, 0.65, d * 0.68, tx, y0 + 7.5 + h, tz, 0xfbbf24), bCh);
-              c.b.add('prop', box(w * 0.36, 4.8, d * 0.36, tx, y0 + 8.15 + h, tz, 0xc87444), bCh);
+            // Main tower body
+            c.b.add(mat, box(w, h, d, tx, y0 + 0.32, tz, col), bCh);
+
+            // Sunbelt terracotta colonnade arcade podium with deep recessed turquoise/amber storefront glass & shade awnings
+            c.b.add('prop', box(w + 0.5, 4.0, d + 0.5, tx, y0 + 0.32, tz, 0xc97b4b), bCh);
+            c.b.add('glass', box(w * 0.80, 2.7, d + 0.62, tx, y0 + 0.85, tz, 0x14b8a6), bCh);
+            c.b.add('glass', box(w + 0.62, 2.7, d * 0.72, tx, y0 + 0.85, tz, 0x14b8a6), bCh);
+            c.b.add('emit', box(w * 0.64, 0.52, d + 0.54, tx, y0 + 3.15, tz, 0xfef08a), bCh);
+            c.b.add('prop', box(w * 0.82, 0.22, 2.1, tx, y0 + 3.85, tz + d / 2 + 0.95, awnCol), bCh);
+            c.b.add('prop', box(w * 0.82, 0.22, 2.1, tx, y0 + 3.85, tz - d / 2 - 0.95, awnCol), bCh);
+            c.b.add('prop', box(w + 1.2, 0.56, d + 1.2, tx, y0 + 4.25, tz, 0xe8cca0), bCh);
+
+            // Art-Deco Vertical Fluted Sandstone Fin Pilasters rising above the parapet!
+            for (const sx of [-w / 2, 0, w / 2]) {
+              c.b.add('prop', box(0.95, h + 1.8, 0.85, tx + sx, y0 + 0.32, tz + d / 2 + 0.18, 0xf0dac0), bCh);
+              c.b.add('prop', box(0.95, h + 1.8, 0.85, tx + sx, y0 + 0.32, tz - d / 2 - 0.18, 0xf0dac0), bCh);
             }
-            // Sunbelt terracotta colonnade podium with turquoise accent glass
-            c.b.add('prop', box(w + 0.4, 3.6, d + 0.4, tx, y0 + 0.14, tz, 0xc97b4b), bCh);
-            c.b.add('glass', box(w * 0.76, 2.5, d + 0.5, tx, y0 + 0.6, tz, 0x14b8a6), bCh);
+            // Projecting desert sun-shade brise-soleil ledges & bronze-railed terraces
+            for (let fl = 3; fl < floors; fl += 3) {
+              const fy = y0 + 0.32 + fl * 3.5;
+              c.b.add('prop', box(w + 0.95, 0.34, d + 0.95, tx, fy, tz, 0xdca06a), bCh);
+            }
+
+            // Stepped Art-Deco Ziggurat Sunset Crown, Glowing Gold Frieze & Bronze Spire
+            c.b.add('prop', box(w + 1.1, 0.95, d + 1.1, tx, y0 + 0.32 + h, tz, 0xd48e58), bCh);
+            c.b.add('roof', box(w - 0.8, 0.25, d - 0.8, tx, y0 + 1.15 + h, tz, 0x8b7d6b), bCh);
+            if (floors >= 7) {
+              c.b.add('f_stone', box(w * 0.64, 6.8, d * 0.64, tx, y0 + 1.2 + h, tz, 0xf2dfc2), bCh);
+              c.b.add('emit', box(w * 0.67, 0.62, d * 0.67, tx, y0 + 7.45 + h, tz, 0xfbbf24), bCh);
+              c.b.add('prop', box(w * 0.38, 4.6, d * 0.38, tx, y0 + 8.1 + h, tz, 0xc87444), bCh);
+              c.b.add('propMetal', cyl(0.20, 0.42, 8.5, tx, y0 + 12.6 + h, tz, 0xd4a24c, 8), bCh);
+            } else {
+              c.b.add('propMetal', box(4.2, 1.5, 3.4, tx + w * 0.18, y0 + 1.25 + h, tz, 0xb8a894), bCh);
+            }
           }
 
           c.world.addBox(tx - w / 2, tx + w / 2, tz - d / 2, tz + d / 2, y0 + h + 8);
@@ -481,11 +578,27 @@ function buildExtraCities(c: BCtx, rng: Rng) {
           }
         });
 
-        // Streetlamps & City Trees framing every block
-        addLamp(c, bx - halfB + 1.5, bz + halfB - 1.5, 1, -1);
-        addLamp(c, bx + halfB - 1.5, bz - halfB + 1.5, -1, 1);
-        addTree(c, bx - halfB + 4.5, bz - halfB + 4.5, isPort ? 0 : 2, 1.1);
-        addTree(c, bx + halfB - 4.5, bz + halfB - 4.5, isPort ? 0 : 2, 1.1);
+        // Rich Street-Level Furniture: Streetlamps, Corner Trees, Timber Benches, Cast-Iron Bollards & Sidewalk Café Umbrellas!
+        addLamp(c, bx - halfB + 1.8, bz + halfB - 1.8, 1, -1);
+        addLamp(c, bx + halfB - 1.8, bz - halfB + 1.8, -1, 1);
+        addTree(c, bx - halfB + 4.8, bz - halfB + 4.8, isPort ? 0 : 3, 1.15);
+        addTree(c, bx + halfB - 4.8, bz + halfB - 4.8, isPort ? 0 : 3, 1.15);
+        addTree(c, bx - halfB + 4.8, bz + halfB - 4.8, isPort ? 0 : 3, 1.0);
+        // Sidewalk benches & bollards along avenue frontage
+        c.b.add('wood', box(2.8, 0.45, 0.65, bx, y0 + 0.22, bz + halfB - 2.2, 0x865d38), bCh);
+        c.b.add('wood', box(2.8, 0.45, 0.65, bx, y0 + 0.22, bz - halfB + 2.2, 0x865d38), bCh);
+        for (const ox of [-10, 10]) {
+          c.b.add('propMetal', cyl(0.11, 0.12, 0.85, bx + ox, y0 + 0.18, bz + halfB - 1.4, 0x26323d, 6), bCh);
+          c.b.add('propMetal', cyl(0.11, 0.12, 0.85, bx + ox, y0 + 0.18, bz - halfB + 1.4, 0x26323d, 6), bCh);
+        }
+        // Corner fire hydrant + café patio sun umbrella on alternating blocks
+        c.b.add('prop', cyl(0.18, 0.22, 0.78, bx + halfB - 1.8, y0 + 0.18, bz + halfB - 6.0, 0xc8372d, 8), bCh);
+        if ((bi + bj) % 2 === 0) {
+          const ux = bx + halfB - 5.2, uz = bz - 4;
+          c.b.add('propMetal', cyl(0.05, 0.05, 2.35, ux, y0 + 0.2, uz, 0x26323d, 6), bCh);
+          c.b.add('wood', cyl(0.68, 0.68, 0.08, ux, y0 + 0.92, uz, 0x8d633b, 10), bCh);
+          c.b.add('prop', cone(1.65, 0.52, ux, y0 + 2.42, uz, isPort ? 0x1e5c52 : 0x0d9488, 8), bCh);
+        }
       }
     }
 

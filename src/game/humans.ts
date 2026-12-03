@@ -61,7 +61,7 @@ export interface Look extends FaceTraits {
   eyeColor?: number;
   beard?: boolean;
   glasses?: boolean;
-  hat?: 'cap' | 'police' | 'fedora' | 'beanie' | 'hardhat' | 'sunhat' | 'visor';
+  hat?: 'cap' | 'police' | 'swat' | 'fedora' | 'beanie' | 'hardhat' | 'sunhat' | 'visor';
   hatColor?: number;
   tie?: number;
   bag?: number;
@@ -188,6 +188,15 @@ export function copLook(r: Rng): Look {
     gender, skin: r.pick(SKINS), hair: r.pick(HAIRS), eyeColor: r.pick(EYES), hairStyle: 'crew',
     top: 0x1e3a6e, topStyle: 'uniform', bottom: 0x15233f, bottomStyle: 'jeans', shoe: 0x0b0b0b,
     build: r.range(1.0, 1.15), hat: 'police', hatColor: 0x14213d, glasses: r.chance(0.4), height: r.range(1.0, 1.08),
+    ...makeFaceTraits(r, gender),
+  };
+}
+export function swatLook(r: Rng): Look {
+  const gender = r.chance(0.14) ? 'f' : 'm';
+  return {
+    gender, skin: r.pick(SKINS), hair: 0x121418, eyeColor: r.pick(EYES), hairStyle: 'crew',
+    top: 0x151c26, topStyle: 'uniform', bottom: 0x11161f, bottomStyle: 'jeans', shoe: 0x090a0d,
+    build: r.range(1.12, 1.22), hat: 'swat', hatColor: 0x141a24, glasses: false, height: r.range(1.03, 1.11),
     ...makeFaceTraits(r, gender),
   };
 }
@@ -857,6 +866,17 @@ function buildFace(L: Look): FaceParts {
     hair.push(box(0.162, 0.013, 0.095, 0, hy + 0.1, 0.1, 0x0a0a0a));
     hair.push(box(0.03, 0.03, 0.01, 0, hy + 0.12, 0.108, 0xd9b84a));
     hair.push(cyl(0.108, 0.108, 0.012, 0, hy + 0.125, 0, tintOf(hatC, 1.3), 16));
+  } else if (L.hat === 'swat') {
+    // Kevlar PASGT tactical helmet + ballistic visor goggles + dark balaclava wrap + headset
+    hair.push(sph(1, 0, hy + 0.062, -0.008, hatC, 0.122, 0.095, 0.132, 16));
+    hair.push(box(0.185, 0.032, 0.065, 0, hy + 0.078, 0.095, 0x1c2430));
+    // Tinted ballistic visor across eyes
+    hair.push(box(0.156, 0.046, 0.028, 0, hy + 0.024, 0.108, 0x1b3348));
+    hair.push(box(0.164, 0.009, 0.032, 0, hy + 0.046, 0.106, 0x0d1117));
+    // Lower face balaclava & helmet side comms rail
+    hair.push(cyl(0.092, 0.088, 0.068, 0, hy - 0.032, 0.012, 0x12161d, 14));
+    hair.push(box(0.028, 0.055, 0.055, 0.112, hy + 0.012, -0.01, 0x252c36));
+    hair.push(box(0.028, 0.055, 0.055, -0.112, hy + 0.012, -0.01, 0x252c36));
   } else if (L.hat === 'fedora') {
     hair.push(cyl(0.168, 0.168, 0.012, 0, hy + 0.082, 0, hatC, 18));
     hair.push(cyl(0.09, 0.103, 0.1, 0, hy + 0.085, 0, hatC, 16));
@@ -910,10 +930,11 @@ function buildParts(L: Look): Parts {
       t.push(box(0.01, 0.2, 0.01, s * 0.06, 0.22, 0.155 * b, tintOf(top, 0.92)));
     }
   }
-  t.push(cyl(0.052, 0.058, 0.09, 0, 0.52, 0, skin, 14));
+  t.push(cyl(0.050, 0.056, 0.09, 0, 0.52, 0, skin, 14));
   const shoulderCol = L.topStyle === 'tank' ? skin : top;
-  t.push(sph(1, sw * 0.8, 0.455, 0, shoulderCol, 0.062 * b, 0.06, 0.058, 14));
-  t.push(sph(1, -sw * 0.8, 0.455, 0, shoulderCol, 0.062 * b, 0.06, 0.058, 14));
+  // Flush anatomical deltoid blend into torso (no protruding doll ball-joints)
+  t.push(sph(1, sw * 0.72, 0.452, 0, shoulderCol, 0.052 * b, 0.048, 0.048, 14));
+  t.push(sph(1, -sw * 0.72, 0.452, 0, shoulderCol, 0.052 * b, 0.048, 0.048, 14));
   for (let i = 0; i < 3; i++) t.push(box(0.014, 0.014, 0.01, 0, 0.41 - i * 0.06, 0.162 * b, tintOf(top, 1.35)));
   if (L.topStyle === 'tank') t.push(sph(1, 0, 0.49, 0.04, skin, 0.095 * b, 0.045, 0.065, 12));
   if (L.topStyle === 'hawaiian') {
@@ -946,10 +967,27 @@ function buildParts(L: Look): Parts {
     t.push(box(0.07, 0.012, 0.02, -0.1, 0.44, 0.155 * b, tintOf(top, 0.7)));
   }
   if (L.topStyle === 'uniform') {
-    t.push(box(0.05, 0.1, 0.07, -0.17 * b, -0.09, 0.02, 0x111111));
-    t.push(box(0.028, 0.028, 0.012, 0.07, 0.41, 0.175 * b, 0xd9b84a));
-    t.push(cyl(0.012, 0.012, 0.018, 0.145, 0.465, 0.04, 0xd9b84a, 8));
-    t.push(box(0.055, 0.09, 0.02, 0.055, 0.3, 0.168 * b, 0x1a1a1a));
+    if (L.hat === 'swat') {
+      // Heavy Kevlar SWAT plate carrier vest, MOLLE mag pouches, shoulder armor, comms antenna & SWAT chest/back patch
+      t.push(box(0.34 * b, 0.36, 0.28 * b, 0, 0.25, 0.0, 0x11161f));
+      // Front triple rifle magazine pouches + tactical utility belt
+      for (const mx of [-0.09, 0, 0.09]) {
+        t.push(box(0.058, 0.115, 0.052, mx * b, 0.15, 0.162 * b, 0x1d2430));
+      }
+      // Crisp white-silver SWAT chest & back identification bars
+      t.push(box(0.16, 0.044, 0.018, 0, 0.34, 0.156 * b, 0xe2e8f0));
+      t.push(box(0.22, 0.062, 0.018, 0, 0.32, -0.152 * b, 0xe2e8f0));
+      // Tactical shoulder armor pads & shoulder-mounted radio antenna
+      t.push(box(0.10, 0.06, 0.16, 0.165 * b, 0.44, 0.0, 0x1b222e));
+      t.push(box(0.10, 0.06, 0.16, -0.165 * b, 0.44, 0.0, 0x1b222e));
+      t.push(cyl(0.007, 0.009, 0.22, -0.13 * b, 0.48, -0.09, 0x14171c, 6));
+      t.push(box(0.06, 0.11, 0.075, -0.18 * b, -0.07, 0.02, 0x111111));
+    } else {
+      t.push(box(0.05, 0.1, 0.07, -0.17 * b, -0.09, 0.02, 0x111111));
+      t.push(box(0.028, 0.028, 0.012, 0.07, 0.41, 0.175 * b, 0xd9b84a));
+      t.push(cyl(0.012, 0.012, 0.018, 0.145, 0.465, 0.04, 0xd9b84a, 8));
+      t.push(box(0.055, 0.09, 0.02, 0.055, 0.3, 0.168 * b, 0x1a1a1a));
+    }
   }
   if (L.bag) {
     t.push(box(0.21, 0.26, 0.085, 0, 0.17, -0.16 * b, L.bag));
@@ -976,58 +1014,70 @@ function buildParts(L: Look): Parts {
   // ---- face
   const fp = buildFace(L);
   const h = fp.head, hair = fp.hair;
-  // ---- arms
+  // ---- arms (smoothly tapered upper/forearm anatomy with flush joints)
   const sleeve = L.topStyle === 'tee' || L.topStyle === 'hawaiian' ? 0.42 : L.topStyle === 'tank' ? 0 : 1;
   const ab = ab0(b);
   const ua: THREE.BufferGeometry[] = [];
   const skinArm = skin, clothArm = tintOf(top, 0.98);
-  if (sleeve >= 0.99) ua.push(capsule(0.051 * ab, 0.2, 0, 0.02, 0, clothArm));
-  else if (sleeve > 0) {
-    ua.push(capsule(0.054 * ab, 0.05, 0, 0.02, 0, clothArm));
-    ua.push(cyl(0.052 * ab, 0.052 * ab, 0.015, 0, -0.097, 0, tintOf(top, 0.82), 14));
-    ua.push(capsule(0.048 * ab, 0.15, 0, -0.09, 0, skinArm));
-  } else ua.push(capsule(0.049 * ab, 0.2, 0, 0.02, 0, skinArm));
-  ua.push(sph(0.048 * ab, 0, -0.285, 0, sleeve >= 0.99 ? clothArm : skinArm, 1, 1, 1, 12));
+  const elbowCol = sleeve >= 0.99 ? clothArm : skinArm;
+  if (sleeve >= 0.99) {
+    ua.push(cyl(0.052 * ab, 0.044 * ab, 0.275, 0, -0.275, 0, clothArm, 14));
+    ua.push(sph(0.049 * ab, 0, 0, 0, clothArm, 1, 0.92, 0.96, 12));
+  } else if (sleeve > 0) {
+    ua.push(cyl(0.055 * ab, 0.050 * ab, 0.12, 0, -0.115, 0, clothArm, 14));
+    ua.push(sph(0.051 * ab, 0, 0, 0, clothArm, 1, 0.92, 0.96, 12));
+    ua.push(cyl(0.051 * ab, 0.051 * ab, 0.014, 0, -0.118, 0, tintOf(top, 0.82), 14));
+    ua.push(cyl(0.047 * ab, 0.041 * ab, 0.165, 0, -0.275, 0, skinArm, 14));
+  } else {
+    ua.push(cyl(0.050 * ab, 0.042 * ab, 0.275, 0, -0.275, 0, skinArm, 14));
+    ua.push(sph(0.048 * ab, 0, 0, 0, skinArm, 1, 0.92, 0.96, 12));
+  }
+  ua.push(sph(0.041 * ab, 0, -0.278, 0, elbowCol, 1, 0.94, 0.95, 12));
   const fa: THREE.BufferGeometry[] = [];
   const armCol = sleeve >= 0.99 ? clothArm : skinArm;
-  fa.push(capsule(0.042 * ab, 0.16, 0, 0.01, 0, armCol));
-  fa.push(cyl(0.038 * ab, 0.038 * ab, 0.012, 0, -0.16, 0, L.topStyle === 'uniform' ? 0x111111 : 0x2a2a2a, 12));
-  if (L.topStyle !== 'uniform') fa.push(box(0.017, 0.017, 0.012, 0, -0.16, 0.038, 0xb9bdc4));
-  fa.push(sph(1, 0, -0.265, 0.006, skin, 0.031, 0.04, 0.028, 12));
-  fa.push(sph(1, 0, -0.29, 0.012, tintOf(skin, 0.97), 0.029, 0.02, 0.024, 10));
-  for (let i = 0; i < 4; i++) {
-    const fx = (i - 1.5) * 0.0145;
-    const L2 = 0.032 - Math.abs(i - 1.5) * 0.005;
-    fa.push(capsule(0.0068, L2, fx, -0.305, 0.014, skin));
+  fa.push(cyl(0.042 * ab, 0.032 * ab, 0.235, 0, -0.235, 0, armCol, 14));
+  fa.push(sph(0.039 * ab, 0, 0, 0, armCol, 1, 0.9, 0.94, 10));
+  if (sleeve >= 0.99) {
+    fa.push(cyl(0.035 * ab, 0.033 * ab, 0.018, 0, -0.228, 0, tintOf(top, 0.84), 12));
   }
-  fa.push(capsule(0.0072, 0.026, -0.027, -0.285, 0.024, skin));
-  // ---- legs
+  fa.push(cyl(0.034 * ab, 0.034 * ab, 0.012, 0, -0.225, 0, L.topStyle === 'uniform' ? 0x111111 : 0x2a2a2a, 12));
+  if (L.topStyle !== 'uniform') fa.push(box(0.016, 0.016, 0.011, 0, -0.225, 0.034, 0xb9bdc4));
+  fa.push(sph(1, 0, -0.265, 0.006, skin, 0.030, 0.038, 0.026, 12));
+  fa.push(sph(1, 0, -0.29, 0.012, tintOf(skin, 0.97), 0.028, 0.019, 0.023, 10));
+  for (let i = 0; i < 4; i++) {
+    const fx = (i - 1.5) * 0.014;
+    const L2 = 0.031 - Math.abs(i - 1.5) * 0.005;
+    fa.push(capsule(0.0065, L2, fx, -0.305, 0.014, skin));
+  }
+  fa.push(capsule(0.0070, 0.025, -0.026, -0.285, 0.023, skin));
+  // ---- legs (smooth tapered thighs & calves with seamless knee contour)
   const full = L.bottomStyle === 'jeans' || L.bottomStyle === 'suit';
   const th: THREE.BufferGeometry[] = [];
   const legCol = full ? bot : skin;
   if (full) {
-    th.push(capsule(0.086 * b, 0.28, 0, 0.03, 0, legCol));
-    th.push(box(0.012, 0.26, 0.012, 0, -0.18, 0.088, tintOf(bot, 0.82)));
-    th.push(box(0.06, 0.022, 0.08, 0, -0.18, 0.072, tintOf(bot, 0.78)));
+    th.push(cyl(0.086 * b, 0.065 * b, 0.415, 0, -0.415, 0, legCol, 16));
+    th.push(sph(0.082 * b, 0, 0, 0, legCol, 1, 0.85, 0.95, 14));
+    th.push(box(0.010, 0.28, 0.010, 0, -0.20, 0.078 * b, tintOf(bot, 0.82)));
   } else if (L.bottomStyle === 'shorts') {
-    th.push(capsule(0.09 * b, 0.12, 0, 0.03, 0, bot));
-    th.push(cyl(0.086 * b, 0.086 * b, 0.02, 0, -0.12, 0, tintOf(bot, 0.8), 16));
-    th.push(capsule(0.074 * b, 0.18, 0, -0.11, 0, skin));
+    th.push(cyl(0.090 * b, 0.078 * b, 0.20, 0, -0.20, 0, bot, 16));
+    th.push(sph(0.085 * b, 0, 0, 0, bot, 1, 0.85, 0.95, 14));
+    th.push(cyl(0.080 * b, 0.080 * b, 0.018, 0, -0.205, 0, tintOf(bot, 0.82), 16));
+    th.push(cyl(0.072 * b, 0.059 * b, 0.22, 0, -0.415, 0, skin, 16));
   } else {
-    th.push(capsule(0.082 * b, 0.28, 0, 0.03, 0, skin));
+    th.push(cyl(0.082 * b, 0.060 * b, 0.415, 0, -0.415, 0, skin, 16));
+    th.push(sph(0.078 * b, 0, 0, 0, skin, 1, 0.85, 0.95, 14));
   }
-  th.push(sph(1, 0, -0.285, 0.004, legCol, 0.062 * b, 0.066, 0.062 * b, 14));
-  th.push(sph(1, 0, -0.415, 0.004, legCol, 0.066 * b, 0.072, 0.066 * b, 12));
+  th.push(sph(1, 0, -0.412, 0.005, legCol, 0.058 * b, 0.056, 0.060 * b, 12));
   const sh: THREE.BufferGeometry[] = [];
-  sh.push(capsule(0.059 * b, 0.3, 0, 0.015, 0, legCol));
-  sh.push(sph(1, 0, -0.17, -0.012, full ? tintOf(bot, 1.03) : skin, 0.048 * b, 0.075, 0.045 * b, 12));
-  sh.push(cyl(0.043 * b, 0.04 * b, 0.05, 0, -0.27, 0, 0xe8e6e0, 12));
+  sh.push(cyl(0.061 * b, 0.042 * b, 0.345, 0, -0.345, 0, legCol, 16));
+  sh.push(sph(0.057 * b, 0, 0, 0, legCol, 1, 0.85, 0.95, 12));
+  sh.push(cyl(0.043 * b, 0.040 * b, 0.048, 0, -0.345, 0, full ? tintOf(bot, 0.9) : 0xe8e6e0, 12));
   const shC = L.shoe;
-  sh.push(sph(1, 0, -0.363, 0.025, shC, 0.049, 0.031, 0.095, 16));
-  sh.push(sph(1, 0, -0.372, 0.092, tintOf(shC, 1.1), 0.044, 0.026, 0.05, 14));
-  sh.push(box(0.092, 0.014, 0.2, 0, -0.387, 0.03, tintOf(shC, shC === 0xf5f5f5 ? 0.7 : 1.6)));
-  for (let i = 0; i < 3; i++) sh.push(box(0.05, 0.007, 0.01, 0, -0.35 + i * 0.001, 0.045 + i * 0.024, tintOf(shC, 0.55)));
-  sh.push(box(0.03, 0.045, 0.026, 0, -0.37, -0.05, tintOf(shC, 0.8)));
+  sh.push(sph(1, 0, -0.363, 0.025, shC, 0.048, 0.030, 0.096, 16));
+  sh.push(sph(1, 0, -0.372, 0.092, tintOf(shC, 1.08), 0.043, 0.024, 0.048, 14));
+  sh.push(box(0.090, 0.015, 0.20, 0, -0.388, 0.03, tintOf(shC, shC === 0xf5f5f5 ? 0.72 : 1.55)));
+  for (let i = 0; i < 3; i++) sh.push(box(0.048, 0.007, 0.01, 0, -0.35 + i * 0.001, 0.045 + i * 0.024, tintOf(shC, 0.55)));
+  sh.push(box(0.03, 0.044, 0.026, 0, -0.37, -0.05, tintOf(shC, 0.8)));
   return { torso: M(t), head: M([...h, ...hair]), upperArm: M(ua), foreArm: M(fa), thigh: M(th), shin: M(sh), sw, hw: 0.097 * b };
 }
 
@@ -1051,7 +1101,7 @@ function getContactShadowMat() {
     contactShadowMat = new THREE.MeshBasicMaterial({
       map: makeContactShadow(),
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.66,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -1245,6 +1295,7 @@ export function createHuman(L: Look): HumanRig {
   const mk = (g: THREE.BufferGeometry, parent: THREE.Object3D) => {
     const m = new THREE.Mesh(g, humanMat);
     m.castShadow = true;
+    m.receiveShadow = true;
     parent.add(m);
     meshes.push(m);
     return m;
@@ -1459,8 +1510,8 @@ export function upgradeHumanToGlb(
       for (const arm of [r.armL, r.armR]) {
         const ua = cloneHumanGlbPart('arm_u', sleeveHex, sleeveRough);
         if (ua) {
-          ua.position.set(arm === r.armL ? -0.012 * b : 0.012 * b, -0.004, 0);
-          ua.scale.set(b * (isFem ? 0.86 : 0.94), 1.04, b * 0.88);
+          ua.position.set(arm === r.armL ? -0.024 * b : 0.024 * b, -0.036, 0);
+          ua.scale.set(b * (isFem ? 0.84 : 0.90), 0.98, b * 0.84);
           arm.add(ua);
         }
       }
