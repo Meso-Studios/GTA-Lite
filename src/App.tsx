@@ -9,6 +9,7 @@ import { BOXING_TIERS } from './game/boxingMatch';
 import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
 import { OnlineOverlay } from './components/OnlineOverlay';
+import { TransitModal } from './components/TransitModal';
 import {
   DEFAULT_CAMERA_SETTINGS,
   DLSS_ORDER,
@@ -33,8 +34,8 @@ const CONTROLS: [string, string][] = [
   ['Left Click', 'Shoot · Punch · Rocket'],
   ['Right Click', 'Aim'],
   ['Tab', 'iFruit Smartphone'],
-  ['E', 'Services, Banks & Elevators'],
-  ['F', 'Cars, bikes, planes & doors'],
+  ['E', 'Transit, Services & Banks'],
+  ['F', 'Cars, Planes, Doors & Disembark'],
   ['Q / Z / Wheel', '15 weapons · Rudder'],
   ['1–0 / - / =', 'Quick weapon slots'],
   ['R / H', 'Radio station · Horn'],
@@ -1036,35 +1037,71 @@ export default function App() {
           </div>
         )}
 
+        {/* Active Public Transit Ride Banner (Live Bus / SkyTrain / Coastal Tour Boat) */}
+        {playing && hud.activeTransitRide && !hud.paused && !hud.mapOpen && !hud.transitModal && g && (
+          <div
+            data-testid="active-transit-banner"
+            className="pointer-events-auto absolute left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-emerald-400/50 bg-[#09131e] px-4 py-2 shadow-xl"
+          >
+            <div className="text-left">
+              <div className="text-[10px] font-black uppercase tracking-[0.22em] text-emerald-300">
+                ABOARD {hud.activeTransitRide.kind.toUpperCase()}
+              </div>
+              <div className="text-xs font-extrabold text-white">{hud.activeTransitRide.label}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => g.disembarkTransit()}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400"
+            >
+              Disembark (F)
+            </button>
+          </div>
+        )}
+
         {/* click to capture (desktop only) */}
-        {phase === 'playing' && hud && !hud.mobileMode && !hud.locked && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.serviceShop && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.online.chatOpen && !banner && !hud.scope && (
+        {phase === 'playing' && hud && !hud.mobileMode && !hud.locked && !hud.paused && !hud.mapOpen && !hud.phoneOpen && !hud.bankOpen && !hud.transitModal && !hud.serviceShop && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.online.chatOpen && !banner && !hud.scope && (
           <div className="pointer-events-auto absolute inset-x-0 bottom-4 flex justify-center">
             <div className="rounded-full bg-black/80 px-5 py-1.5 text-center text-[11px] tracking-wide border border-white/15">
               <span className="font-bold text-amber-300">CLICK TO CAPTURE MOUSE</span>
-              <span className="ml-2 text-white/70">O for Online · Tab for Phone · E for Services/Banks{hud.geminiNpcsEnabled ? ' · V to Talk to NPCs' : ''} · Esc for Settings</span>
+              <span className="ml-2 text-white/70">O for Online · Tab for Phone · E for Transit/Services/Banks{hud.geminiNpcsEnabled ? ' · V to Talk to NPCs' : ''} · Esc for Settings</span>
             </div>
           </div>
         )}
 
-        {/* Quick Phone Button */}
-        {playing && !hud.phoneOpen && !hud.paused && !hud.mapOpen && !hud.bankOpen && !hud.serviceShop && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.scope && !isMobileHud && (
-          <button
-            type="button"
-            aria-label="Open Smartphone"
-            data-testid="open-phone-btn"
-            onClick={() => g?.togglePhone(true)}
-            className={`pointer-events-auto absolute right-6 flex items-center gap-2 rounded-xl border border-white/20 bg-[#0d1422] px-3.5 py-2 text-xs font-extrabold tracking-wider text-white shadow-lg transition hover:border-amber-300 hover:bg-[#162138] ${
+        {/* Quick Transit & Phone Buttons */}
+        {playing && !hud.phoneOpen && !hud.paused && !hud.mapOpen && !hud.bankOpen && !hud.transitModal && !hud.serviceShop && !hud.geminiTalk && !hud.online.lobbyOpen && !hud.scope && !isMobileHud && (
+          <div
+            className={`pointer-events-auto absolute right-6 flex items-center gap-2 ${
               hud.speed !== null ? 'bottom-44' : 'bottom-8'
             }`}
           >
-            <span className="text-amber-300">PHONE</span>
-            <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/80">Tab</span>
-            {hud.phoneUnread > 0 && (
-              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-black text-white">
-                {hud.phoneUnread}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              aria-label="Open GTA STIX Transit and Tickets"
+              data-testid="open-transit-btn"
+              onClick={() => g?.openTransitModal(hud.nearbyTransitHub?.mode ?? 'bus', hud.nearbyTransitHub?.name ?? 'GTA STIX Transit & Ticket Terminal')}
+              className="flex items-center gap-2 rounded-xl border border-emerald-400/45 bg-[#0a181c] px-3.5 py-2 text-xs font-extrabold tracking-wider text-white shadow-lg transition hover:border-emerald-300 hover:bg-[#10262c]"
+            >
+              <span className="text-emerald-300">TRANSIT</span>
+              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200">$4+</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Open Smartphone"
+              data-testid="open-phone-btn"
+              onClick={() => g?.togglePhone(true)}
+              className="flex items-center gap-2 rounded-xl border border-white/20 bg-[#0d1422] px-3.5 py-2 text-xs font-extrabold tracking-wider text-white shadow-lg transition hover:border-amber-300 hover:bg-[#162138]"
+            >
+              <span className="text-amber-300">PHONE</span>
+              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/80">Tab</span>
+              {hud.phoneUnread > 0 && (
+                <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-black text-white">
+                  {hud.phoneUnread}
+                </span>
+              )}
+            </button>
+          </div>
         )}
 
         {hud && !isMobileHud && <div className="absolute bottom-1 right-2 text-[10px] text-white/45">{hud.fps} FPS · {hud.storeCount} STORES · {hud.randomEventsTotal} EVENTS</div>}
@@ -1095,6 +1132,9 @@ export default function App() {
 
       {/* ------------------------------------------------------------ NovaBank / ATM Modal */}
       {playing && hud.bankOpen && !hud.paused && g && <BankModal game={g} hud={hud} />}
+
+      {/* ------------------------------------------------------------ GTA STIX Public Transit, Trains, Flights & Tour Boats Modal */}
+      {playing && hud.transitModal && !hud.paused && g && <TransitModal game={g} hud={hud} />}
 
       {/* ------------------------------------------------------------ City Services, Grocery & Bike/Moto Showroom Modal */}
       {playing && hud.serviceShop && !hud.paused && g && <ServiceShopModal game={g} hud={hud} />}
@@ -1189,7 +1229,7 @@ export default function App() {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="gta-font text-4xl sm:text-5xl text-amber-300">PAUSED</div>
-                <div className="text-sm text-white/65">San Nova · {hud.district} · {hud.time} · {hud.trafficSummary} · {hud.storeCount} Stores</div>
+                <div className="text-sm text-white/65">GTA STIX · {hud.district} · {hud.time} · {hud.trafficSummary} · {hud.storeCount} Stores</div>
               </div>
               <div className="flex items-center gap-2.5">
                 <button
@@ -1734,11 +1774,11 @@ export default function App() {
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/45" />
           <div className="relative z-10 flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
             <div className="neon-flicker gta-font text-[clamp(58px,12vw,160px)] leading-none text-white drop-shadow-[0_0_30px_rgba(255,60,160,0.8)]" style={{ WebkitTextStroke: '3px #ff3da0' }}>
-              SAN NOVA
+              GTA STIX
             </div>
             <div className="mt-2 text-xs font-semibold tracking-[0.42em] text-cyan-200 sm:text-lg">15 MI × 15 MI COASTAL OPEN WORLD SANDBOX</div>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-bold tracking-[0.18em] text-white/90">
-              {['15-MILE COASTAL MAP', '3-RUNWAY AIRPORT & FLIGHTS', 'FORT NOVA MILITARY BASE', 'MOUNT NOVA & 2 PARKS', 'CATHEDRAL OF COMMERCE', 'ULTRA REALISM & DLSS 5', 'GTA iFRUIT & ATM', 'ANATOMICAL COMBAT'].map((f) => (
+              {['3 FULL CITIES & 4 TOWNS', 'GREEN-DOME BUS HQ & STOPS', 'ELEVATED SKYTRAIN LINES', 'BOOKABLE AIRPORT FLIGHTS', 'COASTAL TOUR BOATS', 'KILN BRICK & TIMBER PBR', 'CATHEDRAL OF COMMERCE', 'ULTRA REALISM & DLSS 5'].map((f) => (
                 <span key={f} className="rounded border border-white/25 bg-black/55 px-2.5 py-1">{f}</span>
               ))}
             </div>
@@ -1746,8 +1786,8 @@ export default function App() {
             {phase === 'loading' ? (
               <div className="mt-10 flex flex-col items-center gap-4">
                 <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-amber-300" />
-                <div className="gta-font text-xl tracking-widest text-amber-200">BUILDING SAN NOVA…</div>
-                <div className="text-xs text-white/75">Generating 328 stores, real-city transit & bridges, PBR microtextures, traffic & crowds</div>
+                <div className="gta-font text-xl tracking-widest text-amber-200">BUILDING GTA STIX…</div>
+                <div className="text-xs text-white/75">Generating 3 cities, 4 small towns, Green-Dome Bus HQ, SkyTrain lines, tour boats & brick/wood textures</div>
               </div>
             ) : (
               <>

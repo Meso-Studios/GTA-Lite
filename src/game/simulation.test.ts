@@ -13,6 +13,8 @@ import {
   SUBURBAN_ZONES,
   RURAL_GAS_STATIONS,
   BEACH_ZONES,
+  BUS_HQ_POS,
+  EXTRA_CITIES,
   FOREST_ZONES,
   FARM_ZONES,
   HILL_ZONES,
@@ -521,10 +523,10 @@ test('GTA-6 / Leonida store catalog has >300 unique storefronts across all 8 dis
   assert.equal(getStoreByIndex(idx).name, STORES[0].name);
 });
 
-test('San Nova International Airport terrain is flat, paved, and classified as airport district', () => {
+test('GTA STIX International Airport terrain is flat, paved, and classified as airport district', () => {
   assert.equal(terrainHeightAt(1500, -260), 0);
   assert.equal(surfaceAt(1500, -260), 'road');
-  assert.equal(districtNameAt(1500, -260), 'SAN NOVA INTL AIRPORT');
+  assert.equal(districtNameAt(1500, -260), 'GTA STIX INTL AIRPORT');
   assert.equal(sandFactorAt(1500, -260), 0);
 });
 
@@ -3216,6 +3218,104 @@ test('Residential neighborhoods build all 4 architectural archetypes and downtow
   assert.ok(emitBucketCount >= 1, 'Houses should mount warm glowing exterior wall sconces in emit buckets');
   assert.ok(b.buckets.size >= 8, 'Houses + pocket plaza should populate multiple material buckets');
 });
+
+import {
+  AIRPORT_FLIGHTS,
+  AIRPORT_TICKET_DESK,
+  BUS_ROUTES,
+  BUS_STOPS,
+  TOUR_BOAT_PIERS,
+  TOUR_BOAT_ROUTES,
+  TRAIN_LINES,
+  TRAIN_STATIONS,
+  isSafeTourBoatPoint,
+  nearestTransitHub,
+  polylineLoopLength,
+  purchaseTransitTicket,
+  samplePolylineLoop,
+} from './transitSystem';
+
+test('GTA STIX branding, two new cities (Port Stix & Solara City), and distinct small town zones sit on flat dry land', () => {
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.ok(html.includes('GTA STIX'), 'index.html must be branded as GTA STIX');
+
+  assert.equal(EXTRA_CITIES.length, 2, 'Expected 2 additional cities (Port Stix & Solara City)');
+  const names = EXTRA_CITIES.map((c) => c.name);
+  assert.ok(names.includes('PORT STIX') && names.includes('SOLARA CITY'));
+
+  for (const city of EXTRA_CITIES) {
+    assert.equal(isOceanAt(city.cx, city.cz), false, `${city.name} must be on dry land`);
+    assert.equal(terrainHeightAt(city.cx, city.cz), 0, `${city.name} must be flattened to y=0`);
+    assert.equal(districtNameAt(city.cx, city.cz), city.name);
+    const surf = surfaceAt(city.cx, city.cz);
+    assert.ok(surf === 'road' || surf === 'sidewalk', `${city.name} surface must be paved, got ${surf}`);
+  }
+
+  assert.equal(VILLAGE_ZONES.length, 4);
+  for (const v of VILLAGE_ZONES) {
+    assert.equal(isOceanAt(v.cx, v.cz), false, `${v.name} must be on dry land`);
+    assert.equal(terrainHeightAt(v.cx, v.cz), 0, `${v.name} must be flat`);
+  }
+});
+
+test('GTA STIX public transit: Green-Dome Bus HQ, bus routes, elevated train lines, commercial flights, and open-ocean tour boats', () => {
+  const hqHub = nearestTransitHub(BUS_HQ_POS.x, BUS_HQ_POS.z - 50, 34);
+  assert.ok(hqHub && hqHub.mode === 'bus' && hqHub.id === 'bus_hq', 'Bus HQ should register as nearest bus transit hub');
+
+  const airHub = nearestTransitHub(AIRPORT_TICKET_DESK.x, AIRPORT_TICKET_DESK.z, 34);
+  assert.ok(airHub && airHub.mode === 'flight', 'Airport departures desk should register as flight hub');
+
+  assert.ok(BUS_STOPS.length >= 12, 'Expected at least 12 bus stops across cities & towns');
+  assert.equal(BUS_ROUTES.length, 3);
+  for (const r of BUS_ROUTES) {
+    assert.ok(r.fare >= 4 && r.fare <= 10, `Bus route ${r.code} fare out of range: ${r.fare}`);
+    const len = polylineLoopLength(r.waypoints);
+    assert.ok(len > 1000, `Bus route ${r.code} loop too short: ${len}`);
+    const p = samplePolylineLoop(r.waypoints, len * 0.37);
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw));
+  }
+
+  assert.equal(TRAIN_LINES.length, 2);
+  assert.equal(TRAIN_STATIONS.length, 6);
+  for (const line of TRAIN_LINES) {
+    assert.ok(line.baseFare >= 10 && line.regionalFare > line.baseFare);
+    assert.ok(polylineLoopLength(line.waypoints) > 5000);
+  }
+
+  assert.equal(AIRPORT_FLIGHTS.length, 6);
+  for (const fl of AIRPORT_FLIGHTS) {
+    assert.ok(fl.price >= 80 && fl.price <= 250, `Unexpected flight price for ${fl.flightNo}: ${fl.price}`);
+    assert.equal(isOceanAt(fl.destX, fl.destZ), false, `Flight ${fl.flightNo} destination lands in ocean!`);
+  }
+
+  assert.equal(TOUR_BOAT_PIERS.length, 3);
+  assert.equal(TOUR_BOAT_ROUTES.length, 2);
+  for (const boatRoute of TOUR_BOAT_ROUTES) {
+    assert.ok(boatRoute.price >= 25 && boatRoute.price <= 60);
+    for (const wp of boatRoute.waypoints) {
+      assert.equal(isOceanAt(wp.x, wp.z), true, `Tour boat waypoint (${wp.x}, ${wp.z}) on ${boatRoute.id} is not in ocean!`);
+      assert.equal(isSafeTourBoatPoint(wp.x, wp.z), true, `Tour boat waypoint (${wp.x}, ${wp.z}) on ${boatRoute.id} is too close to land or island!`);
+    }
+  }
+
+  const cashPay = purchaseTransitTicket(50, 200, 14, 'cash');
+  assert.equal(cashPay.ok, true);
+  assert.equal(cashPay.cash, 36);
+  assert.equal(cashPay.card, 200);
+  assert.equal(cashPay.paidWith, 'cash');
+
+  const autoCardFallback = purchaseTransitTicket(10, 500, 115, 'auto');
+  assert.equal(autoCardFallback.ok, true);
+  assert.equal(autoCardFallback.cash, 10);
+  assert.equal(autoCardFallback.card, 385);
+  assert.equal(autoCardFallback.paidWith, 'card');
+
+  const broke = purchaseTransitTicket(5, 20, 95, 'auto');
+  assert.equal(broke.ok, false);
+  assert.equal(broke.paidWith, null);
+  assert.ok(broke.error && broke.error.length > 5);
+});
+
 
 
 

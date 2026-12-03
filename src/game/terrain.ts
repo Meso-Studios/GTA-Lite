@@ -118,19 +118,19 @@ export interface HighwayExitDef {
 }
 
 export const HIGHWAY_EXITS: readonly HighwayExitDef[] = [
-  { id: 'ex_airport',    exitNo: 'EXIT 12', label: 'SAN NOVA INTL AIRPORT · 3 RUNWAYS', route: 'I-95 E',   x: 1450,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
-  { id: 'ex_harbor_e',   exitNo: 'EXIT 18', label: 'EMERALD COVE · EAST BELTWAY',     route: 'I-95 E',   x: 5200,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
-  { id: 'ex_fort_nova',  exitNo: 'EXIT 24', label: 'FORT NOVA MILITARY BASE',         route: 'I-95 E',   x: 6260,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
-  { id: 'ex_farms',      exitNo: 'EXIT 31', label: 'REDBARN FARMS · SUNCREST',        route: 'I-105 N',  x: 0,     z: -1850, axis: 'z', rampDir: 1,  panelIdx: 0 },
-  { id: 'ex_belt_n',     exitNo: 'EXIT 42', label: 'I-405 BELTWAY · CAMPSITE',        route: 'I-105 N',  x: 0,     z: -5200, axis: 'z', rampDir: -1, panelIdx: 0 },
-  { id: 'ex_campsite',   exitNo: 'EXIT 45', label: 'WHISPERING PINES CAMPSITE',       route: 'I-405 W',  x: -2450, z: -5200, axis: 'x', rampDir: -1, panelIdx: 0 },
-  { id: 'ex_pinecrest',  exitNo: 'EXIT 51', label: 'PINECREST VILLAGE',               route: 'I-405 W',  x: -4600, z: -5200, axis: 'x', rampDir: 1,  panelIdx: 1 },
-  { id: 'ex_willowbrook',exitNo: 'EXIT 56', label: 'WILLOWBROOK VILLAGE',             route: 'I-405 E',  x: 4600,  z: -5200, axis: 'x', rampDir: 1,  panelIdx: 3 },
-  { id: 'ex_mount_nova', exitNo: 'EXIT 64', label: 'MOUNT NOVA SUMMIT OVERLOOK',      route: 'I-105 N',  x: 0,     z: -7800, axis: 'z', rampDir: 1,  panelIdx: 0 },
-  { id: 'ex_redwood_np', exitNo: 'EXIT 71', label: 'REDWOOD CREST NATIONAL PARK',     route: 'HWY 18 W', x: -5800, z: -7800, axis: 'x', rampDir: 1,  panelIdx: 1 },
-  { id: 'ex_emerald_np', exitNo: 'EXIT 77', label: 'EMERALD CANYON NATIONAL PARK',    route: 'HWY 18 E', x: 5800,  z: -7800, axis: 'x', rampDir: 1,  panelIdx: 3 },
-  { id: 'ex_mesa',       exitNo: 'EXIT 84', label: 'MESA SPRINGS VILLAGE',            route: 'I-95 W',   x: -7600, z: 0,     axis: 'x', rampDir: -1, panelIdx: 1 },
-  { id: 'ex_harbor_cov', exitNo: 'EXIT 92', label: 'HARBOR COVE VILLAGE · COAST',     route: 'SR-1 S',   x: -3800, z: 2200,  axis: 'x', rampDir: 1,  panelIdx: 2 },
+  { id: 'ex_airport',    exitNo: 'EXIT 12', label: 'GTA STIX INTL AIRPORT · 3 RUNWAYS', route: 'I-95 E',   x: 1450,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
+  { id: 'ex_harbor_e',   exitNo: 'EXIT 18', label: 'PORT STIX CITY · EAST BELTWAY',     route: 'I-95 E',   x: 5200,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
+  { id: 'ex_fort_nova',  exitNo: 'EXIT 24', label: 'FORT NOVA MILITARY BASE',           route: 'I-95 E',   x: 6260,  z: 0,     axis: 'x', rampDir: -1, panelIdx: 3 },
+  { id: 'ex_farms',      exitNo: 'EXIT 31', label: 'REDBARN FARMS · SUNCREST',          route: 'I-105 N',  x: 0,     z: -1850, axis: 'z', rampDir: 1,  panelIdx: 0 },
+  { id: 'ex_belt_n',     exitNo: 'EXIT 42', label: 'I-405 BELTWAY · CAMPSITE',          route: 'I-105 N',  x: 0,     z: -5200, axis: 'z', rampDir: -1, panelIdx: 0 },
+  { id: 'ex_campsite',   exitNo: 'EXIT 45', label: 'WHISPERING PINES CAMPSITE',         route: 'I-405 W',  x: -2450, z: -5200, axis: 'x', rampDir: -1, panelIdx: 0 },
+  { id: 'ex_pinecrest',  exitNo: 'EXIT 51', label: 'PINECREST VILLAGE',                 route: 'I-405 W',  x: -4600, z: -5200, axis: 'x', rampDir: 1,  panelIdx: 1 },
+  { id: 'ex_willowbrook',exitNo: 'EXIT 56', label: 'WILLOWBROOK VILLAGE',               route: 'I-405 E',  x: 4600,  z: -5200, axis: 'x', rampDir: 1,  panelIdx: 3 },
+  { id: 'ex_mount_nova', exitNo: 'EXIT 64', label: 'MOUNT NOVA SUMMIT OVERLOOK',        route: 'I-105 N',  x: 0,     z: -7800, axis: 'z', rampDir: 1,  panelIdx: 0 },
+  { id: 'ex_redwood_np', exitNo: 'EXIT 71', label: 'REDWOOD CREST NATIONAL PARK',       route: 'HWY 18 W', x: -5800, z: -7800, axis: 'x', rampDir: 1,  panelIdx: 1 },
+  { id: 'ex_emerald_np', exitNo: 'EXIT 77', label: 'EMERALD CANYON NATIONAL PARK',      route: 'HWY 18 E', x: 5800,  z: -7800, axis: 'x', rampDir: 1,  panelIdx: 3 },
+  { id: 'ex_mesa',       exitNo: 'EXIT 84', label: 'MESA SPRINGS VILLAGE',              route: 'I-95 W',   x: -7600, z: 0,     axis: 'x', rampDir: -1, panelIdx: 1 },
+  { id: 'ex_harbor_cov', exitNo: 'EXIT 92', label: 'HARBOR COVE · SOLARA CITY',         route: 'SR-1 S',   x: -3800, z: 2200,  axis: 'x', rampDir: 1,  panelIdx: 2 },
 ];
 
 export interface VillageZone {
@@ -150,6 +150,43 @@ export const VILLAGE_ZONES: readonly VillageZone[] = [
   { id: 'willowbrook',  name: 'WILLOWBROOK VILLAGE',  subtitle: 'Valley Farmstead Town',                cx: 4600,  cz: -4200, rx: 280, rz: 240, biome: 'valley' },
   { id: 'mesa_springs', name: 'MESA SPRINGS VILLAGE', subtitle: 'Red-Rock Desert Oasis Town',           cx: -7600, cz: -620,  rx: 270, rz: 230, biome: 'desert' },
 ];
+
+export interface ExtraCityZone {
+  id: 'port_stix' | 'solara_city';
+  name: string;
+  subtitle: string;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  theme: 'maritime_brick' | 'desert_modern';
+}
+
+export const EXTRA_CITIES: readonly ExtraCityZone[] = [
+  {
+    id: 'port_stix',
+    name: 'PORT STIX',
+    subtitle: 'Eastern Brick-Harbor & Skyline City',
+    cx: 4380,
+    cz: -480,
+    rx: 340,
+    rz: 320,
+    theme: 'maritime_brick',
+  },
+  {
+    id: 'solara_city',
+    name: 'SOLARA CITY',
+    subtitle: 'Western Sunbelt Art-Deco Metropolis',
+    cx: -3600,
+    cz: 1380,
+    rx: 340,
+    rz: 320,
+    theme: 'desert_modern',
+  },
+];
+
+/** Dedicated Downtown GTA STIX Metro Transit Bus Headquarters block (bi=5, bj=5). */
+export const BUS_HQ_POS = { x: 114, z: 114 } as const;
 
 export interface NationalParkZone {
   id: string;
@@ -258,6 +295,13 @@ export function isInSuburbanZone(x: number, z: number, pad = 0): SuburbanZone | 
 export function villageAt(x: number, z: number, pad = 0): VillageZone | null {
   for (const v of VILLAGE_ZONES) {
     if (Math.abs(x - v.cx) <= v.rx + pad && Math.abs(z - v.cz) <= v.rz + pad) return v;
+  }
+  return null;
+}
+
+export function extraCityAt(x: number, z: number, pad = 0): ExtraCityZone | null {
+  for (const ec of EXTRA_CITIES) {
+    if (Math.abs(x - ec.cx) <= ec.rx + pad && Math.abs(z - ec.cz) <= ec.rz + pad) return ec;
   }
   return null;
 }
@@ -763,6 +807,17 @@ export function terrainHeightAt(x: number, z: number): number {
   if (vilDist <= 0.1) return 0;
   const vilFlatten = smoothVal(0, 140, vilDist);
 
+  // Flatten cleanly under the 2 regional cities (Port Stix & Solara City)
+  let extraCityDist = 1e9;
+  for (const ec of EXTRA_CITIES) {
+    const ex = Math.max(0, Math.abs(x - ec.cx) - (ec.rx + 35));
+    const ez = Math.max(0, Math.abs(z - ec.cz) - (ec.rz + 35));
+    const d = Math.hypot(ex, ez);
+    if (d < extraCityDist) extraCityDist = d;
+  }
+  if (extraCityDist <= 0.1) return 0;
+  const extraCityFlatten = smoothVal(0, 170, extraCityDist);
+
   // Flatten cleanly under Whispering Pines Forest Campsite & National Park Visitor Plazas
   const campDist = Math.max(0, Math.hypot(x - CAMPSITE_ZONE.cx, z - CAMPSITE_ZONE.cz) - (CAMPSITE_ZONE.r - 20));
   const campFlatten = 0.12 + 0.88 * smoothVal(0, 140, campDist);
@@ -878,7 +933,7 @@ export function terrainHeightAt(x: number, z: number): number {
     h *= smoothVal(0, 210, Math.max(0, edgeDist));
   }
 
-  const landH = h * coreFade * hwFlatten * lmFlatten * apFlatten * mbFlatten * subFlatten * vilFlatten * gasFlatten * campFlatten * parkPlazaFlatten;
+  const landH = h * coreFade * hwFlatten * lmFlatten * apFlatten * mbFlatten * subFlatten * vilFlatten * extraCityFlatten * gasFlatten * campFlatten * parkPlazaFlatten;
   // Smooth shoreline ramp in the final 45m before water's edge so land never forms a hard cliff or floats over the sea
   const nearShore = Math.min(Math.max(0, distToSouthCoast), Math.max(0, edgeDist));
   if (nearShore < 48) {
@@ -923,6 +978,14 @@ export function surfaceAt(x: number, z: number, curY = 0): SurfaceType {
       if (Math.abs(x - cx) < CORE_BLOCK_HALF && Math.abs(z - cz) < CORE_BLOCK_HALF) return 'sidewalk';
       return 'road';
     }
+    return 'sidewalk';
+  }
+  // Regional cities (Port Stix & Solara City) paved grids
+  const ec = extraCityAt(x, z);
+  if (ec) {
+    const lx = ((x - (ec.cx - 270)) % 108 + 108) % 108;
+    const lz = ((z - (ec.cz - 270)) % 108 + 108) % 108;
+    if (lx < 11 || lx > 97 || lz < 11 || lz > 97) return 'road';
     return 'sidewalk';
   }
   // Small village paved main streets
@@ -1005,6 +1068,8 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
   }
   if (isInMilitaryBase(x, z, 30)) return MILITARY_BASE.name;
   if (isInCampsite(x, z, 40)) return CAMPSITE_ZONE.name;
+  const ec = extraCityAt(x, z, 40);
+  if (ec) return ec.name;
   const vil = villageAt(x, z, 45);
   if (vil) return vil.name;
   // Mount Nova high-altitude massif
@@ -1022,10 +1087,10 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
       if (h.axis === 'x' && Math.abs(z - h.fixed) <= hw && x >= h.a0 && x <= h.a1) return h.name;
       if (h.axis === 'z' && Math.abs(x - h.fixed) <= hw && z >= h.a0 && z <= h.a1) return h.name;
     }
-    return 'SAN NOVA INTERSTATE';
+    return 'GTA STIX INTERSTATE';
   }
   const ap = DECK.AIRPORT;
-  if (x >= ap.x0 - 40 && x <= ap.x1 + 40 && z >= ap.z0 - 40 && z <= ap.z1 + 50) return 'SAN NOVA INTL AIRPORT';
+  if (x >= ap.x0 - 40 && x <= ap.x1 + 40 && z >= ap.z0 - 40 && z <= ap.z1 + 50) return 'GTA STIX INTL AIRPORT';
   const isl = DECK.ISLAND;
   if (Math.hypot(x - isl.cx, z - isl.cz) < isl.r + 30) return 'NOVA KEYS RESORT ISLAND';
   for (const it of COASTAL_ISLETS) {
@@ -1038,15 +1103,15 @@ export function districtNameAt(x: number, z: number, curY = 0): string {
   const f = forestAt(x, z);
   if (f && !isOceanAt(x, z)) return f.name;
   if (x < -1050 && z >= -2600) return z > 1400 ? 'SOUTH COASTAL DUNES' : 'WEST GOLDEN DUNES';
-  if (z < -740) return 'SAN NOVA NORTHERN HIGHLANDS';
+  if (z < -740) return 'GTA STIX NORTHERN HIGHLANDS';
   if (x > 740) return 'EMERALD COAST & PENINSULA';
   if (z >= 360 && x <= 220) return 'OCEAN BEACH ART DECO';
   if (z >= 320 && x > 220) return 'VICE MARINA & DEEPWATER PORT';
   if (Math.abs(x) < 200 && Math.abs(z) < 200) return 'DOWNTOWN FINANCIAL CORE';
-  if (x <= -170 && z >= -180 && z < 360) return 'LITTLE HAVANA · CALLE NOVA';
+  if (x <= -170 && z >= -180 && z < 360) return 'LITTLE HAVANA · CALLE STIX';
   if (x >= 170 && z < 160 && z > -360) return 'WYNWOOD ARTS DISTRICT';
   if (z <= -220) return 'COASTAL HILLS MIDTOWN';
-  return 'SAN NOVA METRO';
+  return 'GTA STIX METRO';
 }
 
 export function groundHeightAt(x: number, z: number, curY = 0): number {

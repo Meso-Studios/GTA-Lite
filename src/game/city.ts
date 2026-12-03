@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BEACH_ZONES, BLOCK_HALF, CAMPSITE_ZONE, COASTAL_ISLETS, DECK, DISTRICTS, FARM_ZONES, FOREST_ZONES, HALF, INNER_HALF, MILITARY_BASE, MOUNT_NOVA, NATIONAL_PARKS, NB, OCEAN_WATER_Y, P, PARK_OFF, PIER_X, ROAD_W, RURAL_GAS_STATIONS, Rng,
-  SIDEWALK_Y, SUBURBAN_ZONES, VILLAGE_ZONES, WORLD_HALF, beachAt, blockCenter, coastlineZAt, farmAt, farmCropFieldAt, forestAt, groundHeight, isInCampsite, isInMilitaryBase, isInSuburbanZone, isOceanAt, isOnOuterHighway,
+  SIDEWALK_Y, SUBURBAN_ZONES, VILLAGE_ZONES, WORLD_HALF, beachAt, blockCenter, coastlineZAt, extraCityAt, farmAt, farmCropFieldAt, forestAt, groundHeight, isInCampsite, isInMilitaryBase, isInSuburbanZone, isOceanAt, isOnOuterHighway,
   nationalParkAt, nearestRuralGasStation, roadLine, shouldIncludeOceanQuad, signalState, signedCoastDistanceAt, surfaceAt, terrainHeightAt, villageAt,
 } from './config';
 import { Batcher, box, curbFrame, cyl, finish, flat, ringFlat, sph } from './geo';
@@ -25,6 +25,7 @@ import { buildRuralFarmsAndForestDetail } from './ruralFarms';
 import { buildWorldOverhaul } from './worldOverhaul';
 import { DepartingFlightManager } from './flightTraffic';
 import { buildCrestForests } from './crestForests';
+import { TransitFleetManager, buildBusHeadquarters, buildBusStops, buildTourBoatPiers, buildTrainNetwork } from './transit3d';
 
 export interface ParkingSpot { x: number; z: number; yaw: number; used: boolean; id: number; police?: boolean }
 export interface CityData {
@@ -38,6 +39,7 @@ export interface CityData {
   doors: Door[];
   rooms: Room[];
   flights: DepartingFlightManager['flights'];
+  transitFleet: TransitFleetManager;
   update(dt: number, time: number, camX?: number, camZ?: number, camY?: number, inInterior?: boolean): void;
   setNight(n: number): void;
   setAtmosphere(
@@ -110,6 +112,40 @@ export function buildCity(): CityData {
   mats.leaf.userData.cast = false;
   mats.emit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   mats.glass = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xbcd4e2, roughness: 0.16, metalness: 0.12, clearcoat: 0.22, clearcoatRoughness: 0.14, transparent: true, opacity: 0.34, envMapIntensity: 0.48 });
+  mats.greenDome = new THREE.MeshPhysicalMaterial({
+    vertexColors: true,
+    color: 0x10b981,
+    emissive: 0x064e3b,
+    emissiveIntensity: 0.28,
+    roughness: 0.14,
+    metalness: 0.18,
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.12,
+    transparent: true,
+    opacity: 0.76,
+    depthWrite: false,
+    envMapIntensity: 0.72,
+  });
+  const brickWallBump = T.makeBrickBump();
+  mats.brickWall = new THREE.MeshStandardMaterial({
+    map: T.makeBrickWall(),
+    bumpMap: brickWallBump,
+    bumpScale: 0.34,
+    vertexColors: true,
+    roughness: 0.90,
+    metalness: 0.02,
+    envMapIntensity: 0.18,
+  });
+  const timberSidingBump = T.makeTimberBump();
+  mats.woodSiding = new THREE.MeshStandardMaterial({
+    map: T.makeTimberSiding(),
+    bumpMap: timberSidingBump,
+    bumpScale: 0.28,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.0,
+    envMapIntensity: 0.18,
+  });
   const floorWoodBump = T.makeFloorboardsBump();
   const upholsteryTex = T.makeUpholstery();
   const upholsteryBump = T.makeUpholsteryBump();
@@ -190,7 +226,7 @@ export function buildCity(): CityData {
   const gAsph = new THREE.MeshStandardMaterial({ map: T.makeAsphaltLot(), vertexColors: true, roughness: 0.94, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.45, polygonOffsetUnits: 0.45 });
   const gGrass = new THREE.MeshStandardMaterial({ map: T.makeGrass(), vertexColors: true, roughness: 0.98, envMapIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: 0.4, polygonOffsetUnits: 0.4 });
   const gSand = new THREE.MeshStandardMaterial({ map: T.makeSand(), bumpMap: T.makeSandBump(), bumpScale: 0.16, vertexColors: true, roughness: 0.97, envMapIntensity: 0.14 });
-  const gWood = new THREE.MeshStandardMaterial({ map: T.makeWood(), vertexColors: true, roughness: 0.88, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.2, polygonOffsetUnits: 0.2 });
+  const gWood = new THREE.MeshStandardMaterial({ map: T.makeWood(), bumpMap: floorWoodBump, bumpScale: 0.14, vertexColors: true, roughness: 0.82, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: 0.2, polygonOffsetUnits: 0.2 });
   const runwayMat = new THREE.MeshStandardMaterial({ map: T.makeRunwayTexture(), bumpMap: T.makeRoadBump(), bumpScale: 0.08, vertexColors: true, roughness: 0.92, envMapIntensity: 0.18, polygonOffset: true, polygonOffsetFactor: -0.25, polygonOffsetUnits: -0.25 });
   for (const m of [gSidewalk, gConc, gAsph, gGrass, gSand, gWood, runwayMat]) m.userData.cast = false;
   Object.assign(mats, { g_sidewalk: gSidewalk, conc: gConc, g_asph: gAsph, g_grass: gGrass, g_sand: gSand, wood: gWood, runway: runwayMat });
@@ -857,6 +893,7 @@ export function buildCity(): CityData {
         case 'H': addHospital(ctx, bx, bz); break;
         case 'Q': addPolice(ctx, bx, bz); break;
         case 'B': addBank(ctx, bx, bz); break;
+        case 'U': buildBusHeadquarters(ctx, bx, bz); break;
         case 'L': addParkingGarage(ctx, bx, bz); break;
         case 'V': addCasino(ctx, bx, bz, bi === 5 ? 'ROYAL PALMS CASINO' : 'GOLDEN SANDS CASINO'); break;
         case 'A': addCarDealership(ctx, bx, bz, bi === 6 ? 'APEX MOTORS' : 'NOVA AUTO GALLERY'); break;
@@ -876,6 +913,11 @@ export function buildCity(): CityData {
 
   // ---------------------------------------------------------------- outer 10km landmarks, beach cabanas & desert outposts
   buildOuterLandmarks(ctx, rng);
+
+  // ---------------------------------------------------------------- public transit infrastructure (bus stops, train lines, tour boat piers)
+  buildBusStops(ctx);
+  buildTrainNetwork(ctx);
+  buildTourBoatPiers(ctx);
 
   // ---------------------------------------------------------------- elevated highways, 10km beltway, bridges, infrastructure
   buildInfrastructure(ctx);
@@ -1124,12 +1166,14 @@ export function buildCity(): CityData {
 
   const flightMgr = new DepartingFlightManager();
   group.add(flightMgr.group);
+  const transitFleet = new TransitFleetManager();
+  group.add(transitFleet.group);
 
   let grassUserVisible = true;
   let lastNight = -1;
   const city: CityData = {
     group, world, mapRects, places: ctx.places, props: ctx.props, parking, collect: ctx.collect, ocean,
-    doors: ctx.doors, rooms, flights: flightMgr.flights,
+    doors: ctx.doors, rooms, flights: flightMgr.flights, transitFleet,
     setNight(n: number) {
       if (Math.abs(n - lastNight) < 0.01) return;
       lastNight = n;
@@ -1255,9 +1299,11 @@ export function buildCity(): CityData {
       bulbs.visible = !cullOutdoor;
       pools.visible = !cullOutdoor && lastNight > 0.04;
       flightMgr.group.visible = !cullOutdoor;
+      transitFleet.group.visible = !cullOutdoor;
 
       if (!cullOutdoor) {
         flightMgr.update(dt, time);
+        transitFleet.update(dt, time);
         if (grassUserVisible) grassField.update(time);
         oceanMat.uniforms.uTime.value = time;
         let dirty = false;
@@ -1403,6 +1449,7 @@ function isClearNaturalSpot(x: number, z: number): boolean {
   if (isInSuburbanZone(x, z, 24)) return false;
   if (isInMilitaryBase(x, z, 55)) return false;
   if (isInCampsite(x, z, 40)) return false;
+  if (extraCityAt(x, z, 55)) return false;
   if (villageAt(x, z, 45)) return false;
   if (farmAt(x, z, 20)) return false;
   if (nearestRuralGasStation(x, z).dist < 78) return false;

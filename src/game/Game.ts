@@ -179,6 +179,19 @@ import {
   type OnlineKillEntry,
   type OnlinePlayerState,
 } from './onlineProtocol';
+import {
+  AIRPORT_FLIGHTS,
+  BUS_ROUTES,
+  BUS_STOPS,
+  TOUR_BOAT_PIERS,
+  TOUR_BOAT_ROUTES,
+  TRAIN_LINES,
+  TRAIN_STATIONS,
+  type TransitMode,
+  nearestTransitHub,
+  purchaseTransitTicket,
+} from './transitSystem';
+import type { ActiveTransitRide } from './transit3d';
 
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
 export const QUALITY: Record<QualityTier, Quality> = {
@@ -303,6 +316,9 @@ export interface HudState {
     finished: boolean;
     winner: 'player' | 'opponent' | 'draw' | null;
   } | null;
+  transitModal: { mode: TransitMode; hubName: string; hubId: string } | null;
+  activeTransitRide: { kind: 'bus' | 'train' | 'boat'; label: string } | null;
+  nearbyTransitHub: { mode: TransitMode; name: string; subtitle: string } | null;
 }
 export interface GameEvents {
   onHud(h: HudState): void;
@@ -427,6 +443,8 @@ export class Game {
   banking: BankingState = createBankingState(2500);
   bankOpen = false;
   bankModalInfo: { kind: 'bank' | 'atm'; id: string; name: string } | null = null;
+  transitModal: { mode: TransitMode; hubName: string; hubId: string } | null = null;
+  activeTransitRide: ActiveTransitRide | null = null;
   serviceShop: { kind: ServiceShopKind; name: string } | null = null;
   skydive: SkydiveState = createSkydiveState();
   private parachuteGroup: THREE.Group | null = null;
@@ -746,7 +764,7 @@ export class Game {
       streamPeds(this, 1);
       streamCrowds(this, 1);
     }
-    this.sayLater('Sal', 'Welcome to San Nova. Explore the 15-mile coastal region, Mount Nova, National Parks, or Fort Nova Airfield.', 7, 2);
+    this.sayLater('Sal', 'Welcome to GTA STIX. Explore Downtown, Port Stix, Solara City, the Green-Dome Bus HQ, SkyTrain lines, and Tour Boats.', 7, 2);
     this.audio.setStation(0);
     this.initOnlineMultiplayer();
     window.addEventListener('resize', this.onResize);
@@ -782,7 +800,7 @@ export class Game {
         this.onlineUnreadChat = 0;
         this.hour = data.worldHour;
         this.onlineSync.syncPlayers(data.players, data.selfId);
-        this.ev.onToast(`Connected to San Nova Online (${data.roomCode})`, 'good');
+        this.ev.onToast(`Connected to GTA STIX Online (${data.roomCode})`, 'good');
         this.pushOnlineState(true);
         this.emitHud(true);
       },
@@ -1111,6 +1129,7 @@ export class Game {
         if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
         if (this.phone.open) this.togglePhone(false);
         if (this.bankOpen) this.closeBankModal();
+        if (this.transitModal) this.closeTransitModal();
         if (this.serviceShop) this.closeServiceShop();
         if (this.elevatorOpen) this.closeElevatorPanel();
         if (this.onlineChatOpen) this.setOnlineChatOpen(false);
@@ -1120,22 +1139,22 @@ export class Game {
     }
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.serviceShop && !this.elevatorOpen && !this.onlineLobbyOpen && !this.onlineChatOpen) {
+    if (e.code === 'Tab' && this.state === 'playing' && !this.mapOpen && !this.serviceShop && !this.transitModal && !this.elevatorOpen && !this.onlineLobbyOpen && !this.onlineChatOpen) {
       if (this.geminiTalkPedId !== null) this.closeGeminiTalk();
       this.togglePhone();
       return;
     }
-    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineChatOpen) {
+    if (e.code === 'KeyO' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineChatOpen) {
       this.setOnlineLobbyOpen(!this.onlineLobbyOpen);
       return;
     }
-    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
+    if (e.code === 'KeyT' && this.state === 'playing' && this.onlineClient.connected && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.mapOpen) {
       e.preventDefault();
       this.setOnlineChatOpen(!this.onlineChatOpen);
       return;
     }
     // Quick Elevator Panel (G) and Floor Step ([ / ]) when inside a multi-floor building
-    if (this.state === 'playing' && this.interior?.room.elevatorPos && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
+    if (this.state === 'playing' && this.interior?.room.elevatorPos && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
       if (e.code === 'KeyG') {
         if (this.elevatorOpen) this.closeElevatorPanel();
         else this.openElevatorPanel();
@@ -1151,7 +1170,7 @@ export class Game {
     }
     this.input.keys.add(e.code);
     this.input.pressed.add(e.code);
-    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
+    if (this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen && !this.mapOpen) {
       if (e.code === 'KeyB') {
         this.cycleCameraShoulder();
         return;
@@ -1160,17 +1179,18 @@ export class Game {
         this.cycleCameraView();
         return;
       }
-      if ((e.code === 'KeyX' || e.code === 'AltLeft') && !this.player.vehicle && this.player.alive) {
+      if ((e.code === 'KeyX' || e.code === 'AltLeft') && !this.player.vehicle && !this.activeTransitRide && this.player.alive) {
         this.performCombatRoll();
         return;
       }
     }
-    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.boxingModalOpen && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
+    if (e.code === 'KeyM' && this.state === 'playing' && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.boxingModalOpen && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) { this.setMapOpen(!this.mapOpen); return; }
     if (e.code === 'Escape' && this.onlineChatOpen) { this.setOnlineChatOpen(false); return; }
     if (e.code === 'Escape' && this.onlineLobbyOpen) { this.setOnlineLobbyOpen(false); return; }
     if (e.code === 'Escape' && this.geminiTalkPedId !== null) { this.closeGeminiTalk(); return; }
     if (e.code === 'Escape' && this.phone.open) { this.togglePhone(false); return; }
     if (e.code === 'Escape' && this.bankOpen) { this.closeBankModal(); return; }
+    if (e.code === 'Escape' && this.transitModal) { this.closeTransitModal(); return; }
     if (e.code === 'Escape' && this.serviceShop) { this.closeServiceShop(); return; }
     if (e.code === 'Escape' && this.boxingModalOpen) { this.closeBoxingModal(); return; }
     if (e.code === 'Escape' && this.isBoxingMatchActive()) { this.stopBoxingMatch('Stepped out of the boxing ring.'); return; }
@@ -1184,7 +1204,7 @@ export class Game {
     if (this.input.locked) { this.input.dx += e.movementX; this.input.dy += e.movementY; }
   };
   onMouseDown = (e: MouseEvent) => {
-    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.phone.open || this.bankOpen || this.transitModal || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (e.button === 0) this.input.fire = true;
     if (e.button === 2) this.input.aim = true;
   };
@@ -1193,7 +1213,7 @@ export class Game {
     if (e.button === 2) this.input.aim = false;
   };
   onWheel = (e: WheelEvent) => {
-    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.state !== 'playing' || this.player.vehicle || this.phone.open || this.bankOpen || this.transitModal || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.scope) {
       this.scopeZoom = e.deltaY < 0 ? 8 : 4;
       this.audio.beep(this.scopeZoom === 8 ? 1020 : 760, 0.05);
@@ -1207,12 +1227,12 @@ export class Game {
     const locked = document.pointerLockElement === this.renderer.domElement;
     this.input.locked = locked;
     this.ev.onLock(locked);
-    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.boxingModalOpen && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
+    if (wasLocked && !locked && this.state === 'playing' && this.running && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.boxingModalOpen && !this.elevatorOpen && this.geminiTalkPedId === null && !this.onlineLobbyOpen && !this.onlineChatOpen) this.setPaused(true);
   };
   onLockError = () => { this.lockFailed = true; };
   onCanvasClick = () => {
     this.audio.init();
-    if (this.mobileMode || this.phone.open || this.bankOpen || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
+    if (this.mobileMode || this.phone.open || this.bankOpen || this.transitModal || this.serviceShop || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen) return;
     if (this.state === 'playing' && !this.input.locked) this.requestLock();
   };
   onResize = () => {
@@ -1817,10 +1837,206 @@ export class Game {
   closeBankModal() {
     if (!this.bankOpen) return;
     this.bankOpen = false;
-    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.serviceShop) {
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.serviceShop && !this.transitModal) {
       this.requestLock();
     }
     this.emitHud(true);
+  }
+
+  // =============================================================== GTA STIX Public Transit, Flights, Trains & Tour Boats API
+  openTransitModal(mode: TransitMode = 'bus', hubName = 'GTA STIX Transit & Ticket Terminal', hubId = 'bus_hq') {
+    this.transitModal = { mode, hubName, hubId };
+    this.phone.open = false;
+    this.bankOpen = false;
+    this.serviceShop = null;
+    this.elevatorOpen = false;
+    this.input.fire = false;
+    this.input.aim = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.audio.beep(660, 0.06);
+    this.emitHud(true);
+  }
+  closeTransitModal() {
+    if (!this.transitModal) return;
+    this.transitModal = null;
+    if (this.state === 'playing' && !this.mobileMode && !this.mapOpen && !this.phone.open && !this.bankOpen && !this.serviceShop) {
+      this.requestLock();
+    }
+    this.emitHud(true);
+  }
+  purchaseAndUseBus(routeId: string, destStopId: string, rideLive: boolean, payMethod: 'cash' | 'card' | 'auto' = 'auto'): { ok: boolean; message: string } {
+    const route = BUS_ROUTES.find((r) => r.id === routeId) ?? BUS_ROUTES[0];
+    const stop = BUS_STOPS.find((s) => s.id === destStopId) ?? BUS_STOPS[0];
+    const pay = purchaseTransitTicket(this.player.money, this.banking.bankBalance, route.fare, payMethod);
+    if (!pay.ok) {
+      this.audio.beep(210, 0.1);
+      return { ok: false, message: pay.error ?? 'Insufficient funds for bus fare.' };
+    }
+    this.player.money = pay.cash;
+    this.banking.bankBalance = pay.card;
+    this.audio.cash();
+    this.transitModal = null;
+    if (this.interior) this.exitInterior();
+    if (this.player.vehicle) this.exitVehicle();
+    if (rideLive) {
+      this.activeTransitRide = {
+        kind: 'bus',
+        routeId: route.id,
+        unitIndex: 0,
+        label: `BUS ${route.code} · ${route.name}`,
+        exitX: stop.x,
+        exitZ: stop.z + 3,
+      };
+      this.player.rig.root.visible = false;
+      this.syncActiveTransitRide(true);
+      const msg = `Boarded Bus ${route.code} (-$${route.fare} via ${pay.paidWith}). Press F anytime to disembark.`;
+      this.ev.onToast(msg, 'good');
+      this.emitHud(true);
+      return { ok: true, message: msg };
+    }
+    this.activeTransitRide = null;
+    this.player.rig.root.visible = true;
+    this.teleport(stop.x, stop.z + 3, stop.yaw);
+    const msg = `Arrived at ${stop.name} via Bus ${route.code} (-$${route.fare} via ${pay.paidWith}).`;
+    this.ev.onToast(msg, 'good');
+    this.emitHud(true);
+    return { ok: true, message: msg };
+  }
+  purchaseAndUseTrain(lineId: string, destStationId: string, rideLive: boolean, payMethod: 'cash' | 'card' | 'auto' = 'auto'): { ok: boolean; message: string } {
+    const line = TRAIN_LINES.find((l) => l.id === lineId) ?? TRAIN_LINES[0];
+    const st = TRAIN_STATIONS.find((s) => s.id === destStationId) ?? TRAIN_STATIONS[0];
+    const isRegional = !rideLive && st.id !== 'rail_central' && st.id !== 'rail_airport';
+    const fare = isRegional ? line.regionalFare : line.baseFare;
+    const pay = purchaseTransitTicket(this.player.money, this.banking.bankBalance, fare, payMethod);
+    if (!pay.ok) {
+      this.audio.beep(210, 0.1);
+      return { ok: false, message: pay.error ?? 'Insufficient funds for train ticket.' };
+    }
+    this.player.money = pay.cash;
+    this.banking.bankBalance = pay.card;
+    this.audio.cash();
+    this.transitModal = null;
+    if (this.interior) this.exitInterior();
+    if (this.player.vehicle) this.exitVehicle();
+    if (rideLive) {
+      this.activeTransitRide = {
+        kind: 'train',
+        routeId: line.id,
+        unitIndex: 0,
+        label: `${line.code} · ${line.name}`,
+        exitX: st.x,
+        exitZ: st.z + 12,
+      };
+      this.player.rig.root.visible = false;
+      this.syncActiveTransitRide(true);
+      const msg = `Boarded ${line.name} (-$${fare} via ${pay.paidWith}). Press F to disembark at station.`;
+      this.ev.onToast(msg, 'good');
+      this.emitHud(true);
+      return { ok: true, message: msg };
+    }
+    this.activeTransitRide = null;
+    this.player.rig.root.visible = true;
+    this.teleport(st.x, st.z + 12, st.yaw);
+    const msg = `SkyTrain arrived at ${st.name} (-$${fare} via ${pay.paidWith}).`;
+    this.ev.onToast(msg, 'good');
+    this.emitHud(true);
+    return { ok: true, message: msg };
+  }
+  bookAirportFlight(flightId: string, payMethod: 'cash' | 'card' | 'auto' = 'auto'): { ok: boolean; message: string } {
+    const fl = AIRPORT_FLIGHTS.find((f) => f.id === flightId);
+    if (!fl) return { ok: false, message: 'Flight unavailable.' };
+    const pay = purchaseTransitTicket(this.player.money, this.banking.bankBalance, fl.price, payMethod);
+    if (!pay.ok) {
+      this.audio.beep(210, 0.1);
+      return { ok: false, message: pay.error ?? 'Insufficient funds for airfare.' };
+    }
+    this.player.money = pay.cash;
+    this.banking.bankBalance = pay.card;
+    this.audio.missionPass();
+    this.transitModal = null;
+    this.activeTransitRide = null;
+    this.player.rig.root.visible = true;
+    this.teleport(fl.destX, fl.destZ, fl.destYaw);
+    const msg = `Landed at ${fl.destination} aboard ${fl.airline} ${fl.flightNo} (-$${fl.price} via ${pay.paidWith}).`;
+    this.ev.onToast(msg, 'good');
+    this.emitHud(true);
+    return { ok: true, message: msg };
+  }
+  purchaseTourBoatTicket(routeId: string, rideLive: boolean, payMethod: 'cash' | 'card' | 'auto' = 'auto', pierId?: string): { ok: boolean; message: string } {
+    const route = TOUR_BOAT_ROUTES.find((r) => r.id === routeId) ?? TOUR_BOAT_ROUTES[0];
+    const pier = TOUR_BOAT_PIERS.find((p) => p.id === (pierId ?? route.pierId)) ?? TOUR_BOAT_PIERS[0];
+    if (!rideLive) {
+      this.transitModal = null;
+      this.activeTransitRide = null;
+      this.player.rig.root.visible = true;
+      this.teleport(pier.x, pier.z - 6, pier.yaw);
+      const msg = `Arrived at ${pier.name}. Press E to board a coastal tour boat!`;
+      this.ev.onToast(msg, 'info');
+      this.emitHud(true);
+      return { ok: true, message: msg };
+    }
+    const pay = purchaseTransitTicket(this.player.money, this.banking.bankBalance, route.price, payMethod);
+    if (!pay.ok) {
+      this.audio.beep(210, 0.1);
+      return { ok: false, message: pay.error ?? 'Insufficient funds for tour boat ticket.' };
+    }
+    this.player.money = pay.cash;
+    this.banking.bankBalance = pay.card;
+    this.audio.cash();
+    this.transitModal = null;
+    if (this.interior) this.exitInterior();
+    if (this.player.vehicle) this.exitVehicle();
+    this.activeTransitRide = {
+      kind: 'boat',
+      routeId: route.id,
+      unitIndex: 0,
+      label: route.name,
+      exitX: pier.x,
+      exitZ: pier.z - 6,
+    };
+    this.player.rig.root.visible = false;
+    this.syncActiveTransitRide(true);
+    const msg = `Cruising aboard ${route.name} (-$${route.price} via ${pay.paidWith}). Press F to return to pier.`;
+    this.ev.onToast(msg, 'good');
+    this.emitHud(true);
+    return { ok: true, message: msg };
+  }
+  disembarkTransit() {
+    if (!this.activeTransitRide) return;
+    const ride = this.activeTransitRide;
+    this.activeTransitRide = null;
+    this.player.rig.root.visible = true;
+    if (ride.kind === 'boat' || ride.kind === 'train') {
+      this.teleport(ride.exitX, ride.exitZ, 0);
+    } else {
+      const gx = this.player.x + Math.cos(this.player.yaw) * 3.8;
+      const gz = this.player.z - Math.sin(this.player.yaw) * 3.8;
+      this.teleport(gx, gz, this.player.yaw);
+    }
+    this.audio.beep(520, 0.08);
+    this.ev.onToast(`Disembarked from ${ride.label}.`, 'info');
+    this.emitHud(true);
+  }
+  private syncActiveTransitRide(snapCam: boolean) {
+    if (!this.activeTransitRide) return;
+    const pose = this.city.transitFleet.getRidePose(this.activeTransitRide);
+    if (!pose) return;
+    const p = this.player;
+    p.x = pose.x;
+    p.y = pose.y;
+    p.z = pose.z;
+    p.yaw = pose.yaw;
+    p.vx = 0; p.vy = 0; p.vz = 0;
+    p.move.y = pose.y;
+    p.rig.root.position.set(p.x, p.y, p.z);
+    p.rig.root.rotation.y = p.yaw;
+    p.rig.root.visible = this.activeTransitRide.kind === 'boat';
+    if (snapCam) {
+      this.camYaw = pose.yaw;
+      this.camPitch = 0.24;
+      this.updateCamera(0.016, true);
+      this.city.update(0, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, false);
+    }
   }
 
   // =============================================================== City Services, Groceries, Bike/Moto Showroom & Elevator API
@@ -2669,6 +2885,7 @@ export class Game {
     p.rig.root.position.set(p.x, p.y, p.z);
     for (let i = 0; i < 6; i++) streamCrowds(this, 1);
     this.updateCamera(0.016, true);
+    this.city.update(0, this.time, this.camera.position.x, this.camera.position.z, this.camera.position.y, Boolean(this.interior));
     this.emitHud(true);
   }
 
@@ -3257,12 +3474,12 @@ export class Game {
     if (this.speedBoostT > 0) this.speedBoostT = Math.max(0, this.speedBoostT - dt);
     if (this.milWarningCd > 0) this.milWarningCd = Math.max(0, this.milWarningCd - dt);
     // toggles (suppressed while typing in smartphone, bank modal, service shop, Gemini NPC talk, or online lobby/chat)
-    const uiBlockingKeys = this.phone.open || this.bankOpen || this.serviceShop !== null || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
-    if (!uiBlockingKeys && this.geminiNpcsEnabled && k.pressed.has('KeyV') && !p.vehicle) {
+    const uiBlockingKeys = this.phone.open || this.bankOpen || this.transitModal !== null || this.serviceShop !== null || this.boxingModalOpen || this.elevatorOpen || this.geminiTalkPedId !== null || this.onlineLobbyOpen || this.onlineChatOpen;
+    if (!uiBlockingKeys && this.geminiNpcsEnabled && k.pressed.has('KeyV') && !p.vehicle && !this.activeTransitRide) {
       this.openGeminiTalk();
     }
     if (!uiBlockingKeys && !this.onlineClient.connected && k.pressed.has('KeyT')) { this.finderOn = !this.finderOn; this.ev.onToast(this.finderOn ? 'Package finder ON' : 'Package finder OFF', 'info'); }
-    if (!uiBlockingKeys && k.pressed.has('KeyG') && !p.vehicle) {
+    if (!uiBlockingKeys && k.pressed.has('KeyG') && !p.vehicle && !this.activeTransitRide) {
       if (!isMeleeWeapon(p.weapon)) {
         this.scope = !this.scope;
         this.input.aim = false;
@@ -3277,7 +3494,8 @@ export class Game {
     if (!uiBlockingKeys && (k.pressed.has('KeyF') || k.pressed.has('KeyE'))) this.interact(k.pressed.has('KeyE'));
     if (p.vehicle && this.scope) this.scope = false;
     if (p.alive) {
-      if (p.vehicle) this.updateDriving(dt);
+      if (this.activeTransitRide) this.syncActiveTransitRide(false);
+      else if (p.vehicle) this.updateDriving(dt);
       else this.updateOnFoot(dt);
     } else this.syncDeadPlayer();
     // simulation (skip heavy outdoor traffic/NPC/collision work while inside a building to drastically reduce lag!)
@@ -4005,6 +4223,10 @@ export class Game {
   interact(preferBankOrEvent = false) {
     const p = this.player;
     if (!p.alive) return;
+    if (this.activeTransitRide) {
+      this.disembarkTransit();
+      return;
+    }
     if (p.vehicle) {
       // Allow resolving nearby random world event with E even while cruising slowly
       if (preferBankOrEvent && this.randomEvents.active) {
@@ -4173,6 +4395,14 @@ export class Game {
     if (nearBankAtm && (nearBankAtm.kind === 'atm' || preferBankOrEvent)) {
       this.openBankModal(nearBankAtm.kind, nearBankAtm.id, nearBankAtm.name);
       return;
+    }
+    // 2b. Public Transit Hubs (Green-Dome Bus HQ, Bus Stops, SkyTrain Stations, Airport Flights, Tour Boat Piers)
+    if (preferBankOrEvent) {
+      const hub = nearestTransitHub(p.x, p.z, 34);
+      if (hub) {
+        this.openTransitModal(hub.mode, hub.name, hub.id);
+        return;
+      }
     }
     const dn = this.doorNear();
     if (dn) { this.enterInterior(dn.door); return; }
@@ -4947,9 +5177,11 @@ export class Game {
             : (cs.followDist * 1.32 + pv.spec.L * 0.36 + Math.min(4, pv.speed * 0.07)) * distMul
           : aiming
             ? 2.35
-            : this.interior
-              ? Math.min(3.1, cs.followDist * 0.68)
-              : cs.followDist * distMul;
+            : this.activeTransitRide
+              ? (this.activeTransitRide.kind === 'boat' ? 20 : this.activeTransitRide.kind === 'train' ? 22 : 13.5)
+              : this.interior
+                ? Math.min(3.1, cs.followDist * 0.68)
+                : cs.followDist * distMul;
     this.camDist += (tgtDist - this.camDist) * (snap ? 1 : 1 - Math.exp(-6.5 * dt));
     if (!snap && dt > 0.0001) {
       const recDown = stepRecoilRecovery(this.recoilState, dt);
@@ -5008,10 +5240,14 @@ export class Game {
       cz += (Math.random() - 0.5) * this.shakeAmt * 0.6;
       this.shakeAmt *= Math.exp(-6 * dt);
     }
-    // Hide player body in true First-Person mode or if camera is compressed inside player while looking straight up
+    // Hide player body in true First-Person mode, inside closed buses/trains, or if camera is compressed inside player
     if (!pv && p.alive) {
       const nearBodyUp = vLook.upFactor > 0.9 && Math.hypot(cx - p.x, cz - p.z) < 0.48;
-      p.rig.root.visible = !this.scope && !isHoodFp && !nearBodyUp;
+      if (this.activeTransitRide) {
+        p.rig.root.visible = this.activeTransitRide.kind === 'boat' && !this.scope && !isHoodFp;
+      } else {
+        p.rig.root.visible = !this.scope && !isHoodFp && !nearBodyUp;
+      }
     }
     // Realistic optical scope figure-8 breathing sway (steadied when holding Shift) + live raycast rangefinder
     let effYaw = this.camYaw;
@@ -5676,7 +5912,7 @@ export class Game {
     this.camYaw = this.player.yaw;
     triggerActionSubAnim(this.player.rig.motionState, 'open_door', -1, 1.0);
     this.audio.door();
-    this.ev.onToast('Exited to San Nova street', 'info');
+    this.ev.onToast('Exited to GTA STIX street', 'info');
     this.emitHud(true);
   }
 
@@ -5856,9 +6092,14 @@ export class Game {
       const dEv = Math.hypot(this.randomEvents.active.x - p.x, this.randomEvents.active.z - p.z);
       if (dEv < 10.5) return `Press E — ${this.randomEvents.active.def.title} (+$${this.randomEvents.active.def.rewardCash})`;
     }
+    if (this.activeTransitRide) {
+      return `Aboard ${this.activeTransitRide.label} — Press F to Disembark`;
+    }
     if (p.vehicle) return null;
     const nearAtm = findNearestBankOrAtm(p.x, p.z, 4.5);
     if (nearAtm?.kind === 'atm') return `Press E — ${nearAtm.name} (Deposit / Withdraw Cash)`;
+    const nearHub = nearestTransitHub(p.x, p.z, 26);
+    if (nearHub) return `Press E — ${nearHub.name} (${nearHub.subtitle})`;
     for (const a of this.allies) if (!a.recruited && !a.dead && Math.hypot(a.x - p.x, a.z - p.z) < 2.8) return 'Press F — Recruit ally to your crew';
     const dn = this.doorNear();
     if (dn) {
@@ -5960,7 +6201,7 @@ export class Game {
       packages: [this.packagesFound, this.packagesTotal],
       finder,
       aiming: !pv && (this.input.aim || this.touch.aim || this.scope),
-      crosshair: !pv && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.serviceShop && !this.elevatorOpen && !this.onlineLobbyOpen && !this.onlineChatOpen,
+      crosshair: !pv && !this.activeTransitRide && !isMeleeWeapon(p.weapon) && p.alive && !this.scope && !this.phone.open && !this.bankOpen && !this.transitModal && !this.serviceShop && !this.elevatorOpen && !this.onlineLobbyOpen && !this.onlineChatOpen,
       scope: this.scope,
       scopeZoom: this.scopeZoom,
       scopeRangeM: this.scopeRangeM,
@@ -6112,6 +6353,16 @@ export class Game {
             finished: this.isBoxingFinished(this.boxingMatch),
             winner: this.boxingWinner(this.boxingMatch),
           }
+        : null,
+      transitModal: this.transitModal,
+      activeTransitRide: this.activeTransitRide
+        ? { kind: this.activeTransitRide.kind, label: this.activeTransitRide.label }
+        : null,
+      nearbyTransitHub: !this.interior && !this.activeTransitRide && !p.vehicle
+        ? (() => {
+            const h = nearestTransitHub(p.x, p.z, 26);
+            return h ? { mode: h.mode, name: h.name, subtitle: h.subtitle } : null;
+          })()
         : null,
       sideQuests: this.sideQuests.getSnapshot(),
       online: {

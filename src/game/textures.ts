@@ -115,20 +115,48 @@ export function makeFacade(style: FacadeStyle, seed: number) {
   e.fillRect(0, 0, S / 2, S / 2);
   e.scale(0.5, 0.5);
 
-  // base wall material with rich mortar/joint craft
+  // base wall material with rich kiln-fired masonry & architectural mortar craft
   if (style === 'brick') {
-    d.fillStyle = '#c4baa8';
+    // Warm sandy lime mortar bed
+    d.fillStyle = '#bfb4a2';
     d.fillRect(0, 0, S, S);
-    for (let y = 0; y < S; y += 8) {
-      const off = (y / 8) % 2 ? 11 : 0;
-      for (let x = -11; x < S; x += 22) {
-        const l = rng.range(36, 54);
-        d.fillStyle = hsl(rng.range(6, 20), rng.range(32, 48), l);
-        d.fillRect(x + off, y + 1, 20, 6);
-        // subtle brick highlight lip
-        d.fillStyle = 'rgba(255,245,230,0.12)';
-        d.fillRect(x + off, y + 1, 20, 1);
+    const bh = 8;
+    const bw = 24;
+    for (let y = 0; y < S; y += bh) {
+      const row = Math.floor(y / bh);
+      const off = row % 2 ? bw * 0.5 : 0;
+      // Subtle horizontal mortar shadow lip
+      d.fillStyle = 'rgba(42,34,26,0.28)';
+      d.fillRect(0, y, S, 1.5);
+      for (let x = -bw; x < S + bw; x += bw) {
+        const bx = x + off;
+        // Authentic kiln-fired clay palette: russet terracotta, burnt sienna, warm ochre & occasional dark clinker brick
+        const clinker = rng.chance(0.09);
+        const hue = clinker ? rng.range(10, 18) : rng.range(7, 22);
+        const sat = clinker ? rng.range(18, 28) : rng.range(34, 54);
+        const lit = clinker ? rng.range(22, 30) : rng.range(32, 49);
+        d.fillStyle = hsl(hue, sat, lit);
+        d.fillRect(bx + 1.2, y + 1.2, bw - 2.4, bh - 2.0);
+        // Inner brick face tonal gradient & kiln scorch variation
+        const fg = d.createLinearGradient(bx + 1, y + 1, bx + 1, y + bh - 1);
+        fg.addColorStop(0, 'rgba(255,240,220,0.16)');
+        fg.addColorStop(0.5, 'rgba(255,255,255,0)');
+        fg.addColorStop(1, 'rgba(28,14,8,0.28)');
+        d.fillStyle = fg;
+        d.fillRect(bx + 1.2, y + 1.2, bw - 2.4, bh - 2.0);
+        // Subtle weathered white lime efflorescence on scattered bricks
+        if (rng.chance(0.06)) {
+          d.fillStyle = 'rgba(232,226,214,0.14)';
+          d.fillRect(bx + 3, y + 2, rng.range(5, 13), 2.5);
+        }
       }
+    }
+    // Limestone belt-course headers between floors
+    for (let j = 0; j < N; j++) {
+      d.fillStyle = '#c9bfae';
+      d.fillRect(0, j * C, S, 7);
+      d.fillStyle = 'rgba(32,26,20,0.34)';
+      d.fillRect(0, j * C + 7, S, 3);
     }
   } else if (style === 'office') {
     d.fillStyle = '#cfd3d6';
@@ -701,31 +729,208 @@ export const makeGravel = () => surface('#58585a', 44, 16, 128);
 export const makeDirt = () => surface('#6d5a45', 34, 17, 256);
 
 export const makeWood = () =>
-  surface('#8b6240', 16, 18, 512, (d, rng, s) => {
+  surface('#8b6240', 14, 18, 512, (d, rng, s) => {
     const rows = 8;
     const rh = s / rows;
     for (let row = 0; row < rows; row++) {
       const y = row * rh;
-      const tone = rng.range(32, 42);
-      d.fillStyle = hsl(27 + rng.range(-3, 3), rng.range(34, 46), tone);
-      d.fillRect(0, y, s, rh - 1.5);
-      // Warm cathedral wood grain lines
-      for (let g = 0; g < 10; g++) {
-        d.strokeStyle = g % 3 === 0 ? 'rgba(255,228,192,0.08)' : 'rgba(38,20,8,0.2)';
-        d.lineWidth = g % 4 === 0 ? 1.6 : 0.9;
-        d.beginPath();
-        const yy = y + rng.range(3, rh - 4);
-        d.moveTo(0, yy);
-        d.bezierCurveTo(s * 0.3, yy + rng.range(-4, 4), s * 0.7, yy + rng.range(-4, 4), s, yy);
-        d.stroke();
+      const jointX = ((row * 179 + 64) % (s - 96)) + 48;
+      const segs: [number, number][] = [[0, jointX], [jointX, s]];
+      for (const [x0, x1] of segs) {
+        const w = x1 - x0;
+        const hue = 25 + rng.range(-4, 4);
+        const sat = rng.range(34, 48);
+        const tone = rng.range(30, 44);
+        d.fillStyle = hsl(hue, sat, tone);
+        d.fillRect(x0, y, w, rh - 1.5);
+        // Subtle heartwood / sapwood longitudinal gradient across each board
+        const bg = d.createLinearGradient(x0, y, x0, y + rh);
+        bg.addColorStop(0, 'rgba(255,236,204,0.11)');
+        bg.addColorStop(0.55, 'rgba(0,0,0,0)');
+        bg.addColorStop(1, 'rgba(34,18,6,0.18)');
+        d.fillStyle = bg;
+        d.fillRect(x0, y, w, rh - 1.5);
+        // Rich cathedral wood-grain curves + fine longitudinal wood fiber pores
+        for (let g = 0; g < 18; g++) {
+          d.strokeStyle = g % 4 === 0 ? 'rgba(255,228,188,0.11)' : 'rgba(36,18,6,0.24)';
+          d.lineWidth = g % 5 === 0 ? 1.8 : 0.85;
+          d.beginPath();
+          const yy = y + rng.range(3, rh - 4);
+          const arch = rng.range(-5.5, 5.5);
+          d.moveTo(x0, yy);
+          d.bezierCurveTo(x0 + w * 0.3, yy + arch, x0 + w * 0.7, yy - arch * 0.7, x1, yy);
+          d.stroke();
+        }
+        // Organic wood knot with concentric dark halo
+        if (rng.chance(0.38) && w > 80) {
+          const kx = rng.range(x0 + 24, x1 - 24);
+          const ky = y + rng.range(12, rh - 12);
+          d.fillStyle = 'rgba(28,14,5,0.48)';
+          d.beginPath();
+          d.ellipse(kx, ky, rng.range(7, 13), rng.range(3.2, 5.8), 0, 0, Math.PI * 2);
+          d.fill();
+          d.strokeStyle = 'rgba(48,26,10,0.34)';
+          d.lineWidth = 1.2;
+          d.beginPath();
+          d.ellipse(kx, ky, rng.range(12, 19), rng.range(5.5, 8.5), 0, 0, Math.PI * 2);
+          d.stroke();
+        }
+        // Subtle bevel highlight
+        d.fillStyle = 'rgba(255,238,210,0.14)';
+        d.fillRect(x0 + 1, y + 1, w - 2, 1.5);
       }
-      // Subtle bevel edge
-      d.fillStyle = 'rgba(255,235,205,0.12)';
-      d.fillRect(0, y + 1, s, 1.5);
-      d.fillStyle = 'rgba(24,12,4,0.52)';
-      d.fillRect(0, y + rh - 2, s, 2);
+      // Deep shadow plank seam + vertical butt joint
+      d.fillStyle = 'rgba(20,10,3,0.62)';
+      d.fillRect(0, y + rh - 2.2, s, 2.2);
+      d.fillRect(jointX - 1, y, 2, rh);
     }
   });
+
+/** High-detail 512x512 seamless kiln-fired running-bond brick wall albedo + recessed mortar bump map. */
+export const makeBrickWall = (seed = 186) =>
+  surface('#a5523b', 16, seed, 512, (d, rng, s) => {
+    // Recessed warm sandy lime mortar base
+    d.fillStyle = '#c4b9a6';
+    d.fillRect(0, 0, s, s);
+    addNoise(d, s, s, 22, rng);
+    const rows = 24;
+    const cols = 10;
+    const bh = s / rows;
+    const bw = s / cols;
+    for (let r = 0; r < rows; r++) {
+      const y = r * bh;
+      const off = r % 2 ? bw * 0.5 : 0;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * bw + off;
+        const clinker = rng.chance(0.10);
+        const warmOchre = rng.chance(0.14);
+        const hue = clinker ? rng.range(10, 16) : warmOchre ? rng.range(18, 28) : rng.range(6, 17);
+        const sat = clinker ? rng.range(16, 28) : rng.range(36, 56);
+        const lit = clinker ? rng.range(20, 28) : warmOchre ? rng.range(42, 52) : rng.range(30, 46);
+        d.fillStyle = hsl(hue, sat, lit);
+        d.fillRect(x + 2, y + 2, bw - 4, bh - 3.6);
+        // Subtle clay surface mottling & kiln bevel
+        const grad = d.createLinearGradient(x + 2, y + 2, x + 2, y + bh - 2);
+        grad.addColorStop(0, 'rgba(255,238,214,0.18)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(28,12,6,0.34)');
+        d.fillStyle = grad;
+        d.fillRect(x + 2, y + 2, bw - 4, bh - 3.6);
+        // Micro-pitted clay grain speckles
+        for (let p = 0; p < 5; p++) {
+          d.fillStyle = p % 2 === 0 ? 'rgba(30,14,8,0.22)' : 'rgba(240,218,195,0.14)';
+          d.fillRect(x + 3 + rng.range(0, bw - 8), y + 3 + rng.range(0, bh - 7), rng.range(2, 6), rng.range(1, 2.5));
+        }
+      }
+    }
+    // Subtle weathering rain streaks
+    for (let k = 0; k < 18; k++) {
+      const sx = rng.range(0, s), sy = rng.range(0, s);
+      const wg = d.createLinearGradient(sx, sy, sx, sy + 72);
+      wg.addColorStop(0, 'rgba(26,18,14,0.16)');
+      wg.addColorStop(1, 'rgba(26,18,14,0)');
+      d.fillStyle = wg;
+      d.fillRect(sx, sy, rng.range(6, 18), 72);
+    }
+  });
+
+export const makeBrickBump = (seed = 187) => {
+  const c = surfaceCanvas('#2a2a2a', 18, seed, 512, (d, rng, s) => {
+    const rows = 24;
+    const cols = 10;
+    const bh = s / rows;
+    const bw = s / cols;
+    for (let r = 0; r < rows; r++) {
+      const y = r * bh;
+      const off = r % 2 ? bw * 0.5 : 0;
+      for (let col = -1; col <= cols; col++) {
+        const x = col * bw + off;
+        const elev = Math.floor(rng.range(195, 240));
+        d.fillStyle = `rgb(${elev},${elev},${elev})`;
+        d.fillRect(x + 2.2, y + 2.2, bw - 4.4, bh - 4.0);
+        // Slight recessed clay pits
+        for (let p = 0; p < 4; p++) {
+          d.fillStyle = 'rgba(110,110,110,0.45)';
+          d.fillRect(x + 4 + rng.range(0, bw - 10), y + 3 + rng.range(0, bh - 7), rng.range(2, 6), 2);
+        }
+      }
+    }
+  });
+  return toTex(c, { srgb: false, aniso: 8 });
+};
+
+/** Weathered exterior cedar clapboard & timber plank siding albedo + crisp overlapping bevel bump map. */
+export const makeTimberSiding = (seed = 188) =>
+  surface('#9a734c', 14, seed, 512, (d, rng, s) => {
+    const boards = 12;
+    const bh = s / boards;
+    for (let r = 0; r < boards; r++) {
+      const y = r * bh;
+      const jointX = ((r * 193 + 82) % (s - 96)) + 48;
+      const segs: [number, number][] = [[0, jointX], [jointX, s]];
+      for (const [x0, x1] of segs) {
+        const w = x1 - x0;
+        const hue = 27 + rng.range(-5, 5);
+        const sat = rng.range(24, 42);
+        const lit = rng.range(36, 52);
+        d.fillStyle = hsl(hue, sat, lit);
+        d.fillRect(x0, y, w, bh);
+        // Clapboard shadow gradient (bright top edge, darker lower lap)
+        const lg = d.createLinearGradient(x0, y, x0, y + bh);
+        lg.addColorStop(0, 'rgba(255,244,224,0.16)');
+        lg.addColorStop(0.75, 'rgba(0,0,0,0)');
+        lg.addColorStop(1, 'rgba(22,12,4,0.34)');
+        d.fillStyle = lg;
+        d.fillRect(x0, y, w, bh);
+        // Wood grain & fine weathering lines
+        for (let g = 0; g < 12; g++) {
+          d.strokeStyle = g % 3 === 0 ? 'rgba(255,238,210,0.12)' : 'rgba(38,22,10,0.22)';
+          d.lineWidth = rng.range(0.7, 1.5);
+          const gy = y + rng.range(3, bh - 5);
+          d.beginPath();
+          d.moveTo(x0, gy);
+          d.bezierCurveTo(x0 + w * 0.35, gy + rng.range(-2.5, 2.5), x0 + w * 0.65, gy + rng.range(-2.5, 2.5), x1, gy);
+          d.stroke();
+        }
+        // Subtle nail heads near board butt joints
+        d.fillStyle = 'rgba(28,22,18,0.45)';
+        d.fillRect(x0 + 5, y + bh * 0.32, 2.2, 2.2);
+        d.fillRect(x0 + 5, y + bh * 0.68, 2.2, 2.2);
+      }
+      // Deep horizontal lap shadow line
+      d.fillStyle = 'rgba(18,10,4,0.72)';
+      d.fillRect(0, y + bh - 2.5, s, 2.5);
+      d.fillRect(jointX - 1, y, 2, bh);
+    }
+  });
+
+export const makeTimberBump = (seed = 189) => {
+  const c = surfaceCanvas('#888888', 16, seed, 512, (d, rng, s) => {
+    const boards = 12;
+    const bh = s / boards;
+    for (let r = 0; r < boards; r++) {
+      const y = r * bh;
+      const jointX = ((r * 193 + 82) % (s - 96)) + 48;
+      // Clapboard sloped profile
+      const lg = d.createLinearGradient(0, y, 0, y + bh);
+      lg.addColorStop(0, '#c8c8c8');
+      lg.addColorStop(0.85, '#969696');
+      lg.addColorStop(1, '#1c1c1c');
+      d.fillStyle = lg;
+      d.fillRect(0, y, s, bh);
+      for (let g = 0; g < 8; g++) {
+        d.strokeStyle = g % 2 === 0 ? 'rgba(235,235,235,0.22)' : 'rgba(55,55,55,0.25)';
+        d.lineWidth = 1;
+        const gy = y + rng.range(3, bh - 4);
+        d.beginPath(); d.moveTo(0, gy); d.lineTo(s, gy); d.stroke();
+      }
+      d.fillStyle = '#141414';
+      d.fillRect(0, y + bh - 3, s, 3);
+      d.fillRect(jointX - 1.5, y, 3, bh);
+    }
+  });
+  return toTex(c, { srgb: false, aniso: 8 });
+};
 
 /** Seamless 512x512 oak/walnut hardwood floorboards with staggered butt joints, plank bevels & knots. */
 export const makeFloorboards = () =>
@@ -737,36 +942,41 @@ export const makeFloorboards = () =>
       const jointX = ((row * 167 + 90) % (s - 80)) + 40;
       const segs: [number, number][] = [[0, jointX], [jointX, s]];
       for (const [x0, x1] of segs) {
-        const hue = 26 + rng.range(-4, 4);
-        const sat = rng.range(32, 46);
-        const lit = rng.range(33, 45);
+        const hue = 25 + rng.range(-4, 4);
+        const sat = rng.range(34, 48);
+        const lit = rng.range(32, 46);
         d.fillStyle = hsl(hue, sat, lit);
         d.fillRect(x0, y, x1 - x0, ph);
         // Longitudinal wood grain streaks & subtle sheen variation
-        for (let g = 0; g < 14; g++) {
-          d.strokeStyle = g % 4 === 0 ? 'rgba(255,236,205,0.09)' : 'rgba(42,24,10,0.19)';
-          d.lineWidth = rng.range(0.7, 1.8);
+        for (let g = 0; g < 18; g++) {
+          d.strokeStyle = g % 4 === 0 ? 'rgba(255,236,205,0.11)' : 'rgba(38,20,8,0.23)';
+          d.lineWidth = rng.range(0.7, 1.9);
           d.beginPath();
           const gy = y + rng.range(3, ph - 4);
           d.moveTo(x0, gy);
-          d.bezierCurveTo(x0 + (x1 - x0) * 0.33, gy + rng.range(-3, 3), x0 + (x1 - x0) * 0.66, gy + rng.range(-3, 3), x1, gy);
+          d.bezierCurveTo(x0 + (x1 - x0) * 0.33, gy + rng.range(-4, 4), x0 + (x1 - x0) * 0.66, gy + rng.range(-4, 4), x1, gy);
           d.stroke();
         }
-        // Occasional wood knot
-        if (rng.chance(0.32) && x1 - x0 > 90) {
+        // Occasional wood knot with outer grain ring
+        if (rng.chance(0.36) && x1 - x0 > 90) {
           const kx = rng.range(x0 + 26, x1 - 26);
           const ky = y + rng.range(12, ph - 12);
-          d.fillStyle = 'rgba(42,24,12,0.42)';
+          d.fillStyle = 'rgba(36,18,8,0.48)';
           d.beginPath();
           d.ellipse(kx, ky, rng.range(6, 12), rng.range(3, 5.5), 0, 0, Math.PI * 2);
           d.fill();
+          d.strokeStyle = 'rgba(54,28,12,0.34)';
+          d.lineWidth = 1.2;
+          d.beginPath();
+          d.ellipse(kx, ky, rng.range(11, 18), rng.range(5, 8), 0, 0, Math.PI * 2);
+          d.stroke();
         }
         // Subtle light bevel on top edge of plank
-        d.fillStyle = 'rgba(255,240,214,0.12)';
+        d.fillStyle = 'rgba(255,240,214,0.14)';
         d.fillRect(x0 + 1, y + 1, x1 - x0 - 2, 1.5);
       }
       // Crisp dark plank groove seams (horizontal + staggered vertical butt joint)
-      d.fillStyle = 'rgba(22,12,5,0.68)';
+      d.fillStyle = 'rgba(22,12,5,0.72)';
       d.fillRect(0, y, s, 2.2);
       d.fillRect(jointX - 1, y, 2.2, ph);
     }
@@ -779,13 +989,13 @@ export const makeFloorboardsBump = () => {
     for (let row = 0; row < planks; row++) {
       const y = row * ph;
       const jointX = ((row * 167 + 90) % (s - 80)) + 40;
-      for (let g = 0; g < 10; g++) {
-        d.strokeStyle = g % 2 === 0 ? 'rgba(220,220,220,0.16)' : 'rgba(60,60,60,0.22)';
-        d.lineWidth = 1;
+      for (let g = 0; g < 14; g++) {
+        d.strokeStyle = g % 2 === 0 ? 'rgba(225,225,225,0.20)' : 'rgba(52,52,52,0.26)';
+        d.lineWidth = 1.1;
         const gy = y + rng.range(3, ph - 3);
         d.beginPath(); d.moveTo(0, gy); d.lineTo(s, gy); d.stroke();
       }
-      d.fillStyle = '#181818';
+      d.fillStyle = '#141414';
       d.fillRect(0, y, s, 3);
       d.fillRect(jointX - 1.5, y, 3, ph);
     }
@@ -1113,7 +1323,7 @@ export function makeHighwaySignAtlas() {
     { top: 'I-95 NORTH · BELTWAY', sub: 'NORTH HILLS  ▲  3.0 KM' },
     { top: 'ROUTE 66 WEST · DUNES', sub: 'GOLDEN DUNES  ◀  2.5 KM' },
     { top: 'OCEAN CAUSEWAY SOUTH', sub: 'NOVA KEYS ISLAND  ▼  1.8 KM' },
-    { top: 'SAN NOVA DOWNTOWN', sub: 'METRO CORE · BEACHFRONT  ▶' },
+    { top: 'GTA STIX DOWNTOWN', sub: 'METRO CORE · BUS HQ · BEACH  ▶' },
   ];
   entries.forEach((en, i) => {
     const x = (i % 2) * 512, y = Math.floor(i / 2) * 256;

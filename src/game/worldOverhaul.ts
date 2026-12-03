@@ -1,9 +1,11 @@
-// 15-Mile World Overhaul Builders: 4 Small Villages, 2 National Parks, Forest Campsite,
-// Mount Nova Snow-Capped Alpine Overlook, and Fort Nova Military Base (twin runways + hangars + radar).
+// 15-Mile World Overhaul Builders: 2 Full Regional Cities (Port Stix & Solara City),
+// 4 Distinctly-Themed Small Towns, 2 National Parks, Forest Campsite,
+// Mount Nova Snow-Capped Alpine Overlook, and Fort Nova Military Base.
 import * as THREE from 'three';
 import {
   AIRPORT_RUNWAYS,
   CAMPSITE_ZONE,
+  EXTRA_CITIES,
   MILITARY_BASE,
   MOUNT_NOVA,
   NATIONAL_PARKS,
@@ -36,27 +38,33 @@ function addGableRoof(
 }
 
 const COTTAGE_WALLS: Record<'coastal' | 'alpine' | 'valley' | 'desert', number[]> = {
-  coastal: [0xf4f1e8, 0xdcebf4, 0xf6e6d6, 0xe8f3ec],
-  alpine: [0x9e734e, 0x87603e, 0xb88b61, 0xd8cdb8],
-  valley: [0xf0eadc, 0xe5d6b8, 0xd8e0cc, 0xedd6c4],
-  desert: [0xe6c39a, 0xdba97e, 0xedd4b2, 0xcf9468],
+  coastal: [0xe6f0f5, 0xf2efe6, 0xd4e6ee, 0xe8efe8],
+  alpine: [0x9c6e46, 0x825836, 0xb08156, 0x765032],
+  valley: [0xd99e86, 0xe8dfd0, 0xc98a72, 0xe2ceb8],
+  desert: [0xe5b88a, 0xd89e70, 0xecd0a8, 0xc9845a],
 };
 
 const COTTAGE_ROOFS: Record<'coastal' | 'alpine' | 'valley' | 'desert', number[]> = {
-  coastal: [0x3d5c74, 0x2c4b62, 0x526b7a],
-  alpine: [0x39453c, 0x4b3b2c, 0x2f3b38],
-  valley: [0x7e3c2e, 0x56483e, 0x44504a],
+  coastal: [0x2a4d68, 0x3b5e76, 0x1e3c54],
+  alpine: [0x26382d, 0x3a2c20, 0x1f302b],
+  valley: [0x7e3428, 0x4b4038, 0x3b4d42],
   desert: [0xa65336, 0x8c462e, 0x9c6244],
 };
 
-/** Builds all 4 small regional villages (Harbor Cove, Pinecrest, Willowbrook, Mesa Springs). */
+/**
+ * Builds all 4 small regional towns with unmistakably distinct architectural & cultural vibes:
+ * - Harbor Cove: Weathered cedar fishing village on pilings, striped lighthouse, fish market & boats
+ * - Pinecrest: Steep A-frame log chalets, stone chimneys, timber street arch & alpine pines
+ * - Willowbrook: Kiln-fired red-brick general store, white gazebo & farmers market, gambrel barn + silo
+ * - Mesa Springs: Flat-roofed terracotta adobe cantinas with projecting wood vigas, turquoise doors, cacti & mission bell arch
+ */
 function buildVillages(c: BCtx, rng: Rng) {
   for (const v of VILLAGE_ZONES) {
     const ch = c.chunk(v.cx, v.cz);
     const y0 = Math.max(0.02, terrainHeightAt(v.cx, v.cz));
     c.places[v.id] = { x: v.cx, z: v.cz };
 
-    // Paved village main street crossroad (4 clean non-overlapping segments meeting a crisp central intersection!)
+    // Paved village main street crossroad (4 clean non-overlapping segments meeting a crisp central intersection)
     const roadLenX = v.rx * 1.75;
     const roadLenZ = v.rz * 1.75;
     const rHalf = 8;
@@ -65,31 +73,159 @@ function buildVillages(c: BCtx, rng: Rng) {
     c.b.add('road', flat(v.cx - rHalf, v.cz - roadLenZ / 2, v.cx + rHalf, v.cz - rHalf, y0 + 0.045, (px, pz) => [(px - v.cx + rHalf) / 16, pz / 12]), ch);
     c.b.add('road', flat(v.cx - rHalf, v.cz + rHalf, v.cx + rHalf, v.cz + roadLenZ / 2, y0 + 0.045, (px, pz) => [(px - v.cx + rHalf) / 16, pz / 12]), ch);
     c.b.add('inter', flat(v.cx - rHalf, v.cz - rHalf, v.cx + rHalf, v.cz + rHalf, y0 + 0.055, (px, pz) => [(px - (v.cx - rHalf)) / 16, (pz - (v.cz - rHalf)) / 16]), ch);
-    // 4 Corner plaza sidewalk pads framing the crossroad cleanly without overlapping asphalt
+
+    // Corner plaza pads tailored to town ground vibe (wood boardwalks for coastal, stone/brick/sandstone elsewhere)
+    const plazaMat = v.biome === 'coastal' ? 'wood' : v.biome === 'desert' ? 'g_sand' : 'g_sidewalk';
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const px0 = sx < 0 ? v.cx - 32 : v.cx + rHalf;
-        const px1 = sx < 0 ? v.cx - rHalf : v.cx + 32;
-        const pz0 = sz < 0 ? v.cz - 32 : v.cz + rHalf;
-        const pz1 = sz < 0 ? v.cz - rHalf : v.cz + 32;
-        c.b.add('g_sidewalk', flat(px0, pz0, px1, pz1, y0 + 0.065, (px, pz) => [px / 4, pz / 4]), ch);
+        const px0 = sx < 0 ? v.cx - 34 : v.cx + rHalf;
+        const px1 = sx < 0 ? v.cx - rHalf : v.cx + 34;
+        const pz0 = sz < 0 ? v.cz - 34 : v.cz + rHalf;
+        const pz1 = sz < 0 ? v.cz - rHalf : v.cz + 34;
+        c.b.add(plazaMat, flat(px0, pz0, px1, pz1, y0 + 0.065, (px, pz) => [px / 4, pz / 4]), ch);
       }
     }
-    c.mapRects.push({ x0: v.cx - v.rx * 0.72, z0: v.cz - v.rz * 0.72, x1: v.cx + v.rx * 0.72, z1: v.cz + v.rz * 0.72, c: '#8b8472' });
+    const mapCol = v.biome === 'coastal' ? '#6c8b9c' : v.biome === 'alpine' ? '#6e7b62' : v.biome === 'valley' ? '#9e7d64' : '#c49664';
+    c.mapRects.push({ x0: v.cx - v.rx * 0.72, z0: v.cz - v.rz * 0.72, x1: v.cx + v.rx * 0.72, z1: v.cz + v.rz * 0.72, c: mapCol });
 
-    // Town Square Monument beside northwest plaza corner (keeps road intersection clear for cars!)
-    const fntX = v.cx - 20, fntZ = v.cz - 20;
-    c.b.add('prop', cyl(4.2, 4.8, 0.75, fntX, y0 + 0.06, fntZ, 0xb8b2a6, 12), ch);
-    c.b.add('pool', cyl(3.5, 3.5, 0.35, fntX, y0 + 0.45, fntZ, 0x35c4e6, 12), ch);
-    c.b.add('prop', cyl(0.85, 1.2, 2.8, fntX, y0 + 0.4, fntZ, 0xc8c2b6, 10), ch);
-    c.world.addCircle(fntX, fntZ, 4.6, y0 + 3.2, 'fountain');
+    // ---- BESPOKE TOWN-SQUARE CENTERPIECE & LANDMARKS PER BIOME ----
+    const sqX = v.cx - 21, sqZ = v.cz - 21;
+    if (v.biome === 'coastal') {
+      // HARBOR COVE: Nautical Harbor Bell & Anchor Monument + Lighthouse + Cedar Fish Market Pier
+      c.b.add('wood', cyl(4.8, 5.2, 0.55, sqX, y0 + 0.06, sqZ, 0x7c5b3b, 10), ch);
+      c.b.add('propMetal', cyl(0.28, 0.36, 4.4, sqX, y0 + 0.6, sqZ, 0x1e3a52, 8), ch);
+      c.b.add('prop', box(2.4, 0.4, 0.4, sqX, y0 + 4.4, sqZ, 0x1e3a52), ch);
+      c.b.add('emit', sph(0.55, sqX, y0 + 5.1, sqZ, 0xfff0a6, 1, 1, 1, 8), ch);
+      c.world.addCircle(sqX, sqZ, 4.8, y0 + 5.4, 'harbor_monument');
 
-    // Village General Store (enterable Grocery) & Village Cafe/Tavern (enterable Diner)
-    const buildCivicShop = (ox: number, oz: number, w: number, d: number, h: number, wallCol: number, awningCol: number, label: string, kind: 'grocery' | 'diner', doorYaw: number) => {
+      // Iconic Red-and-White Striped Rotating-Look Lighthouse
+      const lx = v.cx - 86, lz = v.cz + 68;
+      const ly = Math.max(0.2, terrainHeightAt(lx, lz));
+      c.b.add('prop', box(12, 1.4, 12, lx, ly - 1.1, lz, 0x868c92), ch);
+      c.b.add('prop', cyl(3.4, 4.6, 26, lx, ly, lz, 0xf2f4f7, 14), ch);
+      c.b.add('prop', cyl(3.85, 4.1, 4.4, lx, ly + 7, lz, 0xc9352b, 14), ch);
+      c.b.add('prop', cyl(3.55, 3.75, 4.4, lx, ly + 16, lz, 0xc9352b, 14), ch);
+      c.b.add('propMetal', cyl(4.4, 4.4, 0.45, lx, ly + 26, lz, 0x262d36, 14), ch);
+      c.b.add('glass', cyl(2.6, 2.6, 3.4, lx, ly + 26.4, lz, 0x3b6e88, 12), ch);
+      c.b.add('emit', sph(1.65, lx, ly + 28.2, lz, 0xfff2a6, 1, 1, 1, 10), ch);
+      c.b.add('prop', cone(3.2, 2.8, lx, ly + 29.8, lz, 0xb82e24, 12), ch);
+      c.world.addCircle(lx, lz, 4.8, ly + 31, 'lighthouse');
+
+      // Cedar Fish-Market Pier + Mooring Bollards + Wooden Lobster Traps
+      const px = v.cx + 12;
+      c.b.add('wood', box(8.2, 0.48, 86, px, y0 + 0.65, v.cz + v.rz * 0.72 + 39, 0x8a643d), ch);
+      for (let dz = 0; dz <= 80; dz += 12) {
+        for (const s of [-3.6, 3.6]) {
+          c.b.add('wood', cyl(0.24, 0.28, 3.6, px + s, y0 - 2.0, v.cz + v.rz * 0.72 + dz, 0x563d24, 6), ch);
+          c.b.add('prop', cyl(0.22, 0.26, 0.75, px + s, y0 + 1.12, v.cz + v.rz * 0.72 + dz, 0x2c3e50, 6), ch);
+        }
+      }
+      // Wooden fish crates & stacked traps along the pier entrance
+      for (let k = 0; k < 5; k++) {
+        c.b.add('wood', box(1.3, 0.9, 1.1, px - 5.2, y0 + 0.08, v.cz + 112 + k * 2.2, 0xa17a4d, k * 0.2), ch);
+      }
+    } else if (v.biome === 'alpine') {
+      // PINECREST: Timber Entrance Archway + Stone Hearth Plaza + Log Firewood Racks + Alpine Chalet Lodge
+      for (const side of [-1, 1]) {
+        c.b.add('prop', box(2.0, 1.8, 2.0, v.cx + side * 11, y0 - 0.2, v.cz + 38, 0x6b6f75), ch);
+        c.b.add('wood', cyl(0.62, 0.78, 8.4, v.cx + side * 11, y0 + 1.4, v.cz + 38, 0x5c3a20, 10), ch);
+      }
+      c.b.add('wood', box(25, 1.1, 1.2, v.cx, y0 + 9.2, v.cz + 38, 0x4c301a), ch);
+      c.b.add('prop', box(15, 1.9, 0.3, v.cx, y0 + 9.9, v.cz + 38, 0x1f3a29), ch);
+      c.b.add('emit', box(12.5, 0.75, 0.36, v.cx, y0 + 10.4, v.cz + 38, 0xfde68a), ch);
+
+      // Glowing Stone Campfire Hearth in Town Square
+      c.b.add('prop', cyl(3.2, 3.6, 0.85, sqX, y0 + 0.08, sqZ, 0x686e73, 10), ch);
+      c.b.add('emit', cone(1.1, 2.1, sqX, y0 + 0.9, sqZ, 0xff7b1c, 8), ch);
+      c.b.add('emit', cone(0.58, 1.35, sqX, y0 + 1.0, sqZ, 0xffe066, 8), ch);
+      c.world.addCircle(sqX, sqZ, 3.6, y0 + 2.5, 'alpine_hearth');
+
+      // Grand Timber Alpine Town Lodge (north end of main street)
+      const tx = v.cx, tz = v.cz - 54;
+      c.b.add('prop', box(19, 1.1, 21, tx, y0 - 0.8, tz, 0x6c7278), ch);
+      c.b.add('woodSiding', box(17.5, 8.2, 19, tx, y0, tz, 0x8b5e38), ch);
+      addGableRoof(c, 'prop', 20.5, 6.4, 21.5, tx, y0 + 8.2, tz, 0x26382d, 0, ch, 0x7b5230);
+      // Tall stacked river-stone chimney
+      c.b.add('f_stone', box(2.8, 16.5, 2.8, tx + 7.2, y0, tz - 4, 0x787e85), ch);
+      c.b.add('emit', box(9.5, 3.2, 0.16, tx, y0 + 1.4, tz + 9.6, 0xffd584), ch);
+      c.world.addBox(tx - 9.2, tx + 9.2, tz - 10, tz + 10, y0 + 15);
+    } else if (v.biome === 'valley') {
+      // WILLOWBROOK: White Heritage Gazebo + Farmers Market Stalls + Brick Town Hall + Red Gambrel Barn & Silo
+      c.b.add('wood', cyl(4.8, 5.1, 0.55, sqX, y0 + 0.06, sqZ, 0x9b7248, 8), ch);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        c.b.add('prop', box(0.24, 3.4, 0.24, sqX + Math.cos(a) * 4.3, y0 + 0.6, sqZ + Math.sin(a) * 4.3, 0xf6f3ec), ch);
+      }
+      c.b.add('prop', cone(5.6, 2.8, sqX, y0 + 4.0, sqZ, 0x3b5944, 8), ch);
+      c.world.addCircle(sqX, sqZ, 5.0, y0 + 6.8, 'valley_gazebo');
+
+      // Colorful Farmers Market Stalls on opposite corner
+      const mCols = [0xc0392b, 0x1e8449, 0xd4ac0d];
+      for (let k = 0; k < 3; k++) {
+        const mx = v.cx + 16 + k * 6.2, mz = v.cz - 22;
+        c.b.add('wood', box(4.2, 1.0, 2.0, mx, y0 + 0.06, mz, 0x8f663e), ch);
+        c.b.add('prop', box(4.8, 0.28, 2.6, mx, y0 + 2.8, mz, mCols[k]), ch);
+        c.b.add('wood', box(0.14, 2.8, 0.14, mx - 2.0, y0 + 0.06, mz - 0.9, 0x6b4a2a), ch);
+        c.b.add('wood', box(0.14, 2.8, 0.14, mx + 2.0, y0 + 0.06, mz - 0.9, 0x6b4a2a), ch);
+      }
+
+      // Kiln-Fired Red-Brick Heritage Town Hall & Clock Steeple
+      const tx = v.cx, tz = v.cz - 54;
+      c.b.add('prop', box(17, 0.9, 20, tx, y0 - 0.65, tz, 0x8a8e94), ch);
+      c.b.add('brickWall', box(15.5, 8.2, 18.5, tx, y0, tz, 0xd89882), ch);
+      addGableRoof(c, 'prop', 16.5, 3.8, 19.5, tx, y0 + 8.2, tz, 0x4b4038, 0, ch, 0xd89882);
+      c.b.add('prop', box(4.4, 13.5, 4.4, tx, y0 + 8.2, tz + 5.6, 0xf4f0e6), ch);
+      c.b.add('emit', box(2.4, 2.4, 4.6, tx, y0 + 17.5, tz + 5.6, 0xfef3c7), ch);
+      c.b.add('prop', cone(3.0, 6.2, tx, y0 + 21.7, tz + 5.6, 0x3b4d42, 8), ch);
+      c.world.addBox(tx - 8.2, tx + 8.2, tz - 9.6, tz + 9.6, y0 + 27);
+
+      // Classic Valley Red Barn + Silver Grain Silo on Northeast Edge
+      const bx = v.cx + 88, bz = v.cz - 72;
+      c.b.add('woodSiding', box(18, 8.5, 24, bx, y0, bz, 0xb8352a), ch);
+      addGableRoof(c, 'prop', 19.5, 5.2, 25.5, bx, y0 + 8.5, bz, 0x3e4449, 0, ch, 0xb8352a);
+      c.b.add('propMetal', cyl(4.2, 4.2, 16.5, bx + 13.5, y0, bz - 4, 0xcad2d8, 14), ch);
+      c.b.add('propMetal', sph(4.2, bx + 13.5, y0 + 16.5, bz - 4, 0xdce3e8, 1, 0.72, 1, 14), ch);
+      c.world.addBox(bx - 9.5, bx + 18, bz - 12.5, bz + 12.5, y0 + 18);
+    } else {
+      // MESA SPRINGS: Turquoise Desert Oasis Spring + Spanish Mission Bell Archway + Saguaro Cactus Planters
+      c.b.add('prop', cyl(5.6, 6.2, 0.72, sqX, y0 + 0.06, sqZ, 0xc98a5b, 14), ch);
+      c.b.add('pool', cyl(4.8, 4.8, 0.36, sqX, y0 + 0.48, sqZ, 0x14b8a6, 14), ch);
+      c.world.addCircle(sqX, sqZ, 5.6, y0 + 1.2, 'oasis_spring');
+
+      // Adobe Mission Bell Archway at North Plaza
+      const tx = v.cx, tz = v.cz - 52;
+      c.b.add('prop', box(17, 1.0, 18, tx, y0 - 0.7, tz, 0xb6865e), ch);
+      c.b.add('f_stone', box(16, 8.0, 16, tx, y0, tz, 0xe5b88a), ch);
+      // Adobe mission stepped bell gable + projecting dark timber vigas
+      c.b.add('prop', box(9.5, 6.8, 1.6, tx, y0 + 8.0, tz + 7.2, 0xe5b88a), ch);
+      c.b.add('prop', box(5.2, 3.8, 1.6, tx, y0 + 14.8, tz + 7.2, 0xe5b88a), ch);
+      c.b.add('propMetal', cyl(0.7, 1.15, 1.4, tx, y0 + 12.6, tz + 7.2, 0xb47b35, 10), ch);
+      // Turquoise mission double doors
+      c.b.add('prop', box(3.4, 4.2, 0.25, tx, y0 + 0.1, tz + 8.12, 0x0d9488), ch);
+      for (let vx = -6.5; vx <= 6.5; vx += 2.6) {
+        c.b.add('wood', cyl(0.14, 0.14, 1.4, tx + vx, y0 + 7.2, tz + 8.35, 0x5c3a20, 6), ch);
+      }
+      c.world.addBox(tx - 8.4, tx + 8.4, tz - 8.4, tz + 8.4, y0 + 18);
+
+      // Sculpted Saguaro Cacti around Mesa Springs Plaza
+      for (const [cxOff, czOff] of [[-14, 16], [16, -15], [18, 18], [-28, -28], [28, 28]] as [number, number][]) {
+        const cx2 = v.cx + cxOff, cz2 = v.cz + czOff;
+        c.b.add('prop', cyl(0.36, 0.42, 4.6, cx2, y0, cz2, 0x3f7a44, 8), ch);
+        c.b.add('prop', cyl(0.24, 0.28, 1.9, cx2 + 0.85, y0 + 2.1, cz2, 0x3f7a44, 7), ch);
+        c.b.add('prop', cyl(0.22, 0.26, 1.6, cx2 - 0.82, y0 + 1.6, cz2, 0x3f7a44, 7), ch);
+      }
+    }
+
+    // ---- BESPOKE CIVIC SHOPS (Market + Local Cafe/Cantina/Tavern) ----
+    const buildCivicShop = (ox: number, oz: number, w: number, d: number, h: number, wallMat: string, wallCol: number, awningCol: number, label: string, kind: 'grocery' | 'diner', doorYaw: number) => {
       const sx = v.cx + ox, sz = v.cz + oz;
       c.b.add('prop', box(w + 1.2, 0.65, d + 1.2, sx, y0 - 0.55, sz, 0x7e8388), ch);
-      c.b.add('f_stone', box(w, h, d, sx, y0, sz, wallCol), ch);
-      c.b.add('prop', box(w + 0.8, 0.45, d + 0.8, sx, y0 + h, sz, awningCol), ch);
+      c.b.add(wallMat, box(w, h, d, sx, y0, sz, wallCol), ch);
+      if (v.biome === 'alpine') {
+        addGableRoof(c, 'prop', w + 1.6, 3.4, d + 1.6, sx, y0 + h, sz, 0x26382d, 0, ch, wallCol);
+      } else {
+        c.b.add('prop', box(w + 0.8, 0.55, d + 0.8, sx, y0 + h, sz, awningCol), ch);
+      }
       c.b.add('prop', box(w * 0.78, 0.25, 2.4, sx, y0 + 3.2, sz + (doorYaw === 0 ? d / 2 + 1.1 : -d / 2 - 1.1), awningCol), ch);
       c.b.add('glass', box(w * 0.66, 2.2, 0.14, sx, y0 + 0.5, sz + (doorYaw === 0 ? d / 2 + 0.06 : -d / 2 - 0.06), 0x26485a), ch);
       c.b.add('emit', box(w * 0.55, 0.72, 0.14, sx, y0 + h - 1.1, sz + (doorYaw === 0 ? d / 2 + 0.08 : -d / 2 - 0.08), 0xfff0b8), ch);
@@ -97,50 +233,18 @@ function buildVillages(c: BCtx, rng: Rng) {
       c.doors.push({ x: sx, z: sz + (doorYaw === 0 ? d / 2 + 1.4 : -d / 2 - 1.4), yaw: doorYaw, name: label, kind });
     };
 
-    buildCivicShop(-44, -26, 18, 14, 5.2, 0xefe7d4, 0x1e8449, `${v.name} MARKET`, 'grocery', 0);
-    buildCivicShop(44, -26, 17, 14, 5.0, 0xead8c0, 0xc0392b, `${v.name} CAFE`, 'diner', 0);
+    const shopMat = v.biome === 'coastal' ? 'woodSiding' : v.biome === 'alpine' ? 'woodSiding' : v.biome === 'valley' ? 'brickWall' : 'f_stone';
+    const shopCol1 = v.biome === 'coastal' ? 0xdcebf4 : v.biome === 'alpine' ? 0x9b6d44 : v.biome === 'valley' ? 0xd8927a : 0xe8be90;
+    const shopCol2 = v.biome === 'coastal' ? 0xf2efe6 : v.biome === 'alpine' ? 0x7e5434 : v.biome === 'valley' ? 0xc87e66 : 0xdca072;
+    const awn1 = v.biome === 'coastal' ? 0x1e5c82 : v.biome === 'alpine' ? 0x24563a : v.biome === 'valley' ? 0x1e8449 : 0x0d9488;
+    const awn2 = v.biome === 'coastal' ? 0xc0392b : v.biome === 'alpine' ? 0x9c4221 : v.biome === 'valley' ? 0x9c2f24 : 0xc05621;
+    const shopName1 = v.biome === 'coastal' ? 'HARBOR COVE FISH MARKET' : v.biome === 'alpine' ? 'PINECREST TIMBER OUTFITTER' : v.biome === 'valley' ? 'WILLOWBROOK BRICK GENERAL STORE' : 'MESA SPRINGS TRADING POST';
+    const shopName2 = v.biome === 'coastal' ? 'LIGHTHOUSE CHOWDER HOUSE' : v.biome === 'alpine' ? 'PINECREST LOG TAVERN' : v.biome === 'valley' ? 'WILLOWBROOK ORCHARD CAFE' : 'MESA ADOBE CANTINA';
 
-    // Signature Village Landmark: Coastal Lighthouse at Harbor Cove, Bell Steeple / Water Tower elsewhere
-    if (v.biome === 'coastal') {
-      const lx = v.cx - 86, lz = v.cz + 68;
-      const ly = Math.max(0.2, terrainHeightAt(lx, lz));
-      c.b.add('prop', box(12, 1.4, 12, lx, ly - 1.1, lz, 0x868c92), ch);
-      c.b.add('prop', cyl(3.4, 4.6, 24, lx, ly, lz, 0xf2f4f7, 14), ch);
-      c.b.add('prop', cyl(3.85, 4.1, 4.2, lx, ly + 7, lz, 0xc9352b, 14), ch);
-      c.b.add('prop', cyl(3.55, 3.75, 4.2, lx, ly + 15.5, lz, 0xc9352b, 14), ch);
-      c.b.add('propMetal', cyl(4.2, 4.2, 0.45, lx, ly + 24, lz, 0x262d36, 14), ch);
-      c.b.add('glass', cyl(2.6, 2.6, 3.4, lx, ly + 24.4, lz, 0x3b6e88, 12), ch);
-      c.b.add('emit', sph(1.55, lx, ly + 26.1, lz, 0xfff2a6, 1, 1, 1, 10), ch);
-      c.b.add('prop', cone(3.2, 2.8, lx, ly + 27.8, lz, 0xb82e24, 12), ch);
-      c.world.addCircle(lx, lz, 4.8, ly + 29, 'lighthouse');
-      // Wooden harbor fishing pier extending south
-      const px = v.cx + 12;
-      c.b.add('wood', box(7.5, 0.45, 76, px, y0 + 0.6, v.cz + v.rz * 0.72 + 34, 0x8a643d), ch);
-      for (let dz = 0; dz <= 72; dz += 12) {
-        for (const s of [-3.2, 3.2]) {
-          c.b.add('wood', cyl(0.24, 0.28, 3.2, px + s, y0 - 1.8, v.cz + v.rz * 0.72 + dz, 0x5c4228, 6), ch);
-        }
-      }
-    } else {
-      // Village Chapel / Town Hall Steeple + Rustic Water Tower
-      const tx = v.cx, tz = v.cz - 52;
-      c.b.add('prop', box(15, 0.8, 20, tx, y0 - 0.65, tz, 0x8a8e94), ch);
-      c.b.add('f_stone', box(14, 7.6, 18, tx, y0, tz, 0xf2eee4), ch);
-      addGableRoof(c, 'prop', 14.8, 3.6, 18.8, tx, y0 + 7.6, tz, COTTAGE_ROOFS[v.biome][0], 0, ch, 0xf2eee4);
-      c.b.add('prop', box(4.6, 14.5, 4.6, tx, y0 + 7.6, tz + 5.8, 0xf4f1e8), ch);
-      c.b.add('prop', cone(3.1, 7.2, tx, y0 + 22.1, tz + 5.8, COTTAGE_ROOFS[v.biome][0], 8), ch);
-      c.world.addBox(tx - 7.2, tx + 7.2, tz - 9.2, tz + 9.2, y0 + 28);
+    buildCivicShop(-46, -26, 18, 14, 5.4, shopMat, shopCol1, awn1, shopName1, 'grocery', 0);
+    buildCivicShop(46, -26, 17, 14, 5.2, shopMat, shopCol2, awn2, shopName2, 'diner', 0);
 
-      const wx = v.cx + 88, wz = v.cz - 72;
-      for (const [ox, oz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) {
-        c.b.add('propMetal', box(0.42, 12, 0.42, wx + ox, y0 - 0.4, wz + oz, 0x6f7780), ch);
-      }
-      c.b.add('wood', cyl(4.2, 4.2, 5.4, wx, y0 + 11.4, wz, 0x9b7952, 14), ch);
-      c.b.add('prop', cone(4.5, 2.4, wx, y0 + 16.8, wz, 0x5d646b, 14), ch);
-      c.world.addCircle(wx, wz, 4.2, y0 + 18, 'watertower');
-    }
-
-    // 10 Charming 2-Story Village Homes / Cottages along both avenues
+    // ---- 10 DISTINCTIVE TOWN HOMES MATCHING EACH TOWN'S ARCHITECTURE ----
     const plots: [number, number, number][] = [
       [-92, -32, 0], [-92, 32, Math.PI], [-44, 34, Math.PI], [44, 34, Math.PI], [92, -32, 0],
       [92, 32, Math.PI], [-32, -88, Math.PI / 2], [32, -88, -Math.PI / 2], [-32, 86, Math.PI / 2], [32, 86, -Math.PI / 2],
@@ -150,19 +254,48 @@ function buildVillages(c: BCtx, rng: Rng) {
     plots.forEach(([ox, oz, yaw], idx) => {
       const hx = v.cx + ox, hz = v.cz + oz;
       const hy = Math.max(0.05, terrainHeightAt(hx, hz));
-      const w = rng.range(10.5, 13.5), d = rng.range(9.5, 12.0), h = idx % 3 === 0 ? 7.4 : 5.2;
+      const w = rng.range(10.5, 13.5), d = rng.range(9.5, 12.0), h = idx % 3 === 0 ? 7.2 : 5.0;
       const wCol = walls[idx % walls.length];
       const rCol = roofs[idx % roofs.length];
-      c.b.add('prop', box(w + 1.0, 0.75, d + 1.0, hx, hy - 0.65, hz, 0x80848a, yaw), ch);
-      c.b.add('f_apartment', box(w, h, d, hx, hy, hz, wCol, yaw), ch);
-      addGableRoof(c, 'prop', w + 1.1, 2.8, d + 1.1, hx, hy + h, hz, rCol, yaw, ch, wCol);
-      // Warm glowing cottage front windows & wooden porch
       const fx = Math.sin(yaw), fz = Math.cos(yaw);
-      c.b.add('wood', box(w * 0.56, 0.25, 2.2, hx + fx * (d / 2 + 1.0), hy + 0.05, hz + fz * (d / 2 + 1.0), 0x825b38, yaw), ch);
-      c.b.add('prop', box(1.2, 2.3, 0.14, hx + fx * (d / 2 + 0.06), hy + 0.15, hz + fz * (d / 2 + 0.06), 0x5c361e, yaw), ch);
-      c.world.addBox(hx - Math.max(w, d) / 2, hx + Math.max(w, d) / 2, hz - Math.max(w, d) / 2, hz + Math.max(w, d) / 2, hy + h + 2.8);
+
+      if (v.biome === 'coastal') {
+        // Cedar Clapboard Coastal Cottages elevated slightly on wooden beach pilings with blue shutters
+        c.b.add('wood', box(w + 1.0, 1.15, d + 1.0, hx, hy - 0.35, hz, 0x6b4e32, yaw), ch);
+        c.b.add('woodSiding', box(w, h, d, hx, hy + 0.75, hz, wCol, yaw), ch);
+        addGableRoof(c, 'prop', w + 1.2, 3.0, d + 1.2, hx, hy + h + 0.75, hz, rCol, yaw, ch, wCol);
+        c.b.add('wood', box(w * 0.72, 0.28, 2.6, hx + fx * (d / 2 + 1.2), hy + 0.78, hz + fz * (d / 2 + 1.2), 0x8a643d, yaw), ch);
+        c.b.add('prop', box(1.25, 2.3, 0.14, hx + fx * (d / 2 + 0.07), hy + 0.9, hz + fz * (d / 2 + 0.07), 0x1e5c82, yaw), ch);
+      } else if (v.biome === 'alpine') {
+        // Steep Alpine A-Frame & Log Chalets with River-Stone Chimneys
+        c.b.add('prop', box(w + 1.0, 0.85, d + 1.0, hx, hy - 0.65, hz, 0x6d7278, yaw), ch);
+        c.b.add('woodSiding', box(w, h * 0.78, d, hx, hy, hz, wCol, yaw), ch);
+        addGableRoof(c, 'prop', w + 2.0, 5.2, d + 1.8, hx, hy + h * 0.78, hz, rCol, yaw, ch, wCol);
+        c.b.add('f_stone', box(1.6, h + 5.8, 1.6, hx + Math.cos(yaw) * (w * 0.44), hy, hz - Math.sin(yaw) * (w * 0.44), 0x7a8088, yaw), ch);
+        c.b.add('emit', box(3.4, 2.1, 0.16, hx + fx * (d / 2 + 0.07), hy + 1.3, hz + fz * (d / 2 + 0.07), 0xffd584, yaw), ch);
+      } else if (v.biome === 'valley') {
+        // Heritage Red-Brick & Clapboard Farmhouses with White Picket Front Fences
+        c.b.add('prop', box(w + 1.0, 0.75, d + 1.0, hx, hy - 0.65, hz, 0x80848a, yaw), ch);
+        c.b.add(idx % 2 === 0 ? 'brickWall' : 'woodSiding', box(w, h, d, hx, hy, hz, wCol, yaw), ch);
+        addGableRoof(c, 'prop', w + 1.2, 3.0, d + 1.2, hx, hy + h, hz, rCol, yaw, ch, wCol);
+        c.b.add('wood', box(w * 0.6, 0.25, 2.2, hx + fx * (d / 2 + 1.0), hy + 0.05, hz + fz * (d / 2 + 1.0), 0x8a613a, yaw), ch);
+        // White picket fence line facing the street
+        c.b.add('prop', box(w + 1.8, 1.05, 0.16, hx + fx * (d / 2 + 3.4), hy + 0.05, hz + fz * (d / 2 + 3.4), 0xf6f3ec, yaw), ch);
+      } else {
+        // Southwestern Flat-Roofed Adobe Homes with Terracotta Parapet, Projecting Wood Vigas & Turquoise Doors
+        c.b.add('prop', box(w + 1.0, 0.75, d + 1.0, hx, hy - 0.65, hz, 0xb88c66, yaw), ch);
+        c.b.add('f_stone', box(w, h, d, hx, hy, hz, wCol, yaw), ch);
+        c.b.add('prop', box(w + 0.5, 0.65, d + 0.5, hx, hy + h, hz, 0xd89f72, yaw), ch);
+        c.b.add('prop', box(1.3, 2.35, 0.16, hx + fx * (d / 2 + 0.07), hy + 0.15, hz + fz * (d / 2 + 0.07), 0x0d9488, yaw), ch);
+        // Projecting wooden vigas along roof line
+        for (let vx = -w * 0.36; vx <= w * 0.36; vx += 2.2) {
+          c.b.add('wood', box(0.22, 0.22, 1.2, hx + Math.cos(yaw) * vx + fx * (d / 2 + 0.4), hy + h - 0.35, hz - Math.sin(yaw) * vx + fz * (d / 2 + 0.4), 0x5c3a20, yaw), ch);
+        }
+      }
+
+      c.world.addBox(hx - Math.max(w, d) / 2, hx + Math.max(w, d) / 2, hz - Math.max(w, d) / 2, hz + Math.max(w, d) / 2, hy + h + 3.0);
       if (idx < 3) {
-        c.doors.push({ x: hx + fx * (d / 2 + 1.5), z: hz + fz * (d / 2 + 1.5), yaw, name: `${v.name} COTTAGE`, kind: 'house' });
+        c.doors.push({ x: hx + fx * (d / 2 + 1.8), z: hz + fz * (d / 2 + 1.8), yaw, name: `${v.name} HOME`, kind: 'house' });
       }
     });
 
@@ -171,9 +304,205 @@ function buildVillages(c: BCtx, rng: Rng) {
       if (Math.abs(s) < 28) continue;
       addLamp(c, v.cx + s, v.cz + 10.5, 0, -1);
       addLamp(c, v.cx + 10.5, v.cz + s, -1, 0);
-      const tKind = v.biome === 'coastal' ? 2 : v.biome === 'alpine' ? 1 : 0;
-      addTree(c, v.cx + s, v.cz - 14.5, tKind, rng.range(0.9, 1.3));
+      const tKind = v.biome === 'coastal' || v.biome === 'desert' ? 2 : v.biome === 'alpine' ? 1 : 0;
+      addTree(c, v.cx + s, v.cz - 14.5, tKind, rng.range(0.95, 1.38));
     }
+  }
+}
+
+/**
+ * Builds TWO FULL REGIONAL CITIES added to the 15-mile GTA STIX map:
+ * 1. PORT STIX (Eastern Maritime Brick-and-Glass Harbor City at 4380, -480)
+ * 2. SOLARA CITY (Western Sunbelt Desert-Modern Art-Deco Metropolis at -3600, 1380)
+ */
+function buildExtraCities(c: BCtx, rng: Rng) {
+  for (const ec of EXTRA_CITIES) {
+    const ch = c.chunk(ec.cx, ec.cz);
+    const y0 = 0.04;
+    c.places[ec.id] = { x: ec.cx, z: ec.cz };
+    const isPort = ec.theme === 'maritime_brick';
+    const cityMapColor = isPort ? '#9c5240' : '#d49a5a';
+
+    // 5x5 Paved Avenue Grid (step = 108m, 4x4 full buildable blocks spanning 540m x 540m!)
+    const step = 108;
+    const roadHalf = 9.5;
+    const gridMin = -2 * step;
+    const gridMax = 2 * step;
+
+    // Horizontal & Vertical Avenues + Clean Intersections
+    for (let i = -2; i <= 2; i++) {
+      const zLine = ec.cz + i * step;
+      const xLine = ec.cx + i * step;
+      for (let j = -2; j < 2; j++) {
+        const ax0 = ec.cx + j * step + roadHalf;
+        const ax1 = ec.cx + (j + 1) * step - roadHalf;
+        c.b.add('road', flat(ax0, zLine - roadHalf, ax1, zLine + roadHalf, y0 + 0.04, (px, pz) => [(pz - zLine + roadHalf) / 19, px / 12]), c.chunk((ax0 + ax1) / 2, zLine));
+
+        const az0 = ec.cz + j * step + roadHalf;
+        const az1 = ec.cz + (j + 1) * step - roadHalf;
+        c.b.add('road', flat(xLine - roadHalf, az0, xLine + roadHalf, az1, y0 + 0.04, (px, pz) => [(px - xLine + roadHalf) / 19, pz / 12]), c.chunk(xLine, (az0 + az1) / 2));
+      }
+      for (let j = -2; j <= 2; j++) {
+        const ix = ec.cx + j * step;
+        c.b.add('inter', flat(ix - roadHalf, zLine - roadHalf, ix + roadHalf, zLine + roadHalf, y0 + 0.05, (px, pz) => [(px - (ix - roadHalf)) / 19, (pz - (zLine - roadHalf)) / 19]), c.chunk(ix, zLine));
+      }
+    }
+
+    // Direct Highway Connector Avenues so players can drive smoothly off I-95 / SR-1 / SR-1A into each new city!
+    if (isPort) {
+      // Port Stix Harbor Boulevard heading south to I-95 (z=0) and further south toward Emerald Cove Marina!
+      c.b.add('road', flat(ec.cx - 10, ec.cz + gridMax + roadHalf, ec.cx + 10, 468, y0 + 0.04, (px, pz) => [(px - (ec.cx - 10)) / 20, pz / 12]), c.chunk(ec.cx, 120));
+    } else {
+      // Solara Grand Palm Boulevard connecting north to SR-1A (z=560) and south to SR-1 (z=2200)!
+      c.b.add('road', flat(ec.cx - 10, 574, ec.cx + 10, ec.cz + gridMin - roadHalf, y0 + 0.04, (px, pz) => [(px - (ec.cx - 10)) / 20, pz / 12]), c.chunk(ec.cx, 850));
+      c.b.add('road', flat(ec.cx - 10, ec.cz + gridMax + roadHalf, ec.cx + 10, 2186, y0 + 0.04, (px, pz) => [(px - (ec.cx - 10)) / 20, pz / 12]), c.chunk(ec.cx, 1900));
+    }
+
+    c.mapRects.push({ x0: ec.cx - 260, z0: ec.cz - 260, x1: ec.cx + 260, z1: ec.cz + 260, c: cityMapColor });
+
+    // Populate all 16 City Blocks (bi, bj in 0..3) around the 5x5 grid
+    for (let bi = 0; bi < 4; bi++) {
+      for (let bj = 0; bj < 4; bj++) {
+        const bx = ec.cx + (bi - 1.5) * step;
+        const bz = ec.cz + (bj - 1.5) * step;
+        const bCh = c.chunk(bx, bz);
+        const halfB = step * 0.5 - roadHalf - 1.5;
+
+        // Crisp sidewalk curb slab for each block
+        c.b.add('g_sidewalk', flat(bx - halfB, bz - halfB, bx + halfB, bz + halfB, y0 + 0.14, (px, pz) => [px / 4, pz / 4]), bCh);
+
+        // ---- CENTRAL CIVIC LANDMARK PLAZA (Block (1,1) & (2,1)) ----
+        if (bi === 1 && bj === 1) {
+          if (isPort) {
+            // PORT STIX BRICK CLOCKTOWER SQUARE
+            c.b.add('brickWall', box(14, 38, 14, bx, y0 + 0.14, bz, 0xd48e76), bCh);
+            c.b.add('prop', box(15.6, 1.4, 15.6, bx, y0 + 38.1, bz, 0xc8bfb0), bCh);
+            c.b.add('brickWall', box(10.5, 11, 10.5, bx, y0 + 39.5, bz, 0xc9826c), bCh);
+            c.b.add('emit', box(10.9, 5.2, 5.2, bx, y0 + 42.4, bz, 0xfef08a), bCh);
+            c.b.add('emit', box(5.2, 5.2, 10.9, bx, y0 + 42.4, bz, 0xfef08a), bCh);
+            c.b.add('propMetal', cone(7.4, 11.5, bx, y0 + 50.5, bz, 0x1e5c52, 4), bCh);
+            c.world.addBox(bx - 7.5, bx + 7.5, bz - 7.5, bz + 7.5, y0 + 62);
+            for (const [tx, tz] of [[-24, -24], [24, -24], [-24, 24], [24, 24]] as [number, number][]) {
+              addTree(c, bx + tx, bz + tz, 0, 1.15);
+              c.b.add('wood', box(3.4, 0.55, 0.9, bx + tx * 0.6, y0 + 0.15, bz + tz * 0.6, 0x865d38), bCh);
+            }
+          } else {
+            // SOLARA CITY SUNBELT BOTANICAL FOUNTAIN PLAZA
+            c.b.add('prop', cyl(18, 19.5, 0.95, bx, y0 + 0.14, bz, 0xe6be8a, 20), bCh);
+            c.b.add('pool', cyl(16.2, 16.2, 0.45, bx, y0 + 0.72, bz, 0x14b8a6, 20), bCh);
+            c.b.add('prop', cyl(5.2, 6.8, 3.8, bx, y0 + 0.9, bz, 0xdca06a, 14), bCh);
+            c.b.add('emit', sph(2.8, bx, y0 + 6.4, bz, 0xfde047, 1, 1, 1, 12), bCh);
+            c.world.addCircle(bx, bz, 18.5, y0 + 8.5, 'solara_fountain');
+            for (let p = 0; p < 8; p++) {
+              const a = (p / 8) * Math.PI * 2;
+              addTree(c, bx + Math.cos(a) * 29, bz + Math.sin(a) * 29, 2, 1.35);
+            }
+          }
+          continue;
+        }
+
+        // ---- 2 TO 3 BESPOKE SKYLINE TOWERS / BRICK LOFTS / ART-DECO MID-RISES PER BLOCK ----
+        const isCore = (bi === 1 || bi === 2) && (bj === 1 || bj === 2);
+        const layouts: [number, number, number, number][] = isCore
+          ? [[-18, -14, 28, 32], [18, 12, 28, 34]]
+          : [[-19, -18, 28, 28], [19, -18, 26, 28], [0, 19, 54, 24]];
+
+        layouts.forEach(([ox, oz, w, d], lIdx) => {
+          const tx = bx + ox, tz = bz + oz;
+          const floors = isCore ? rng.int(11, 21) : rng.int(4, 11);
+          const h = floors * 3.5;
+
+          if (isPort) {
+            // PORT STIX: Authentic Kiln-Fired Brick Towers, Timber-Trimmed Harbor Lofts & Blue-Glass Maritime Skyscrapers
+            const useGlass = isCore && lIdx === 0;
+            const useRawBrick = !useGlass && (bi + bj + lIdx) % 3 === 0;
+            const mat = useGlass ? 'f_glass' : useRawBrick ? 'brickWall' : 'f_brick';
+            const col = useGlass ? 0x9ec4d8 : useRawBrick ? 0xcf8972 : (lIdx % 2 ? 0xd99a84 : 0xc6826c);
+
+            c.b.add(mat, box(w, h, d, tx, y0 + 0.14, tz, col), bCh);
+            // Architectural stone cornice + brick penthouse setback + rooftop timber water tank
+            c.b.add('prop', box(w + 1.0, 0.85, d + 1.0, tx, y0 + 0.14 + h, tz, 0xc8bfb0), bCh);
+            if (floors >= 9) {
+              c.b.add(useGlass ? 'f_glass' : 'brickWall', box(w * 0.62, 6.2, d * 0.62, tx, y0 + 0.99 + h, tz, col), bCh);
+              if (useGlass) {
+                c.b.add('propMetal', cyl(0.25, 0.5, 11, tx, y0 + 7.2 + h, tz, 0xdce4ea, 8), bCh);
+              } else {
+                // Classic wooden rooftop water tower on brick harbor lofts!
+                c.b.add('wood', cyl(2.6, 2.6, 3.8, tx + w * 0.2, y0 + 2.8 + h, tz, 0x8a603b, 10), bCh);
+                c.b.add('prop', cone(2.9, 1.8, tx + w * 0.2, y0 + 6.6 + h, tz, 0x3b444c, 10), bCh);
+              }
+            }
+            // Ground-floor warm wood/glass storefront fascia
+            c.b.add('woodSiding', box(w + 0.35, 3.8, d + 0.35, tx, y0 + 0.14, tz, 0x7b5638), bCh);
+            c.b.add('glass', box(w * 0.72, 2.6, d + 0.45, tx, y0 + 0.6, tz, 0x2a5468), bCh);
+          } else {
+            // SOLARA CITY: Desert-Modern Stepped Art-Deco Sandstone Towers, Solar Bronze Glass & Terracotta Mid-Rises
+            const useSolarGlass = isCore && lIdx === 1;
+            const mat = useSolarGlass ? 'f_glass' : (bi + bj + lIdx) % 2 === 0 ? 'f_stone' : 'f_apartment';
+            const col = useSolarGlass ? 0xe5c488 : lIdx % 2 === 0 ? 0xecd2ab : 0xe2b285;
+
+            c.b.add(mat, box(w, h, d, tx, y0 + 0.14, tz, col), bCh);
+            // Stepped Art-Deco Sunset Crown & Glowing Gold Trim Band
+            c.b.add('prop', box(w + 0.9, 0.9, d + 0.9, tx, y0 + 0.14 + h, tz, 0xd48e58), bCh);
+            if (floors >= 8) {
+              c.b.add('f_stone', box(w * 0.66, 7.0, d * 0.66, tx, y0 + 1.0 + h, tz, 0xf2dfc2), bCh);
+              c.b.add('emit', box(w * 0.68, 0.65, d * 0.68, tx, y0 + 7.5 + h, tz, 0xfbbf24), bCh);
+              c.b.add('prop', box(w * 0.36, 4.8, d * 0.36, tx, y0 + 8.15 + h, tz, 0xc87444), bCh);
+            }
+            // Sunbelt terracotta colonnade podium with turquoise accent glass
+            c.b.add('prop', box(w + 0.4, 3.6, d + 0.4, tx, y0 + 0.14, tz, 0xc97b4b), bCh);
+            c.b.add('glass', box(w * 0.76, 2.5, d + 0.5, tx, y0 + 0.6, tz, 0x14b8a6), bCh);
+          }
+
+          c.world.addBox(tx - w / 2, tx + w / 2, tz - d / 2, tz + d / 2, y0 + h + 8);
+          c.mapRects.push({ x0: tx - w / 2, z0: tz - d / 2, x1: tx + w / 2, z1: tz + d / 2, c: isPort ? '#b36b56' : '#d9a46c' });
+
+          // Interactive Enterable Shops, Banks, Diners, Nightclubs & Apartments in BOTH new cities!
+          if (lIdx === 0) {
+            const doorPool: { kind: 'diner' | 'bank' | 'shop' | 'nightclub' | 'apartment' | 'boxing' | 'casino' | 'barber'; label: string }[] = isPort
+              ? [
+                  { kind: 'bank', label: 'PORT STIX MARITIME BANK' },
+                  { kind: 'diner', label: 'PORT STIX BRICKHOUSE DINER' },
+                  { kind: 'boxing', label: 'PORT STIX DOCKSIDE BOXING' },
+                  { kind: 'nightclub', label: 'HARBOR LOFT NIGHTCLUB' },
+                  { kind: 'shop', label: 'PORT STIX GENERAL MARKET' },
+                  { kind: 'apartment', label: 'BRICKWORKS WATERFRONT LOFTS' },
+                ]
+              : [
+                  { kind: 'casino', label: 'SOLARA SUNSET CASINO' },
+                  { kind: 'bank', label: 'SOLARA DESERT RESERVE BANK' },
+                  { kind: 'diner', label: 'SOLARA PALM DINER' },
+                  { kind: 'barber', label: 'SOLARA ART-DECO BARBER' },
+                  { kind: 'nightclub', label: 'MIRAGE ROOFTOP CLUB' },
+                  { kind: 'apartment', label: 'SOLARA TERRACE RESIDENCES' },
+                ];
+            const pick = doorPool[(bi * 4 + bj) % doorPool.length];
+            c.doors.push({ x: tx, z: tz + d / 2 + 1.8, yaw: 0, name: pick.label, kind: pick.kind });
+          }
+        });
+
+        // Streetlamps & City Trees framing every block
+        addLamp(c, bx - halfB + 1.5, bz + halfB - 1.5, 1, -1);
+        addLamp(c, bx + halfB - 1.5, bz - halfB + 1.5, -1, 1);
+        addTree(c, bx - halfB + 4.5, bz - halfB + 4.5, isPort ? 0 : 2, 1.1);
+        addTree(c, bx + halfB - 4.5, bz + halfB - 4.5, isPort ? 0 : 2, 1.1);
+      }
+    }
+
+    // Extra Maritime Harbor Cranes on Port Stix Southeast Edge
+    if (isPort) {
+      for (let k = 0; k < 2; k++) {
+        const kx = ec.cx + 286, kz = ec.cz + 60 + k * 95;
+        const kCh = c.chunk(kx, kz);
+        c.b.add('propMetal', box(1.2, 24, 1.2, kx - 5, y0, kz - 4, 0xd9483b), kCh);
+        c.b.add('propMetal', box(1.2, 24, 1.2, kx + 5, y0, kz - 4, 0xd9483b), kCh);
+        c.b.add('propMetal', box(1.2, 24, 1.2, kx - 5, y0, kz + 4, 0xd9483b), kCh);
+        c.b.add('propMetal', box(1.2, 24, 1.2, kx + 5, y0, kz + 4, 0xd9483b), kCh);
+        c.b.add('propMetal', box(34, 2.2, 9.5, kx + 4, y0 + 23.5, kz, 0xe05344), kCh);
+        c.world.addBox(kx - 6, kx + 6, kz - 5, kz + 5, y0 + 25);
+      }
+    }
+    void ch;
   }
 }
 
@@ -540,6 +869,7 @@ function buildMilitaryBase(c: BCtx, rng: Rng) {
 }
 
 export function buildWorldOverhaul(c: BCtx, rng: Rng) {
+  buildExtraCities(c, rng);
   buildVillages(c, rng);
   buildNationalParks(c, rng);
   buildForestCampsite(c, rng);

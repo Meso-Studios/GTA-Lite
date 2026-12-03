@@ -6,6 +6,7 @@ import {
   CAMPSITE_ZONE,
   COASTAL_ISLETS,
   DECK,
+  EXTRA_CITIES,
   FARM_ZONES,
   FOREST_ZONES,
   HALF,
@@ -33,6 +34,7 @@ import {
   terrainHeightAt,
 } from './config';
 import { ATM_LOCATIONS, BANK_BRANCHES } from './bankingSystem';
+import { BUS_STOPS, TOUR_BOAT_PIERS, TOUR_BOAT_ROUTES, TRAIN_LINES, TRAIN_STATIONS } from './transitSystem';
 import {
   MapLayerStyle,
   MapViewportState,
@@ -489,20 +491,80 @@ export class MapRenderer {
       });
     }
 
-    // City Services, Casinos, Dealerships, Airport, Landmarks & Gas Stations
+    // City Services, Casinos, Dealerships, Airport, Bus HQ, Landmarks & Gas Stations
     for (const [n, p] of Object.entries(g.city.places)) {
-      if (n === 'hospital') add({ id: 'hospital', name: 'San Nova General Hospital', subtitle: '24/7 ER · Patient Rooms & Level 2 Wing', category: 'services', kind: 'hospital', x: p.x, z: p.z, badge: 'H', color: '#dc2626', minZoom: 0.85 });
-      else if (n === 'police') add({ id: 'police', name: 'San Nova Police HQ', subtitle: 'Law Enforcement Precinct', category: 'services', kind: 'police', x: p.x, z: p.z, badge: 'P', color: '#2563eb', minZoom: 0.85 });
+      if (n === 'hospital') add({ id: 'hospital', name: 'GTA STIX General Hospital', subtitle: '24/7 ER · Patient Rooms & Level 2 Wing', category: 'services', kind: 'hospital', x: p.x, z: p.z, badge: 'H', color: '#dc2626', minZoom: 0.85 });
+      else if (n === 'police') add({ id: 'police', name: 'GTA STIX Police HQ', subtitle: 'Law Enforcement Precinct', category: 'services', kind: 'police', x: p.x, z: p.z, badge: 'P', color: '#2563eb', minZoom: 0.85 });
+      else if (n === 'bus_hq') add({ id: 'bus_hq', name: 'GTA STIX Bus HQ (Green Dome)', subtitle: 'Metro Public Transit Hub · Buses, Routes & Tickets', category: 'services', kind: 'landmark', x: p.x, z: p.z, badge: 'B', color: '#10b981', minZoom: 0.85 });
       else if (n === 'payspray') add({ id: 'payspray', name: "Pay 'n' Spray Customs", subtitle: 'Repair & Repaint Garage', category: 'services', kind: 'spray', x: p.x, z: p.z, badge: 'S', color: '#ea580c', minZoom: 1.4 });
       else if (n === 'gunshop') add({ id: 'gunshop', name: 'Ammu-Nation Armory', subtitle: 'Firearms & Tactical Gear', category: 'services', kind: 'gun', x: p.x, z: p.z, badge: 'G', color: '#475569', minZoom: 1.4 });
       else if (n === 'parking') add({ id: 'parking', name: 'Downtown Parking Garage', subtitle: 'Multi-Floor Structure', category: 'services', kind: 'parking', x: p.x, z: p.z, badge: 'PK', color: '#0284c7', minZoom: 1.8 });
-      else if (n === 'airport') add({ id: 'airport', name: 'San Nova International Airport', subtitle: '3 Runways · Live Departing Flights & 747 Jumbo Jet', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
+      else if (n === 'airport') add({ id: 'airport', name: 'GTA STIX International Airport', subtitle: '3 Runways · Commercial Flights ($95–$215) & 747 Jet', category: 'services', kind: 'airport', x: p.x, z: p.z, badge: '✈', color: '#0369a1', minZoom: 0.85 });
       else if (n === 'cathedral') add({ id: 'cathedral', name: 'Cathedral of Commerce (750 ft)', subtitle: 'Twisted Steel & Glass Mall · 6 Floors · Elevator & Balconies', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'C', color: '#0284c7', minZoom: 0.85 });
       else if (n === 'grocery') add({ id: 'grocery', name: 'FreshMart 24/7 Grocery', subtitle: 'Produce, Deli, Snacks & Pharmacy', category: 'services', kind: 'shop', x: p.x, z: p.z, badge: 'G', color: '#15803d', minZoom: 1.0 });
-      else if (n === 'bikeshop') add({ id: 'bikeshop', name: 'San Nova Cycles & Moto', subtitle: 'E-Bikes, Cruisers & Superbikes Showroom', category: 'entertainment', kind: 'dealership', x: p.x, z: p.z, badge: 'M', color: '#0ea5e9', minZoom: 1.0 });
+      else if (n === 'bikeshop') add({ id: 'bikeshop', name: 'GTA STIX Cycles & Moto', subtitle: 'E-Bikes, Cruisers & Superbikes Showroom', category: 'entertainment', kind: 'dealership', x: p.x, z: p.z, badge: 'M', color: '#0ea5e9', minZoom: 1.0 });
       else if (n === 'resort') add({ id: 'resort', name: 'Nova Keys Ocean Resort', subtitle: 'Island Luxury Hotel', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'R', color: '#0d9488', minZoom: 0.85 });
       else if (n === 'oasis') add({ id: 'oasis', name: 'Golden Dunes Oasis Motel', subtitle: 'Western Desert Outpost', category: 'entertainment', kind: 'landmark', x: p.x, z: p.z, badge: 'O', color: '#d97706', minZoom: 0.9 });
       else if (n === 'observatory') add({ id: 'observatory', name: 'North Ridge Observatory', subtitle: 'Mountain Peak Overlook', category: 'forests', kind: 'landmark', x: p.x, z: p.z, badge: '★', color: '#7c3aed', minZoom: 0.85 });
+    }
+    // Two New Full Regional Cities (Port Stix & Solara City)
+    for (const ec of EXTRA_CITIES) {
+      add({
+        id: `city_${ec.id}`,
+        name: ec.name,
+        subtitle: ec.subtitle,
+        category: 'entertainment',
+        kind: 'landmark',
+        x: ec.cx,
+        z: ec.cz,
+        badge: ec.id === 'port_stix' ? 'PS' : 'SC',
+        color: ec.id === 'port_stix' ? '#b45309' : '#d97706',
+        minZoom: 0.85,
+      });
+    }
+    // Elevated SkyTrain Stations, Tour Boat Piers & Major Bus Stops
+    for (const st of TRAIN_STATIONS) {
+      add({
+        id: `poi_${st.id}`,
+        name: st.name,
+        subtitle: `${st.city} · SkyTrain Rail Line ($14–$26)`,
+        category: 'services',
+        kind: 'landmark',
+        x: st.x,
+        z: st.z,
+        badge: 'T',
+        color: st.lineId === 'coastal_express' ? '#0284c7' : '#d97706',
+        minZoom: 0.95,
+      });
+    }
+    for (const pier of TOUR_BOAT_PIERS) {
+      add({
+        id: `poi_${pier.id}`,
+        name: pier.name,
+        subtitle: `${pier.district} · Sightseeing Tour Boats ($35–$45)`,
+        category: 'beaches',
+        kind: 'landmark',
+        x: pier.x,
+        z: pier.z,
+        badge: '⚓',
+        color: '#06b6d4',
+        minZoom: 0.95,
+      });
+    }
+    for (const stop of BUS_STOPS) {
+      if (stop.isHQ) continue;
+      add({
+        id: `poi_${stop.id}`,
+        name: stop.name,
+        subtitle: `Bus Stop · Routes ${stop.routes.join(', ')} ($4–$8)`,
+        category: 'services',
+        kind: 'landmark',
+        x: stop.x,
+        z: stop.z,
+        badge: 'B',
+        color: '#059669',
+        minZoom: 1.65,
+      });
     }
     // Major 15-Mile Overhaul Destinations: Military Base, Mount Nova, 2 National Parks, Campsite & 4 Villages
     add({
@@ -571,7 +633,7 @@ export class MapRenderer {
     }
     add({
       id: 'poi_jumbo_jet',
-      name: 'San Nova 747 Jumbo Jet',
+      name: 'GTA STIX 747 Jumbo Jet',
       subtitle: 'Flyable 4-Engine Airliner · RWY 28L',
       category: 'services',
       kind: 'airport',
@@ -948,6 +1010,37 @@ export class MapRenderer {
       d.restore();
     }
 
+    // Elevated SkyTrain Rail Lines & Coastal Tour Boat Routes overlay
+    d.save();
+    for (const line of TRAIN_LINES) {
+      d.beginPath();
+      line.waypoints.forEach((pt, idx) => {
+        const [sx, sy] = worldToScreen(vp, W, H, pt.x, pt.z);
+        if (idx === 0) d.moveTo(sx, sy);
+        else d.lineTo(sx, sy);
+      });
+      d.closePath();
+      d.strokeStyle = line.color;
+      d.lineWidth = Math.max(2, Math.min(4.2, vp.zoom * 1.4));
+      d.setLineDash([8, 4]);
+      d.stroke();
+    }
+    for (const bt of TOUR_BOAT_ROUTES) {
+      d.beginPath();
+      bt.waypoints.forEach((pt, idx) => {
+        const [sx, sy] = worldToScreen(vp, W, H, pt.x, pt.z);
+        if (idx === 0) d.moveTo(sx, sy);
+        else d.lineTo(sx, sy);
+      });
+      d.closePath();
+      d.strokeStyle = isSat ? 'rgba(103,232,249,0.72)' : 'rgba(6,182,212,0.72)';
+      d.lineWidth = 2;
+      d.setLineDash([5, 6]);
+      d.stroke();
+    }
+    d.setLineDash([]);
+    d.restore();
+
     // Screen-space bounding-box collision tracker so map labels never pile on top of each other
     const placedBoxes: [number, number, number, number][] = [];
     const overlapsBox = (x0: number, y0: number, x1: number, y1: number) => {
@@ -1018,7 +1111,9 @@ export class MapRenderer {
 
     // Regional & coastal watermark labels across the 15-mile world
     const regionLabels: { text: string; x: number; z: number; kind: 'city' | 'nature' | 'water' | 'beach'; minZ: number; dy?: number }[] = [
-      { text: 'SAN NOVA COASTAL METRO', x: 0, z: -20, kind: 'city', minZ: 0.85, dy: -22 },
+      { text: 'GTA STIX METRO', x: 0, z: -20, kind: 'city', minZ: 0.85, dy: -22 },
+      { text: 'PORT STIX CITY', x: EXTRA_CITIES[0].cx, z: EXTRA_CITIES[0].cz, kind: 'city', minZ: 0.85, dy: -22 },
+      { text: 'SOLARA CITY', x: EXTRA_CITIES[1].cx, z: EXTRA_CITIES[1].cz, kind: 'city', minZ: 0.85, dy: -22 },
       { text: 'FORT NOVA MILITARY BASE', x: MILITARY_BASE.cx, z: MILITARY_BASE.cz, kind: 'city', minZ: 0.85, dy: 24 },
       { text: 'MOUNT NOVA PEAK (340m)', x: MOUNT_NOVA.cx, z: MOUNT_NOVA.cz, kind: 'nature', minZ: 0.85, dy: 22 },
       { text: 'REDWOOD CREST NATIONAL PARK', x: -6400, z: -7200, kind: 'nature', minZ: 0.85, dy: 22 },
@@ -1028,7 +1123,7 @@ export class MapRenderer {
       { text: 'PINECREST VILLAGE', x: -4600, z: -4400, kind: 'city', minZ: 0.85, dy: 20 },
       { text: 'WILLOWBROOK VILLAGE', x: 4600, z: -4200, kind: 'city', minZ: 0.85, dy: 20 },
       { text: 'MESA SPRINGS VILLAGE', x: -7600, z: -620, kind: 'city', minZ: 0.85, dy: 20 },
-      { text: 'SAN NOVA BAY', x: -200, z: 1450, kind: 'water', minZ: 0.85 },
+      { text: 'GTA STIX BAY', x: -200, z: 1450, kind: 'water', minZ: 0.85 },
       { text: 'PACIFIC COAST SEA', x: 3400, z: 4200, kind: 'water', minZ: 0.85 },
       { text: 'NOVA KEYS ISLAND', x: 300, z: 2420, kind: 'city', minZ: 0.85, dy: 22 },
       { text: 'GOLDEN DUNES', x: -2550, z: 1050, kind: 'nature', minZ: 1.0 },
@@ -1039,8 +1134,8 @@ export class MapRenderer {
     d.textBaseline = 'middle';
     for (const lb of regionLabels) {
       if (vp.zoom < lb.minZ) continue;
-      // When zoomed well into downtown, hide macro SAN NOVA METRO watermark so street POIs shine
-      if (lb.text === 'SAN NOVA METRO' && vp.zoom >= 3.2) continue;
+      // When zoomed well into downtown, hide macro GTA STIX METRO watermark so street POIs shine
+      if (lb.text === 'GTA STIX METRO' && vp.zoom >= 3.2) continue;
       const [sx, rawSy] = worldToScreen(vp, W, H, lb.x, lb.z);
       const sy = rawSy + (lb.dy ?? 0);
       if (sx < -120 || sx > W + 120 || sy < -30 || sy > H + 30) continue;
