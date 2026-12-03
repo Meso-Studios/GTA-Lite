@@ -17,6 +17,7 @@ import {
 } from './policeUnits';
 import { createGunfightState } from './combatAI';
 import { IDEAL_FLOW_SPOTS, nearbyFlowSpots } from './crowdFlow';
+import { sampleIntercityHighwaySpawn } from './intercityMath';
 import type { Game } from './Game';
 
 const rng = new Rng(777);
@@ -93,23 +94,60 @@ export function trySpawnTraffic(g: Game, mode: VMode, type: VehicleType, minD: n
   return null;
 }
 
+export function trySpawnHighwayTraffic(g: Game, type: VehicleType, minD: number, maxD: number): Vehicle | null {
+  const sp = sampleIntercityHighwaySpawn(g.playerX, g.playerZ, minD, maxD);
+  if (!sp) return null;
+  if (g.inView(sp.x, sp.z, 8) && Math.hypot(sp.x - g.playerX, sp.z - g.playerZ) < 88) return null;
+  for (const o of g.vehicles) {
+    if (Math.hypot(o.x - sp.x, o.z - sp.z) < 16) return null;
+  }
+  const v = spawnVehicle(g, type, sp.x, sp.z, sp.yaw, {
+    mode: 'ai',
+    driver: type === 'police' ? 'cop' : 'civ',
+  });
+  v.ai.dx = sp.dx;
+  v.ai.dz = sp.dz;
+  v.ai.cruise = sp.cruiseSpeed;
+  v.ai.hwCorridor = {
+    axis: sp.axis,
+    dir: sp.axis === 'x' ? sp.dx : sp.dz,
+    fixedLaneCoord: sp.fixedLaneCoord,
+    minBound: sp.minBound,
+    maxBound: sp.maxBound,
+  };
+  // Start highway vehicles already rolling near cruising speed so they flow naturally on the interstate
+  const initSpd = sp.cruiseSpeed * 0.72;
+  v.vx = sp.dx * initSpd;
+  v.vz = sp.dz * initSpd;
+  return v;
+}
+
 let trafficT = 0, parkedT = 0, pedT = 0, crowdT = 0;
 export function streamTraffic(g: Game, dt: number) {
   trafficT -= dt;
   if (trafficT > 0) return;
-  trafficT = 0.24;
+  trafficT = 0.28;
   let count = 0;
   for (const v of g.vehicles) {
     if (v.mode === 'ai') {
       count++;
       const d = Math.hypot(v.x - g.playerX, v.z - g.playerZ);
-      if ((d > 340 || (d > 210 && !g.inView(v.x, v.z, 8))) && !v.mission && !v.spec.isAircraft) { removeVehicle(g, v); count--; }
+      const despawnD = v.ai.hwCorridor ? 440 : 340;
+      if ((d > despawnD || (d > 240 && !g.inView(v.x, v.z, 8))) && !v.mission && !v.spec.isAircraft) { removeVehicle(g, v); count--; }
     }
   }
   const deficit = g.quality.traffic - count;
   const batch = Math.min(3, deficit);
+  const inDowntown = Math.abs(g.playerX) < 560 && Math.abs(g.playerZ) < 560;
   for (let i = 0; i < batch; i++) {
+    if (!inDowntown) {
+      if (trySpawnHighwayTraffic(g, pickType(), 78, 340)) {
+        count++;
+        continue;
+      }
+    }
     if (trySpawnTraffic(g, 'ai', pickType(), 58, 260)) count++;
+    else if (trySpawnHighwayTraffic(g, pickType(), 78, 340)) count++;
   }
 }
 

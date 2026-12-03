@@ -334,9 +334,10 @@ function buildOuterHighways(c: BCtx) {
   buildHighwayBillboards(c);
 }
 
-/** Builds all 13 numbered Interstate Highway Exits: paved off-ramp spurs, chevron bollards & overhead green exit gantries. */
+/** Builds all 13 numbered Interstate Highway Exits matching real wooded US interstate gores (green EXIT + yellow OLD EXIT twin-post sign, yellow 9-dot diamond gore sign, white curbing & gore chevrons). */
 function buildHighwayExits(c: BCtx) {
-  for (const ex of HIGHWAY_EXITS) {
+  for (let idx = 0; idx < HIGHWAY_EXITS.length; idx++) {
+    const ex = HIGHWAY_EXITS[idx];
     const ch = c.chunk(ex.x, ex.z);
     const y = Math.max(0.18, terrainHeightAt(ex.x, ex.z) + 0.22);
     // Overhead green interstate exit gantry 42m ahead of the off-ramp spur
@@ -344,25 +345,97 @@ function buildHighwayExits(c: BCtx) {
     const gz = ex.axis === 'z' ? ex.z + 42 : ex.z;
     gantrySign(c, ex.axis, gx, y, gz, 30, ex.panelIdx);
 
-    // Paved off-ramp apron branching smoothly off the expressway shoulder (starts cleanly at shoulder edge — zero overlap!)
+    // UV cell for green EXIT + yellow OLD EXIT sign (cycles across 127A / 104B / 218A)
+    const signCell = idx % 3;
+    const exitUv: [number, number, number, number] =
+      signCell === 0 ? [0, 0.5, 0.5, 0.5] : signCell === 1 ? [0.5, 0.5, 0.5, 0.5] : [0, 0, 0.5, 0.5];
+    const diamondUv: [number, number, number, number] = [0.5, 0, 0.5, 0.5];
+
+    // Paved off-ramp apron branching smoothly off the expressway shoulder + realistic V-gore island
     if (ex.axis === 'x') {
       const zStart = ex.z + ex.rampDir * 15;
       const zEnd = ex.z + ex.rampDir * 78;
       const z0 = Math.min(zStart, zEnd), z1 = Math.max(zStart, zEnd);
       c.b.add('road', flat(ex.x - 14, z0, ex.x + 14, z1, y, (px, pz) => [(px - (ex.x - 14)) / 28, pz / 12]), ch);
-      // Striped yellow/black gore chevron posts marking the exit split
+
+      // Painted white gore nose & diagonal white chevron stripes on asphalt
+      const noseX = ex.x - 15.5;
+      const noseZ = ex.z + ex.rampDir * 15.6;
+      c.b.add('prop', box(11.5, 0.03, 0.34, noseX + 1.5, y + 0.04, ex.z + ex.rampDir * 14.8, 0xf1f5f9), ch);
       for (let k = 0; k < 4; k++) {
-        c.b.add('prop', box(0.28, 1.3, 0.28, ex.x - 15.5 + k * 2.2, y, ex.z + ex.rampDir * (16 + k * 3.2), 0xfbbf24), ch);
+        c.b.add('prop', box(3.8 - k * 0.55, 0.03, 0.28, noseX + k * 2.1, y + 0.04, noseZ + ex.rampDir * (1.2 + k * 2.2), 0xeef2f6, ex.rampDir * 0.55), ch);
       }
+
+      // Grassy gore median island bordered with white concrete curbing
+      const islX = ex.x - 20.5;
+      const islZ = ex.z + ex.rampDir * 24.5;
+      c.b.add('prop', box(11.6, 0.26, 15.0, islX, y - 0.06, islZ, 0xdfe3e8), ch);
+      c.b.add('prop', box(10.8, 0.30, 14.2, islX, y - 0.02, islZ, 0x5c7c34), ch);
+
+      // Twin galvanized steel posts + green EXIT 127A / yellow OLD EXIT 52A sign facing oncoming highway traffic
+      const sx = islX + 0.5, sz = islZ;
+      for (const po of [-1.05, 1.05]) {
+        c.b.add('propMetal', cyl(0.11, 0.13, 3.6, sx, y + 0.05, sz + po, 0x7b8590, 6), ch);
+      }
+      c.b.add('exitSign', sign(3.6, 3.5, sx + 0.14, y + 4.5, sz, Math.PI / 2, exitUv), ch);
+      c.b.add('exitSign', sign(3.6, 3.5, sx - 0.14, y + 4.5, sz, -Math.PI / 2, exitUv), ch);
+
+      // Yellow 9-dot diamond gore marker sign on single post right at the V-tip (matching reference photo!)
+      const dx = ex.x - 15.2, dz = ex.z + ex.rampDir * 17.8;
+      c.b.add('propMetal', cyl(0.065, 0.08, 1.75, dx, y + 0.05, dz, 0x85909b, 6), ch);
+      const dFront = sign(1.55, 1.55, 0, 0, 0, 0, diamondUv);
+      dFront.rotateZ(Math.PI / 4);
+      dFront.rotateY(Math.PI / 2);
+      dFront.translate(dx + 0.09, y + 2.15, dz);
+      c.b.add('exitSign', dFront, ch);
+      const dBack = sign(1.55, 1.55, 0, 0, 0, 0, diamondUv);
+      dBack.rotateZ(Math.PI / 4);
+      dBack.rotateY(-Math.PI / 2);
+      dBack.translate(dx - 0.09, y + 2.15, dz);
+      c.b.add('exitSign', dBack, ch);
+
       c.mapRects.push({ x0: ex.x - 15, z0, x1: ex.x + 15, z1, c: '#7d889c' });
     } else {
       const xStart = ex.x + ex.rampDir * 15;
       const xEnd = ex.x + ex.rampDir * 78;
       const x0 = Math.min(xStart, xEnd), x1 = Math.max(xStart, xEnd);
       c.b.add('road', flat(x0, ex.z - 14, x1, ex.z + 14, y, (px, pz) => [(pz - (ex.z - 14)) / 28, px / 12]), ch);
+
+      // Painted white gore nose & diagonal white chevron stripes
+      const noseX = ex.x + ex.rampDir * 15.6;
+      const noseZ = ex.z + 15.5;
+      c.b.add('prop', box(0.34, 0.03, 11.5, ex.x + ex.rampDir * 14.8, y + 0.04, noseZ - 1.5, 0xf1f5f9), ch);
       for (let k = 0; k < 4; k++) {
-        c.b.add('prop', box(0.28, 1.3, 0.28, ex.x + ex.rampDir * (16 + k * 3.2), y, ex.z - 15.5 + k * 2.2, 0xfbbf24), ch);
+        c.b.add('prop', box(0.28, 0.03, 3.8 - k * 0.55, noseX + ex.rampDir * (1.2 + k * 2.2), y + 0.04, noseZ - k * 2.1, 0xeef2f6, ex.rampDir * 0.55), ch);
       }
+
+      // Grassy gore median island with white curbing
+      const islX = ex.x + ex.rampDir * 24.5;
+      const islZ = ex.z + 20.5;
+      c.b.add('prop', box(15.0, 0.26, 11.6, islX, y - 0.06, islZ, 0xdfe3e8), ch);
+      c.b.add('prop', box(14.2, 0.30, 10.8, islX, y - 0.02, islZ, 0x5c7c34), ch);
+
+      // Twin posts + green EXIT / yellow OLD EXIT sign facing oncoming highway traffic
+      const sx = islX, sz = islZ - 0.5;
+      for (const po of [-1.05, 1.05]) {
+        c.b.add('propMetal', cyl(0.11, 0.13, 3.6, sx + po, y + 0.05, sz, 0x7b8590, 6), ch);
+      }
+      c.b.add('exitSign', sign(3.6, 3.5, sx, y + 4.5, sz + 0.14, 0, exitUv), ch);
+      c.b.add('exitSign', sign(3.6, 3.5, sx, y + 4.5, sz - 0.14, Math.PI, exitUv), ch);
+
+      // Yellow 9-dot diamond gore marker sign right at the V-tip
+      const dx = ex.x + ex.rampDir * 17.8, dz = ex.z + 15.2;
+      c.b.add('propMetal', cyl(0.065, 0.08, 1.75, dx, y + 0.05, dz, 0x85909b, 6), ch);
+      const dFront = sign(1.55, 1.55, 0, 0, 0, 0, diamondUv);
+      dFront.rotateZ(Math.PI / 4);
+      dFront.translate(dx, y + 2.15, dz + 0.09);
+      c.b.add('exitSign', dFront, ch);
+      const dBack = sign(1.55, 1.55, 0, 0, 0, 0, diamondUv);
+      dBack.rotateZ(Math.PI / 4);
+      dBack.rotateY(Math.PI);
+      dBack.translate(dx, y + 2.15, dz - 0.09);
+      c.b.add('exitSign', dBack, ch);
+
       c.mapRects.push({ x0, z0: ex.z - 15, x1, z1: ex.z + 15, c: '#7d889c' });
     }
   }

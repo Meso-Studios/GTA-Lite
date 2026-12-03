@@ -26,6 +26,11 @@ import { buildWorldOverhaul } from './worldOverhaul';
 import { DepartingFlightManager } from './flightTraffic';
 import { buildCrestForests } from './crestForests';
 import { TransitFleetManager, buildBusHeadquarters, buildBusStops, buildTourBoatPiers, buildTrainNetwork } from './transit3d';
+import { buildCruisingClouds } from './cruisingClouds';
+import { buildHighwayWoodlands } from './highwayWoodlands';
+import { buildIntercityFacilities } from './intercityBuildings';
+import { QUALITY_PERF_BUDGETS, type TierPerfBudget } from './intercityMath';
+import type { QualityTier } from './dlssSim';
 
 export interface ParkingSpot { x: number; z: number; yaw: number; used: boolean; id: number; police?: boolean }
 export interface CityData {
@@ -55,6 +60,7 @@ export interface CityData {
   setRtx(enabled: boolean): void;
   setMicrotextures(enabled: boolean): void;
   setGrassVisible(visible: boolean): void;
+  setQualityTier(tier: QualityTier): void;
   ocean: THREE.Mesh;
 }
 
@@ -104,12 +110,26 @@ export function buildCity(): CityData {
   const hwSignMat = new THREE.MeshStandardMaterial({ map: hwAtlas, emissiveMap: hwAtlas, emissive: 0xffffff, emissiveIntensity: 0.35, vertexColors: true, roughness: 0.45 });
   mats.hwSign = hwSignMat;
   hwSignMat.userData.cast = false;
+  const exitGoreAtlas = T.makeExitGoreSignAtlas();
+  const exitSignMat = new THREE.MeshStandardMaterial({
+    map: exitGoreAtlas,
+    emissiveMap: exitGoreAtlas,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.16,
+    transparent: true,
+    alphaTest: 0.25,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  mats.exitSign = exitSignMat;
+  exitSignMat.userData.cast = false;
   const ads = T.makeAdAtlas();
   const adMat = new THREE.MeshStandardMaterial({ map: ads, emissiveMap: ads, emissive: 0xffffff, emissiveIntensity: 0.25, vertexColors: true, roughness: 0.68 });
   mats.ad = adMat;
   const leafAtlas = T.makeLeafAtlas();
   mats.leaf = new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.86, metalness: 0 });
-  mats.leaf.userData.cast = true;
+  // Disable alpha-tested double-sided foliage shadow casting to drastically cut shadow-pass GPU lag across all tiers
+  mats.leaf.userData.cast = false;
   mats.emit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   mats.glass = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xb8d6ea, roughness: 0.10, metalness: 0.22, clearcoat: 0.55, clearcoatRoughness: 0.10, transparent: true, opacity: 0.42, envMapIntensity: 0.92 });
   mats.greenDome = new THREE.MeshPhysicalMaterial({
@@ -922,8 +942,9 @@ export function buildCity(): CityData {
   buildTrainNetwork(ctx);
   buildTourBoatPiers(ctx);
 
-  // ---------------------------------------------------------------- elevated highways, 10km beltway, bridges, infrastructure
+  // ---------------------------------------------------------------- elevated highways, 15-mile beltway, bridges, intercity hospitals & waystations
   buildInfrastructure(ctx);
+  buildIntercityFacilities(ctx);
   const rooms = buildInteriors(ctx);
 
   // ---------------------------------------------------------------- beach / pier + Vice Wheel + tourist umbrellas
@@ -1128,13 +1149,17 @@ export function buildCity(): CityData {
   const firstClub = ctx.doors.find((d) => d.kind === 'nightclub');
   if (firstClub) ctx.places.nightclub = { x: firstClub.x, z: firstClub.z };
 
-  // ---------------------------------------------------------------- build batches, real 3D grass blades & dense to-scale crest forests
+  // ---------------------------------------------------------------- build batches, 3D grass, crest forests, wooded highways & cruising clouds
   const chunkMeshes: THREE.Mesh[] = [];
   batch.build(group, mats, chunkMeshes);
   const grassField = buildRealisticGrassField(world, rng);
   group.add(grassField.mesh);
   const crestForests = buildCrestForests(world, isClearNaturalSpot);
   group.add(crestForests.group);
+  const highwayWoodlands = buildHighwayWoodlands();
+  group.add(highwayWoodlands.group);
+  const cruisingClouds = buildCruisingClouds();
+  group.add(cruisingClouds.group);
 
   // instanced traffic lenses
   const lens = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), lensPos.length);
@@ -1174,6 +1199,13 @@ export function buildCity(): CityData {
 
   let grassUserVisible = true;
   let lastNight = -1;
+  let tierBudget: TierPerfBudget = QUALITY_PERF_BUDGETS.high;
+  let lastCullX = 1e9;
+  let lastCullZ = 1e9;
+  let lastCullY = 1e9;
+  let lastCullInterior: boolean | null = null;
+  let forceCull = true;
+
   const city: CityData = {
     group, world, mapRects, places: ctx.places, props: ctx.props, parking, collect: ctx.collect, ocean,
     doors: ctx.doors, rooms, flights: flightMgr.flights, transitFleet,
@@ -1183,6 +1215,7 @@ export function buildCity(): CityData {
       for (const m of facadeMats) m.emissiveIntensity = n * (m === mats.store ? 0.9 : 1.95);
       signMat.emissiveIntensity = 0.58 + n * 1.55;
       hwSignMat.emissiveIntensity = 0.28 + n * 1.1;
+      exitSignMat.emissiveIntensity = 0.14 + n * 0.65;
       adMat.emissiveIntensity = 0.22 + n * 0.9;
       const k = 0.35 + n * 3.3;
       bulbMat.color.setRGB(k, k * 0.88, k * 0.62);
@@ -1251,6 +1284,7 @@ export function buildCity(): CityData {
       oceanMat.uniforms.uNight.value = night;
       oceanMat.uniforms.uFogNear.value = fogNear;
       oceanMat.uniforms.uFogFar.value = fogFar;
+      cruisingClouds.setLighting(sunCol, hor, night);
     },
     setMicrotextures(enabled: boolean) {
       microtextures.setEnabled(enabled);
@@ -1259,47 +1293,70 @@ export function buildCity(): CityData {
       grassUserVisible = visible;
       grassField.setVisible(visible);
     },
+    setQualityTier(tier: QualityTier) {
+      tierBudget = QUALITY_PERF_BUDGETS[tier] ?? QUALITY_PERF_BUDGETS.high;
+      grassField.setDensityRatio(tierBudget.grassRatio);
+      cruisingClouds.setQualityRatio(tierBudget.cloudRatio);
+      highwayWoodlands.setQualityRatio(tierBudget.highwayTreeRatio);
+      forceCull = true;
+    },
     update(dt: number, time: number, camX = 0, camZ = 0, camY = 0, inInterior = false, softwareGl = false) {
-      // Zero-allocation indoor/outdoor + altitude-adaptive chunk culling & shadow-caster distance cutoff
+      // Zero-allocation indoor/outdoor + altitude-adaptive chunk culling (only rescans when camera moves > 3.5m or state flips!)
       const cullOutdoor = inInterior;
-      const viewDist = softwareGl
-        ? Math.min(2600, 1300 + Math.max(0, camY) * 14)
-        : Math.min(10800, 3400 + Math.max(0, camY) * 28);
-      const shadowDist = 210;
-      for (let i = 0; i < chunkMeshes.length; i++) {
-        const m = chunkMeshes[i];
-        const ud = m.userData;
-        if (ud.isInterior) {
-          if (!cullOutdoor) {
-            m.visible = false;
-            continue;
-          }
-          const dx = ud.cx - camX;
-          const dz = ud.cz - camZ;
-          const rad = (ud.radius || 45) + 180;
-          m.visible = dx * dx + dz * dz <= rad * rad;
-          m.castShadow = m.visible && ud.baseCastShadow;
-        } else {
-          if (cullOutdoor) {
-            m.visible = false;
-            continue;
-          }
-          const dx = ud.cx - camX;
-          const dz = ud.cz - camZ;
-          const r = ud.radius || 120;
-          const maxD = viewDist + r;
-          const d2 = dx * dx + dz * dz;
-          const vis = d2 <= maxD * maxD;
-          m.visible = vis;
-          if (vis && ud.baseCastShadow) {
-            const sMax = shadowDist + r;
-            m.castShadow = d2 <= sMax * sMax;
+      const movedSq = (camX - lastCullX) * (camX - lastCullX) + (camZ - lastCullZ) * (camZ - lastCullZ);
+      const altChanged = Math.abs(camY - lastCullY) > 6;
+      if (forceCull || cullOutdoor !== lastCullInterior || movedSq > 12.25 || altChanged) {
+        forceCull = false;
+        lastCullX = camX;
+        lastCullZ = camZ;
+        lastCullY = camY;
+        lastCullInterior = cullOutdoor;
+        const baseD = softwareGl ? Math.min(1150, tierBudget.baseViewDist) : tierBudget.baseViewDist;
+        const maxCapD = softwareGl ? Math.min(2400, tierBudget.maxViewDist) : tierBudget.maxViewDist;
+        const viewDist = Math.min(maxCapD, baseD + Math.max(0, camY) * (softwareGl ? 12 : 22));
+        const shadowDist = tierBudget.shadowDist;
+        highwayWoodlands.cullToCamera(camX, camZ, viewDist);
+        for (let i = 0; i < chunkMeshes.length; i++) {
+          const m = chunkMeshes[i];
+          const ud = m.userData;
+          if (ud.isInterior) {
+            if (!cullOutdoor) {
+              m.visible = false;
+              continue;
+            }
+            const dx = ud.cx - camX;
+            const dz = ud.cz - camZ;
+            const rad = (ud.radius || 45) + 180;
+            m.visible = dx * dx + dz * dz <= rad * rad;
+            m.castShadow = m.visible && ud.baseCastShadow && shadowDist > 0;
+          } else {
+            if (cullOutdoor) {
+              m.visible = false;
+              continue;
+            }
+            const dx = ud.cx - camX;
+            const dz = ud.cz - camZ;
+            const r = ud.radius || 120;
+            const maxD = viewDist + r;
+            const d2 = dx * dx + dz * dz;
+            const vis = d2 <= maxD * maxD;
+            m.visible = vis;
+            if (vis && ud.baseCastShadow) {
+              if (shadowDist <= 0) {
+                m.castShadow = false;
+              } else {
+                const sMax = shadowDist + r;
+                m.castShadow = d2 <= sMax * sMax;
+              }
+            }
           }
         }
       }
 
       ocean.visible = !cullOutdoor;
       crestForests.group.visible = !cullOutdoor;
+      highwayWoodlands.group.visible = !cullOutdoor;
+      cruisingClouds.group.visible = !cullOutdoor;
       grassField.setVisible(!cullOutdoor && grassUserVisible);
       lens.visible = !cullOutdoor;
       bulbs.visible = !cullOutdoor;
@@ -1310,7 +1367,8 @@ export function buildCity(): CityData {
       if (!cullOutdoor) {
         flightMgr.update(dt, time);
         transitFleet.update(dt, time);
-        if (grassUserVisible) grassField.update(time);
+        cruisingClouds.update(dt, camX, camZ);
+        if (grassUserVisible && tierBudget.grassRatio > 0) grassField.update(time);
         oceanMat.uniforms.uTime.value = time;
         let dirty = false;
         for (const h of heads) {

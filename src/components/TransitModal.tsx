@@ -273,7 +273,7 @@ export const TransitModal: React.FC<TransitModalProps> = ({ game, hud }) => {
                       }}
                       className="mt-3.5 w-full rounded-lg bg-sky-500 py-2 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-sky-400 tabular-nums"
                     >
-                      Board Live SkyTrain · ${line.baseFare}
+                      Board Live Regional Train · ${line.baseFare}
                     </button>
                   </div>
                 ))}
@@ -281,7 +281,7 @@ export const TransitModal: React.FC<TransitModalProps> = ({ game, hud }) => {
 
               <div>
                 <div className="mb-2 text-[11px] font-black uppercase tracking-[0.22em] text-slate-400">
-                  SKYTRAIN STATIONS & DIRECT RAIL TICKETS
+                  REGIONAL RAIL STATIONS & DIRECT TICKETS
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {TRAIN_STATIONS.map((st) => {

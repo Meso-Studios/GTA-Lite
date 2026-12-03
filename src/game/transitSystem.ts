@@ -303,7 +303,7 @@ export const BUS_ROUTES: readonly BusRouteDef[] = [
   },
 ];
 
-// ------------------------------------------------------------------ 2. TRAIN STATIONS & ELEVATED RAIL LINES
+// ------------------------------------------------------------------ 2. TRAIN STATIONS & FLAT REGIONAL RAIL LINES
 export const TRAIN_STATIONS: readonly TrainStationDef[] = [
   {
     id: 'rail_central',
@@ -317,7 +317,7 @@ export const TRAIN_STATIONS: readonly TrainStationDef[] = [
   },
   {
     id: 'rail_airport',
-    name: 'AIRPORT SKYTRAIN TERMINAL',
+    name: 'AIRPORT RAIL TERMINAL',
     city: 'GTA STIX Intl Airport',
     x: 1520,
     z: -120,
@@ -378,7 +378,7 @@ export const TRAIN_LINES: readonly TrainLineDef[] = [
     regionalFare: 22,
     speed: 44,
     trainCount: 2,
-    trackClearanceY: 11.2,
+    trackClearanceY: 0.26,
     waypoints: [
       { x: 565, z: -228, stopId: 'rail_central' },
       { x: 1120, z: -120 },
@@ -402,7 +402,7 @@ export const TRAIN_LINES: readonly TrainLineDef[] = [
     regionalFare: 26,
     speed: 46,
     trainCount: 2,
-    trackClearanceY: 11.2,
+    trackClearanceY: 0.26,
     waypoints: [
       { x: -565, z: -228 },
       { x: -1580, z: 360 },

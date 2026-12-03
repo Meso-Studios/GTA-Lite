@@ -1560,6 +1560,84 @@ export function makeHighwaySignAtlas() {
   return toTex(c, { repeat: false });
 }
 
+/**
+ * 2x2 Interstate Exit Gore & Diamond Hazard Sign Atlas (matching reference wooded interstate photo):
+ *  - Cell (0,0): Green "EXIT 127A ↗" + yellow "OLD EXIT 52A" plate
+ *  - Cell (1,0): Green "EXIT 104B ↗" + yellow "OLD EXIT 18B" plate
+ *  - Cell (0,1): Green "EXIT 218A ↗" + yellow "OLD EXIT 42A" plate
+ *  - Cell (1,1): Yellow 9-dot diamond gore object marker sign
+ */
+export function makeExitGoreSignAtlas() {
+  const [c, d] = mk(1024, 1024);
+  d.clearRect(0, 0, 1024, 1024);
+  const drawExitCell = (ox: number, oy: number, exitCode: string, oldCode: string) => {
+    // Upper green rounded highway exit shield
+    d.fillStyle = '#0c6238';
+    d.fillRect(ox + 16, oy + 16, 480, 344);
+    d.strokeStyle = '#edf4ef';
+    d.lineWidth = 14;
+    d.strokeRect(ox + 30, oy + 30, 452, 316);
+    d.fillStyle = '#f8faf8';
+    d.textAlign = 'center';
+    d.textBaseline = 'middle';
+    d.font = 'bold 84px Arial, sans-serif';
+    d.fillText('EXIT', ox + 216, oy + 118);
+    d.font = 'bold 118px Arial, sans-serif';
+    d.fillText(exitCode, ox + 196, oy + 244);
+    // Bold diagonal up-right exit arrow (↗)
+    d.save();
+    d.translate(ox + 392, oy + 244);
+    d.rotate(-Math.PI / 4);
+    d.fillStyle = '#f8faf8';
+    d.fillRect(-52, -16, 68, 32);
+    d.beginPath();
+    d.moveTo(12, -46);
+    d.lineTo(68, 0);
+    d.lineTo(12, 46);
+    d.closePath();
+    d.fill();
+    d.restore();
+
+    // Lower bright amber-yellow "OLD EXIT ..." supplemental plate
+    d.fillStyle = '#d4aa1e';
+    d.fillRect(ox + 42, oy + 374, 428, 118);
+    d.strokeStyle = '#181814';
+    d.lineWidth = 8;
+    d.strokeRect(ox + 50, oy + 382, 412, 102);
+    d.fillStyle = '#151512';
+    d.font = 'bold 54px Arial, sans-serif';
+    d.fillText(oldCode, ox + 256, oy + 434);
+  };
+
+  drawExitCell(0, 0, '127A', 'OLD EXIT 52A');
+  drawExitCell(512, 0, '104B', 'OLD EXIT 18B');
+  drawExitCell(0, 512, '218A', 'OLD EXIT 42A');
+
+  // Cell (1,1): Yellow 9-dot diamond gore marker sign (drawn square here, rotated 45 deg in 3D!)
+  const gx = 512, gy = 512;
+  d.fillStyle = '#d8b024';
+  d.fillRect(gx + 24, gy + 24, 464, 464);
+  d.strokeStyle = '#201c12';
+  d.lineWidth = 10;
+  d.strokeRect(gx + 34, gy + 34, 444, 444);
+  // 3x3 reflective amber button dots
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const cx = gx + 132 + col * 124;
+      const cy = gy + 132 + row * 124;
+      d.fillStyle = '#b48a10';
+      d.beginPath();
+      d.arc(cx, cy, 38, 0, Math.PI * 2);
+      d.fill();
+      d.fillStyle = '#f2ce3e';
+      d.beginPath();
+      d.arc(cx - 5, cy - 5, 26, 0, Math.PI * 2);
+      d.fill();
+    }
+  }
+  return toTex(c, { repeat: false, aniso: 8 });
+}
+
 // billboards / ads atlas (2x2, 512x256 each)
 export function makeAdAtlas() {
   const [c, d] = mk(1024, 512);

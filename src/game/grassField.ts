@@ -161,6 +161,7 @@ export interface GrassFieldHandle {
   bladeCount: number;
   update(time: number): void;
   setVisible(visible: boolean): void;
+  setDensityRatio(ratio: number): void;
 }
 
 /**
@@ -304,15 +305,28 @@ export function buildRealisticGrassField(world: World, rng: Rng): GrassFieldHand
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 
+  let densityRatio = 1.0;
+  let wantVisible = true;
+  const syncGrassVis = () => {
+    const active = Math.round(pts.length * densityRatio);
+    mesh.count = active;
+    mesh.visible = wantVisible && active > 0;
+  };
+
   return {
     mesh,
     tuftCount: pts.length,
     bladeCount: pts.length * 9,
     update(time: number) {
-      windUniform.value = time;
+      if (mesh.visible) windUniform.value = time;
     },
     setVisible(visible: boolean) {
-      mesh.visible = visible;
+      wantVisible = visible;
+      syncGrassVis();
+    },
+    setDensityRatio(ratio: number) {
+      densityRatio = Math.max(0, Math.min(1, ratio));
+      syncGrassVis();
     },
   };
 }

@@ -146,6 +146,18 @@ vec3 sampleDlss5Reconstructed(vec2 uv) {
   vec3 e  = texture2D(tDiffuse, clamp(uv + vec2( px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
   vec3 w  = texture2D(tDiffuse, clamp(uv + vec2(-px.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
 
+  // Fast 5-tap Contrast-Adaptive Sharpening when DLSS upscaling is off (saves 8 texture fetches per pixel!)
+  if (uDlssActive < 0.5) {
+    vec3 crossMin = min(min(n, s), min(e, w));
+    vec3 crossMax = max(max(n, s), max(e, w));
+    vec3 minRGB = min(c, crossMin);
+    vec3 maxRGB = max(c, crossMax);
+    vec3 amp = sqrt(clamp(min(minRGB, 2.0 - maxRGB) / max(maxRGB, vec3(1e-4)), vec3(0.0), vec3(1.0)));
+    vec3 wTap = amp * (-1.0 / 8.2);
+    vec3 sharp = (c + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.42));
+    return clamp(sharp, minRGB, maxRGB);
+  }
+
   vec3 ne = texture2D(tDiffuse, clamp(uv + vec2( px.x,  px.y), vec2(0.001), vec2(0.999))).rgb;
   vec3 nw = texture2D(tDiffuse, clamp(uv + vec2(-px.x,  px.y), vec2(0.001), vec2(0.999))).rgb;
   vec3 se = texture2D(tDiffuse, clamp(uv + vec2( px.x, -px.y), vec2(0.001), vec2(0.999))).rgb;
@@ -159,7 +171,6 @@ vec3 sampleDlss5Reconstructed(vec2 uv) {
   vec3 crossMin = min(min(n, s), min(e, w));
   vec3 crossMax = max(max(n, s), max(e, w));
 
-  // Sub-pixel directional morphological AA strictly along high-contrast geometric edges (zero flat-surface blur!)
   float dirX = -((lNW + lNE) - (lSW + lSE));
   float dirY =  ((lNW + lSW) - (lNE + lSE));
   float dirReduce = max((lNW + lNE + lSW + lSE) * 0.04, 0.01);
@@ -167,29 +178,20 @@ vec3 sampleDlss5Reconstructed(vec2 uv) {
   vec2 dir = clamp(vec2(dirX, dirY) * invDir, vec2(-1.5), vec2(1.5)) * px;
 
   vec3 aaA = 0.5 * (
-    texture2D(tDiffuse, clamp(uv + dir * -0.22, vec2(0.001), vec2(0.999))).rgb +
-    texture2D(tDiffuse, clamp(uv + dir *  0.22, vec2(0.001), vec2(0.999))).rgb
-  );
-  vec3 aaB = aaA * 0.5 + 0.25 * (
-    texture2D(tDiffuse, clamp(uv + dir * -0.45, vec2(0.001), vec2(0.999))).rgb +
-    texture2D(tDiffuse, clamp(uv + dir *  0.45, vec2(0.001), vec2(0.999))).rgb
+    texture2D(tDiffuse, clamp(uv + dir * -0.25, vec2(0.001), vec2(0.999))).rgb +
+    texture2D(tDiffuse, clamp(uv + dir *  0.25, vec2(0.001), vec2(0.999))).rgb
   );
 
   float lMin = min(lC, min(min(lN, lS), min(lE, lW)));
   float lMax = max(lC, max(max(lN, lS), max(lE, lW)));
   float lRange = lMax - lMin;
-  float lB = dot(aaB, LUMA);
-  vec3 recon = (lB < lMin || lB > lMax) ? aaA : aaB;
-
   float edgeMask = smoothstep(0.06, 0.24, lRange);
-  vec3 base = mix(c, recon, edgeMask * (uDlssActive > 0.5 ? 0.52 : 0.42));
+  vec3 base = mix(c, aaA, edgeMask * 0.48);
 
-  // Crisp Contrast-Adaptive Sharpening (CAS) to preserve fine asphalt, brick & distant skyline detail
   vec3 minRGB = min(base, crossMin);
   vec3 maxRGB = max(base, crossMax);
-  vec3 amp = clamp(min(minRGB, 2.0 - maxRGB) / max(maxRGB, vec3(1e-4)), vec3(0.0), vec3(1.0));
-  amp = sqrt(amp);
-  float sharpAmt = uDlssActive > 0.5 ? clamp(uDlssSharpness, 0.25, 1.0) : 0.32;
+  vec3 amp = sqrt(clamp(min(minRGB, 2.0 - maxRGB) / max(maxRGB, vec3(1e-4)), vec3(0.0), vec3(1.0)));
+  float sharpAmt = clamp(uDlssSharpness, 0.25, 1.0);
   float peak = -1.0 / mix(10.0, 5.4, sharpAmt);
   vec3 wTap = amp * peak;
   vec3 sharp = (base + (n + s + e + w) * wTap) / max(vec3(1.0) + 4.0 * wTap, vec3(0.42));
@@ -306,7 +308,7 @@ void main() {
   vec3 tangent = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
   vec3 bitangent = cross(N, tangent);
 
-  const int AO_SAMPLES = 6;
+  const int AO_SAMPLES = 4;
   for (int i = 0; i < AO_SAMPLES; i++) {
     float fi = float(i);
     float angle = (fi + jitter) * 2.3999632;
@@ -338,11 +340,11 @@ void main() {
   // -------------------------------------------------------------------------
   float contactShadow = 1.0;
   float sunNdotL = dot(N, uSunDirView);
-  if (sunNdotL > 0.06 && uIsNight < 0.75 && viewDist < 90.0) {
-    vec3 rayStep = uSunDirView * clamp(viewDist * 0.012, 0.08, 0.48);
+  if (sunNdotL > 0.06 && uIsNight < 0.75 && viewDist < 68.0) {
+    vec3 rayStep = uSunDirView * clamp(viewDist * 0.014, 0.09, 0.50);
     vec3 rayP = P + N * 0.06 + rayStep * (0.45 + jitter * 0.45);
     float occHit = 0.0;
-    for (int s = 0; s < 6; s++) {
+    for (int s = 0; s < 4; s++) {
       vec2 ruv = projectToUv(rayP);
       if (ruv.x < 0.01 || ruv.x > 0.99 || ruv.y < 0.01 || ruv.y > 0.99) break;
       float rd = readDepth(ruv);
@@ -350,14 +352,14 @@ void main() {
         vec3 hitP = viewPosFromDepth(ruv, rd);
         float zDiff = hitP.z - rayP.z;
         if (zDiff > 0.04 && zDiff < 0.85) {
-          occHit = 1.0 - float(s) / 6.0;
+          occHit = 1.0 - float(s) / 4.0;
           break;
         }
       }
       rayP += rayStep;
-      rayStep *= 1.12;
+      rayStep *= 1.18;
     }
-    float shadowFade = (1.0 - smoothstep(55.0, 105.0, viewDist)) * (1.0 - uIsNight * 0.85);
+    float shadowFade = (1.0 - smoothstep(42.0, 68.0, viewDist)) * (1.0 - uIsNight * 0.85);
     contactShadow = 1.0 - occHit * (0.34 + ultra * 0.10) * shadowFade * uRtxStrength;
   }
 
@@ -379,7 +381,7 @@ void main() {
       bool hit = false;
       vec2 hitUv = vec2(0.0);
 
-      for (int i = 0; i < 8; i++) {
+      for (int i = 0; i < 6; i++) {
         vec2 muv = projectToUv(marchP);
         if (muv.x < 0.005 || muv.x > 0.995 || muv.y < 0.005 || muv.y > 0.995) break;
         float md = readDepth(muv);
@@ -390,7 +392,7 @@ void main() {
           if (deltaZ > 0.0 && deltaZ < thickness) {
             vec3 lo = prevP;
             vec3 hi = marchP;
-            for (int b = 0; b < 3; b++) {
+            for (int b = 0; b < 2; b++) {
               vec3 mid = (lo + hi) * 0.5;
               vec2 buv = projectToUv(mid);
               float bd = readDepth(buv);
@@ -405,7 +407,7 @@ void main() {
         }
         prevP = marchP;
         marchP += R * stride;
-        stride *= 1.15;
+        stride *= 1.22;
       }
 
       if (hit) {

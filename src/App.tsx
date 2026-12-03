@@ -1779,7 +1779,7 @@ export default function App() {
             </div>
             <div className="mt-2 text-xs font-semibold tracking-[0.42em] text-cyan-200 sm:text-lg">15 MI × 15 MI COASTAL OPEN WORLD SANDBOX</div>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-bold tracking-[0.18em] text-white/90">
-              {['3 FULL CITIES & 4 TOWNS', 'GREEN-DOME BUS HQ & STOPS', 'ELEVATED SKYTRAIN LINES', 'BOOKABLE AIRPORT FLIGHTS', 'COASTAL TOUR BOATS', 'KILN BRICK & TIMBER PBR', 'CATHEDRAL OF COMMERCE', 'ULTRA REALISM & DLSS 5'].map((f) => (
+              {['3 FULL CITIES & 4 TOWNS', 'GREEN-DOME BUS HQ & STOPS', 'FLAT REGIONAL RAIL LINES', 'BOOKABLE AIRPORT FLIGHTS', 'COASTAL TOUR BOATS', 'KILN BRICK & TIMBER PBR', 'CATHEDRAL OF COMMERCE', 'ULTRA REALISM & DLSS 5'].map((f) => (
                 <span key={f} className="rounded border border-white/25 bg-black/55 px-2.5 py-1">{f}</span>
               ))}
             </div>
@@ -1788,7 +1788,7 @@ export default function App() {
               <div className="mt-10 flex flex-col items-center gap-4">
                 <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-amber-300" />
                 <div className="gta-font text-xl tracking-widest text-amber-200">BUILDING GTA STIX…</div>
-                <div className="text-xs text-white/75">Generating 3 cities, 4 small towns, Green-Dome Bus HQ, SkyTrain lines, tour boats & brick/wood textures</div>
+                <div className="text-xs text-white/75">Generating 3 cities, 4 small towns, Green-Dome Bus HQ, flat rail lines, wooded highways & cruising clouds</div>
               </div>
             ) : (
               <>

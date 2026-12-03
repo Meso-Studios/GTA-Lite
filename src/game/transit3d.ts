@@ -340,9 +340,9 @@ export function buildBusStops(c: BCtx) {
   }
 }
 
-/** Builds elevated SkyTrain viaduct tracks, timber ties, steel rails, and 6 covered train stations. */
+/** Builds flat ground-level regional rail corridors (ballast bed, timber ties, twin steel rails) and 6 ground-level commuter stations. */
 export function buildTrainNetwork(c: BCtx) {
-  // 1. Continuous elevated viaduct girders, concrete piers, timber crossties & twin steel rails
+  // 1. Flat ground-hugging crushed-gravel ballast bed, concrete shoulder curbs, timber crossties & twin steel rails
   for (const line of TRAIN_LINES) {
     const pts = line.waypoints;
     const accent = line.hexColor;
@@ -351,8 +351,9 @@ export function buildTrainNetwork(c: BCtx) {
       const b = pts[(i + 1) % pts.length];
       const segLen = Math.hypot(b.x - a.x, b.z - a.z);
       const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-      const steps = Math.max(2, Math.ceil(segLen / 42));
+      const steps = Math.max(2, Math.ceil(segLen / 38));
       const spanLen = segLen / steps;
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw);
 
       for (let s = 0; s < steps; s++) {
         const t0 = s / steps;
@@ -361,83 +362,81 @@ export function buildTrainNetwork(c: BCtx) {
         const mx = a.x + (b.x - a.x) * tm;
         const mz = a.z + (b.z - a.z) * tm;
         const ch = c.chunk(mx, mz);
-        const gy = Math.max(0, terrainHeightAt(mx, mz));
+        const gy = Math.max(0.02, terrainHeightAt(mx, mz));
         const deckY = gy + line.trackClearanceY;
 
-        // Concrete viaduct box girder + acoustic side safety parapets + color line trim
-        c.b.add('conc', box(5.4, 1.18, spanLen + 0.8, mx, deckY - 1.18, mz, 0xbec5cc, yaw), ch);
-        c.b.add('prop', box(0.30, 0.82, spanLen + 0.6, mx + Math.cos(yaw) * 2.55, deckY, mz - Math.sin(yaw) * 2.55, 0x9aa3ad, yaw), ch);
-        c.b.add('prop', box(0.30, 0.82, spanLen + 0.6, mx - Math.cos(yaw) * 2.55, deckY, mz + Math.sin(yaw) * 2.55, 0x9aa3ad, yaw), ch);
-        c.b.add('prop', box(5.64, 0.26, spanLen + 0.6, mx, deckY - 0.55, mz, accent, yaw), ch);
+        // Wide ground-embedded crushed-gravel ballast bed (anchored into terrain so tracks sit completely flat on the ground)
+        c.b.add('prop', box(5.8, 0.72, spanLen + 0.9, mx, deckY - 0.72, mz, 0x6f6b63, yaw), ch);
+        // Subtle low rail corridor border curbs + thin line-color milepost trim
+        c.b.add('conc', box(0.24, 0.16, spanLen + 0.5, mx + rx * 2.85, deckY - 0.12, mz + rz * 2.85, 0x8f969e, yaw), ch);
+        c.b.add('conc', box(0.24, 0.16, spanLen + 0.5, mx - rx * 2.85, deckY - 0.12, mz - rz * 2.85, 0x8f969e, yaw), ch);
 
-        // Twin metallic steel rails running cleanly atop the deck
-        const rx = Math.cos(yaw), rz = -Math.sin(yaw);
-        c.b.add('propMetal', box(0.16, 0.20, spanLen + 0.5, mx + rx * 0.92, deckY + 0.08, mz + rz * 0.92, 0xd4dce4, yaw), ch);
-        c.b.add('propMetal', box(0.16, 0.20, spanLen + 0.5, mx - rx * 0.92, deckY + 0.08, mz - rz * 0.92, 0xd4dce4, yaw), ch);
+        // Twin metallic steel rails running flat along the ballast crown
+        c.b.add('propMetal', box(0.18, 0.24, spanLen + 0.6, mx + rx * 0.94, deckY + 0.08, mz + rz * 0.94, 0xdce4ec, yaw), ch);
+        c.b.add('propMetal', box(0.18, 0.24, spanLen + 0.6, mx - rx * 0.94, deckY + 0.08, mz - rz * 0.94, 0xdce4ec, yaw), ch);
 
-        // Timber railway sleepers (crossties) spaced along the span
-        const tieCount = Math.max(2, Math.floor(spanLen / 4.2));
+        // Timber railway sleepers (crossties) spaced cleanly along the ground track
+        const tieCount = Math.max(2, Math.floor(spanLen / 5.2));
         for (let k = 0; k < tieCount; k++) {
           const tt = t0 + ((k + 0.5) / tieCount) * (t1 - t0);
           const tx = a.x + (b.x - a.x) * tt;
           const tz = a.z + (b.z - a.z) * tt;
-          c.b.add('wood', box(2.85, 0.12, 0.42, tx, deckY + 0.01, tz, 0x5c422a, yaw), ch);
+          const tgy = Math.max(0.02, terrainHeightAt(tx, tz)) + line.trackClearanceY;
+          c.b.add('wood', box(3.10, 0.12, 0.44, tx, tgy - 0.01, tz, 0x5c422a, yaw), ch);
         }
 
-        // Grounded concrete T-pier column with base pedestal collar (anchored 3m into terrain so it never floats!)
-        const px = a.x + (b.x - a.x) * t0;
-        const pz = a.z + (b.z - a.z) * t0;
-        const pgy = Math.max(0, terrainHeightAt(px, pz));
-        const pDeckY = pgy + line.trackClearanceY;
-        const pH = pDeckY - (pgy - 3.0);
-        const pCh = c.chunk(px, pz);
-        c.b.add('prop', box(2.5, 0.85, 2.5, px, pgy - 0.1, pz, 0x38414a, yaw), pCh);
-        c.b.add('conc', box(1.85, pH, 1.85, px, pgy - 3.0, pz, 0xaab2ba, yaw), pCh);
-        c.b.add('conc', box(5.0, 0.95, 2.3, px, pDeckY - 1.95, pz, 0xb8c0c8, yaw), pCh);
+        // Occasional sleek wayside rail signal mast + color-coded line marker every ~150m
+        if (s % 4 === 0) {
+          const sx = mx + rx * 3.45;
+          const sz = mz + rz * 3.45;
+          c.b.add('propMetal', cyl(0.08, 0.10, 3.8, sx, gy, sz, 0x475569, 6), ch);
+          c.b.add('prop', box(0.45, 0.52, 0.24, sx, gy + 3.4, sz, accent, yaw), ch);
+        }
       }
     }
   }
 
-  // 2. Covered Elevated Train Stations + Ground-Level Brick & Glass Ticketing Concourses
+  // 2. Flat Ground-Level Commuter Train Stations + Brick & Glass Ticketing Concourses
   for (const st of TRAIN_STATIONS) {
     const ch = c.chunk(st.x, st.z);
     const line = TRAIN_LINES.find((l) => l.id === st.lineId) ?? TRAIN_LINES[0];
-    const gy = Math.max(0, terrainHeightAt(st.x, st.z));
+    const gy = Math.max(0.02, terrainHeightAt(st.x, st.z));
     const py = gy + line.trackClearanceY;
     const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
-    const px = st.x + rx * st.platformSide * 6.4;
-    const pz = st.z + rz * st.platformSide * 6.4;
+    const px = st.x + rx * st.platformSide * 6.2;
+    const pz = st.z + rz * st.platformSide * 6.2;
 
     c.places[st.id] = { x: px, z: pz };
     c.mapRects.push({ x0: px - 22, z0: pz - 22, x1: px + 22, z1: pz + 22, c: line.color });
 
-    // Elevated platform slab + safety yellow tactile edge strip
-    c.b.add('conc', box(6.8, 1.15, 44, px, py - 0.62, pz, 0xd4dbe2, st.yaw), ch);
-    c.b.add('prop', box(0.48, 0.08, 43.5, px - rx * st.platformSide * 3.1, py + 0.54, pz - rz * st.platformSide * 3.1, 0xfacc15, st.yaw), ch);
-    // Support columns under platform
-    for (const dz of [-16, 0, 16]) {
-      const colX = px + Math.sin(st.yaw) * dz;
-      const colZ = pz + Math.cos(st.yaw) * dz;
-      c.b.add('prop', box(2.2, 0.7, 2.2, colX, gy - 0.1, colZ, 0x2c343e, st.yaw), ch);
-      c.b.add('conc', box(1.6, line.trackClearanceY + 2, 1.6, colX, gy - 2, colZ, 0x9fa8b2, st.yaw), ch);
+    // Ground-level raised commuter boarding platform (0.88m above ground, easy walk-up access!) + yellow safety edge
+    c.b.add('conc', box(6.6, 1.15, 44, px, gy - 0.25, pz, 0xd4dbe2, st.yaw), ch);
+    c.b.add('prop', box(0.48, 0.08, 43.5, px - rx * st.platformSide * 3.0, gy + 0.90, pz - rz * st.platformSide * 3.0, 0xfacc15, st.yaw), ch);
+    // Gentle boarding access ramps at both platform ends
+    for (const endDir of [-1, 1]) {
+      const ex = px + Math.sin(st.yaw) * endDir * 24.5;
+      const ez = pz + Math.cos(st.yaw) * endDir * 24.5;
+      c.b.add('conc', box(5.4, 0.45, 5.2, ex, gy - 0.05, ez, 0xc3cbd4, st.yaw), ch);
     }
-    // Modern arched steel & glass canopy over the station platform
-    c.b.add('propMetal', box(7.8, 0.40, 42, px, py + 5.2, pz, line.hexColor, st.yaw), ch);
-    c.b.add('glass', box(6.9, 0.14, 40, px, py + 5.58, pz, 0x93c5fd, st.yaw), ch);
-    c.b.add('emit', box(0.38, 0.36, 35, px, py + 4.92, pz, 0xfef3c7, st.yaw), ch);
+
+    // Modern steel & glass canopy over the flat commuter platform
+    c.b.add('propMetal', box(7.6, 0.38, 42, px, py + 4.8, pz, line.hexColor, st.yaw), ch);
+    c.b.add('glass', box(6.7, 0.14, 40, px, py + 5.18, pz, 0x93c5fd, st.yaw), ch);
+    c.b.add('emit', box(0.36, 0.32, 35, px, py + 4.54, pz, 0xfef3c7, st.yaw), ch);
     for (const dz of [-18, -6, 6, 18]) {
       const colX = px + Math.sin(st.yaw) * dz;
       const colZ = pz + Math.cos(st.yaw) * dz;
-      c.b.add('propMetal', cyl(0.18, 0.22, 4.8, colX, py + 0.5, colZ, 0x334155, 8), ch);
+      c.b.add('propMetal', cyl(0.16, 0.20, 4.3, colX, gy + 0.85, colZ, 0x334155, 8), ch);
     }
-    // Ground-level Rail Ticketing Concourse & Glass Entry Pavilion with recessed plinth + cornice
-    const gx = px + rx * st.platformSide * 6.5;
-    const gz = pz + rz * st.platformSide * 6.5;
+
+    // Ground-level Rail Ticketing Concourse & Glass Entry Pavilion directly beside the platform
+    const gx = px + rx * st.platformSide * 6.4;
+    const gz = pz + rz * st.platformSide * 6.4;
     c.b.add('prop', box(12.6, 0.45, 10.6, gx, gy - 0.05, gz, 0x252c34, st.yaw), ch);
     c.b.add('brickWall', box(12, 4.7, 10, gx, gy + 0.2, gz, 0xd4a488, st.yaw), ch);
     c.b.add('glass', box(12.2, 2.5, 8.2, gx, gy + 1.0, gz, 0x38bdf8, st.yaw), ch);
     c.b.add('propMetal', box(13.4, 0.58, 11.4, gx, gy + 4.85, gz, line.hexColor, st.yaw), ch);
-    c.b.add('emit', box(9.5, 0.62, 0.24, gx + rx * st.platformSide * 6.1, gy + 3.9, gz + rz * st.platformSide * 6.1, 0xfef08a, st.yaw), ch);
+    c.b.add('emit', box(0.24, 0.62, 8.2, gx + rx * st.platformSide * 6.08, gy + 3.85, gz + rz * st.platformSide * 6.08, 0xfef08a, st.yaw), ch);
     c.world.addBox(gx - 6.2, gx + 6.2, gz - 5.2, gz + 5.2, gy + 5.4, 'train_station_booth');
   }
 }

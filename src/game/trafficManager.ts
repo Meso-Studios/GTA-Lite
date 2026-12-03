@@ -1,7 +1,7 @@
 // Time-of-day dynamic Traffic Manager: simulates rush-hour peaks, late-night lulls, green-wave surges & lane headway.
 import { DECK, clamp, groundHeight } from './config';
 import type { Game } from './Game';
-import { removeVehicle, trySpawnTraffic } from './spawn';
+import { removeVehicle, trySpawnHighwayTraffic, trySpawnTraffic } from './spawn';
 import {
   computeTimeOfDayFactor,
   computeTrafficDensity,
@@ -34,10 +34,10 @@ const RING_PTS: [number, number][] = [
 ];
 
 const BELT_PTS: [number, number][] = [
-  [-2994, -2994],
-  [2994, -2994],
-  [2994, 0],
-  [-2994, 0],
+  [-5194, -5194],
+  [5194, -5194],
+  [5194, 0],
+  [-5194, 0],
 ];
 
 export class TrafficManager {
@@ -65,7 +65,7 @@ export class TrafficManager {
   }
 
   update(g: Game, dt: number, districtFactor = 1.0): void {
-    if (this.baseCap < 0) this.baseCap = g.quality.traffic;
+    this.baseCap = g.quality.traffic;
 
     const density = computeTrafficDensity({
       hour: g.hour,
@@ -101,12 +101,13 @@ export class TrafficManager {
       if (v.mode !== 'ai' || v.mission || v.spec.isAircraft) continue;
       count++;
       const d = Math.hypot(v.x - g.playerX, v.z - g.playerZ);
-      const farCull = d > 330 || (d > 190 && !g.inView(v.x, v.z, 8));
+      const isHw = Boolean(v.ai.hwCorridor);
+      const farCull = d > (isHw ? 440 : 330) || (d > (isHw ? 260 : 190) && !g.inView(v.x, v.z, 8));
       const excessCull = count > this.targetCity + 2 && d > 110 && !g.inView(v.x, v.z, 6);
       if (farCull || excessCull) {
         removeVehicle(g, v);
         count--;
-      } else {
+      } else if (!isHw) {
         const baseCruise = v.type === 'van' ? 11.5 : v.type === 'taxi' ? 15.5 : 13.5;
         v.ai.cruise = clamp(baseCruise * this.speedScale, 8.5, 22);
       }
@@ -114,13 +115,24 @@ export class TrafficManager {
 
     this.activeCity = count;
     const deficit = this.targetCity - count;
-    const spawnBatch = deficit > 5 ? 2 : deficit > 0 ? 1 : 0;
+    const spawnBatch = deficit > 5 ? 3 : deficit > 0 ? 1 : 0;
+    const inDowntown = Math.abs(g.playerX) < 550 && Math.abs(g.playerZ) < 550;
     for (let s = 0; s < spawnBatch; s++) {
       const vt = pickTrafficVehicleType(g.hour);
+      if (!inDowntown) {
+        const hwv = trySpawnHighwayTraffic(g, vt, 75, 340);
+        if (hwv) {
+          this.activeCity++;
+          continue;
+        }
+      }
       const v = trySpawnTraffic(g, 'ai', vt, 70, 260);
       if (v) {
         v.ai.cruise = clamp(v.ai.cruise * this.speedScale, 8.5, 22);
         this.activeCity++;
+      } else {
+        const hwFallback = trySpawnHighwayTraffic(g, vt, 75, 340);
+        if (hwFallback) this.activeCity++;
       }
     }
   }

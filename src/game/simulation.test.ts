@@ -3388,6 +3388,108 @@ test('regular patrol police stay lightly armed while SWAT tactical teams deploy 
   assert.ok(seenWeapons.size >= 6, `Expected at least 6 distinct SWAT guns across wanted tiers, got ${[...seenWeapons].join(', ')}`);
 });
 
+import {
+  CRUISING_CLOUD_ALTITUDE,
+  INTERCITY_HOSPITALS,
+  INTERCITY_WAYSTATIONS,
+  QUALITY_PERF_BUDGETS,
+  findNearestHospital,
+  generateCruisingCloudPuffs,
+  generateHighwayUtilityPoles,
+  generateHighwayWoodlandTrees,
+  isClearForHighwayTree,
+  sampleIntercityHighwaySpawn,
+} from './intercityMath';
+
+test('cruising-altitude 3D cloud deck spans 15-mile sky strictly within cruising altitudes (225m–475m)', () => {
+  const puffs = generateCruisingCloudPuffs(138);
+  assert.ok(puffs.length >= 450, `Expected rich multi-lobe cloud deck (>=450 puffs), got ${puffs.length}`);
+  const layers = new Set(puffs.map((p) => p.layer));
+  assert.ok(layers.has('cumulus') && layers.has('underbelly') && layers.has('stratus'));
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of puffs) {
+    assert.ok(
+      p.y >= CRUISING_CLOUD_ALTITUDE.minY && p.y <= CRUISING_CLOUD_ALTITUDE.maxY,
+      `Cloud puff altitude ${p.y} outside cruising deck`,
+    );
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  assert.ok(maxX - minX > 16000 && maxZ - minZ > 16000, 'Clouds must span the full 15-mile airspace');
+});
+
+test('train lines are flat ground-level corridors (trackClearanceY <= 0.5m) with zero tall viaduct clearance', () => {
+  for (const line of TRAIN_LINES) {
+    assert.ok(
+      line.trackClearanceY > 0 && line.trackClearanceY <= 0.5,
+      `Train line ${line.id} must be flat ground-level (got clearance ${line.trackClearanceY}m)`,
+    );
+  }
+  for (const st of TRAIN_STATIONS) {
+    assert.equal(isOceanAt(st.x, st.z), false, `Train station ${st.id} must sit on dry land`);
+  }
+});
+
+test('wooded interstate corridors generate thousands of roadside trees and utility poles while keeping asphalt & exits clear', () => {
+  const trees = generateHighwayWoodlandTrees();
+  const poles = generateHighwayUtilityPoles();
+  assert.ok(trees.length >= 2800, `Expected dense highway woodland (>=2800 trees), got ${trees.length}`);
+  assert.ok(poles.length >= 200, `Expected roadside utility poles (>=200), got ${poles.length}`);
+
+  const species = new Set(trees.map((t) => t.species));
+  assert.ok(species.has('oak') && species.has('maple') && species.has('birch') && species.has('pine'));
+
+  for (let i = 0; i < trees.length; i += 17) {
+    const t = trees[i];
+    assert.equal(isOceanAt(t.x, t.z), false, 'Highway tree must never spawn in ocean');
+    assert.equal(isClearForHighwayTree(t.x, t.z), true, 'Highway tree must respect road/exit/city clearance');
+  }
+  // Centerline of I-95 East must be rejected for tree placement
+  assert.equal(isClearForHighwayTree(3600, 0), false, 'Highway asphalt centerline must stay 100% clear of trees');
+});
+
+test('intercity traffic spawner, regional hospitals, and waystations populate corridors between cities', () => {
+  assert.ok(INTERCITY_HOSPITALS.length >= 6, 'Expected at least 6 hospitals across metro, outer cities & highways');
+  for (const h of INTERCITY_HOSPITALS) {
+    assert.equal(isOceanAt(h.x, h.z), false, `Hospital ${h.id} must be on dry land`);
+    assert.equal(isOceanAt(h.respawnX, h.respawnZ), false, `Hospital ${h.id} respawn must be on dry land`);
+  }
+  assert.equal(findNearestHospital(4300, -450).id, 'hosp_port_stix');
+  assert.equal(findNearestHospital(-3550, 1400).id, 'hosp_solara');
+  assert.equal(findNearestHospital(20, -3100).id, 'hosp_i105_alpine');
+  assert.equal(findNearestHospital(-300, -150).id, 'hosp_downtown');
+
+  assert.ok(INTERCITY_WAYSTATIONS.length >= 10, 'Expected roadside diners, motels, rest plazas & outposts between cities');
+  for (const ws of INTERCITY_WAYSTATIONS) {
+    assert.equal(isOceanAt(ws.x, ws.z), false, `Waystation ${ws.id} must be on dry land`);
+  }
+
+  // Deterministic highway traffic spawning along I-95 East, I-105 North, and I-405 Beltway
+  let seed = 0.13;
+  const detRand = () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+  const s1 = sampleIntercityHighwaySpawn(3600, 5, 75, 340, detRand);
+  assert.ok(s1 !== null && s1.axis === 'x' && s1.cruiseSpeed >= 20, 'Should spawn highway traffic on I-95 East');
+  const s2 = sampleIntercityHighwaySpawn(8, -3200, 75, 340, detRand);
+  assert.ok(s2 !== null && s2.axis === 'z' && s2.cruiseSpeed >= 20, 'Should spawn highway traffic on I-105 North');
+});
+
+test('low-lag performance budgets scale monotonically across low, medium, high, and ultra graphics tiers', () => {
+  const { low, medium, high, ultra } = QUALITY_PERF_BUDGETS;
+  assert.ok(low.dprCap <= medium.dprCap && medium.dprCap <= high.dprCap && high.dprCap <= ultra.dprCap);
+  assert.ok(ultra.dprCap <= 1.5, `Ultra DPR cap should stay <= 1.5 to prevent 4K fillrate lag (got ${ultra.dprCap})`);
+  assert.ok(ultra.shadowSize <= 2048, `Ultra shadow size should stay <= 2048 for smooth frame rates (got ${ultra.shadowSize})`);
+  assert.ok(low.shadowSize === 0 && low.grassRatio === 0 && low.msaa === 0, 'Low tier must disable shadows, grass tufts & MSAA');
+  assert.ok(medium.shadowUpdateFrames >= 3 && high.shadowUpdateFrames >= 2 && ultra.shadowUpdateFrames >= 2);
+  assert.ok(low.baseViewDist < medium.baseViewDist && medium.baseViewDist < high.baseViewDist && high.baseViewDist < ultra.baseViewDist);
+  assert.ok(low.peds < medium.peds && medium.peds < high.peds && high.peds < ultra.peds);
+});
+
 
 
 

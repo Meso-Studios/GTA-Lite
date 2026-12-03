@@ -193,13 +193,51 @@ import {
   purchaseTransitTicket,
 } from './transitSystem';
 import type { ActiveTransitRide } from './transit3d';
+import { QUALITY_PERF_BUDGETS, findNearestHospital } from './intercityMath';
 
 export interface Quality { traffic: number; parked: number; peds: number; shadows: boolean; bloom: boolean; pr: number; msaa: number; shadowSize: number }
+const dprNow = () => (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
 export const QUALITY: Record<QualityTier, Quality> = {
-  low: { traffic: 16, parked: 18, peds: 32, shadows: false, bloom: false, pr: 1, msaa: 0, shadowSize: 1024 },
-  medium: { traffic: 26, parked: 36, peds: 52, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.5), msaa: 2, shadowSize: 2048 },
-  high: { traffic: 36, parked: 48, peds: 72, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 1.75), msaa: 4, shadowSize: 2048 },
-  ultra: { traffic: 48, parked: 62, peds: 96, shadows: true, bloom: true, pr: Math.min(window.devicePixelRatio || 1, 2.0), msaa: 4, shadowSize: 4096 },
+  low: {
+    traffic: QUALITY_PERF_BUDGETS.low.traffic,
+    parked: QUALITY_PERF_BUDGETS.low.parked,
+    peds: QUALITY_PERF_BUDGETS.low.peds,
+    shadows: false,
+    bloom: false,
+    pr: Math.min(dprNow(), QUALITY_PERF_BUDGETS.low.dprCap),
+    msaa: QUALITY_PERF_BUDGETS.low.msaa,
+    shadowSize: 1024,
+  },
+  medium: {
+    traffic: QUALITY_PERF_BUDGETS.medium.traffic,
+    parked: QUALITY_PERF_BUDGETS.medium.parked,
+    peds: QUALITY_PERF_BUDGETS.medium.peds,
+    shadows: true,
+    bloom: false,
+    pr: Math.min(dprNow(), QUALITY_PERF_BUDGETS.medium.dprCap),
+    msaa: QUALITY_PERF_BUDGETS.medium.msaa,
+    shadowSize: QUALITY_PERF_BUDGETS.medium.shadowSize,
+  },
+  high: {
+    traffic: QUALITY_PERF_BUDGETS.high.traffic,
+    parked: QUALITY_PERF_BUDGETS.high.parked,
+    peds: QUALITY_PERF_BUDGETS.high.peds,
+    shadows: true,
+    bloom: true,
+    pr: Math.min(dprNow(), QUALITY_PERF_BUDGETS.high.dprCap),
+    msaa: QUALITY_PERF_BUDGETS.high.msaa,
+    shadowSize: QUALITY_PERF_BUDGETS.high.shadowSize,
+  },
+  ultra: {
+    traffic: QUALITY_PERF_BUDGETS.ultra.traffic,
+    parked: QUALITY_PERF_BUDGETS.ultra.parked,
+    peds: QUALITY_PERF_BUDGETS.ultra.peds,
+    shadows: true,
+    bloom: true,
+    pr: Math.min(dprNow(), QUALITY_PERF_BUDGETS.ultra.dprCap),
+    msaa: QUALITY_PERF_BUDGETS.ultra.msaa,
+    shadowSize: QUALITY_PERF_BUDGETS.ultra.shadowSize,
+  },
 };
 
 export interface Goal { x: number; z: number; kind: 'goal' | 'enemy' | 'vehicle' | 'item'; r: number; label?: string; beam?: boolean }
@@ -684,6 +722,7 @@ export class Game {
     // world (full 16x anisotropic filtering on hardware GPUs, 1x on software WebGL to prevent CPU rasterizer stalls)
     setDefaultTextureAnisotropy(this.isSoftwareGl ? 1 : Math.min(16, this.renderer.capabilities.getMaxAnisotropy()));
     this.city = buildCity();
+    this.city.setQualityTier(this.qualityName);
     this.world = this.city.world;
     this.rooms = this.city.rooms ?? [];
     this.scene.add(this.city.group);
@@ -1322,6 +1361,8 @@ export class Game {
   setQuality(q: QualityTier) {
     this.qualityName = q;
     this.quality = QUALITY[q] ?? QUALITY.high;
+    const budget = QUALITY_PERF_BUDGETS[q] ?? QUALITY_PERF_BUDGETS.high;
+    this.city?.setQualityTier(q);
     const shadowsOn = this.quality.shadows;
     const pr = this.isSoftwareGl ? 1 : this.quality.pr;
     this.renderer.setPixelRatio(pr);
@@ -1333,14 +1374,23 @@ export class Game {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
     }
-    this.sun.shadow.radius = q === 'ultra' ? 2.0 : 1.75;
+    this.sun.shadow.radius = q === 'ultra' ? 2.0 : q === 'high' ? 1.65 : 1.3;
+    // Scale RTX default cleanly on low/medium to eliminate GPU frame-rate stalls
+    if (q === 'low') {
+      this.rtxEnabled = false;
+      this.city?.setRtx(false);
+    } else if (q === 'medium' && !budget.rtxEnabledByDefault) {
+      this.rtxEnabled = false;
+      this.city?.setRtx(false);
+    }
+    this._shadowFrame = 0;
     this.renderer.shadowMap.needsUpdate = true;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
     this.rayTrace?.setSize(w, h, pr, this.dlssMode, q === 'ultra');
     if (q === 'ultra') {
-      this.microFidelity = Math.max(this.microFidelity, 1.5);
+      this.microFidelity = Math.max(this.microFidelity, 1.4);
       microtextures.setFidelity(this.microFidelity);
     }
     this.staticDirty = true;
@@ -3225,7 +3275,10 @@ export class Game {
   }
   respawn() {
     const p = this.player;
-    const h = this.city.places.hospital ?? { x: -342, z: -183 };
+    const nearest = findNearestHospital(p.x, p.z);
+    const h = nearest
+      ? { x: nearest.respawnX, z: nearest.respawnZ, name: nearest.name }
+      : { ...(this.city.places.hospital ?? { x: -342, z: -183 }), name: 'GTA STIX GENERAL HOSPITAL' };
     for (let i = this.peds.length - 1; i >= 0; i--) if (this.peds[i].tag === 'playerbody') this.removePed(this.peds[i]);
     if (this.interior) {
       this.saveAndCleanupInterior();
@@ -3241,7 +3294,7 @@ export class Game {
     this.state = 'playing';
     this.timeScale = 1;
     this.ev.onBanner(null);
-    this.ev.onToast(`Hospital bill: $${fee}`, 'warn');
+    this.ev.onToast(`Discharged from ${h.name} · Bill: $${fee}`, 'warn');
     this.requestLock();
   }
 
@@ -3416,25 +3469,26 @@ export class Game {
 
   render() {
     if (this.renderer.getContext().isContextLost()) return;
+    const budget = QUALITY_PERF_BUDGETS[this.qualityName] ?? QUALITY_PERF_BUDGETS.high;
     if (this.renderer.shadowMap.enabled) {
-      if (this.isSoftwareGl) {
-        // Software WebGL updates crisp shadows on first paint & whenever camera repositions > 2.5m (fast + accurate!)
-        const moved = Math.hypot(this.camX - this._lastShadowX, this.camZ - this._lastShadowZ);
-        if (this._shadowFrame === 0 || moved > 2.5) {
-          this.renderer.shadowMap.needsUpdate = true;
-          this._lastShadowX = this.camX;
-          this._lastShadowZ = this.camZ;
-        }
-        this._shadowFrame++;
-      } else {
+      // Motion + frame-cadence throttled shadow updates across ALL GPUs (huge FPS win with zero shadow pop!)
+      const moved = Math.hypot(this.camX - this._lastShadowX, this.camZ - this._lastShadowZ);
+      const moveThresh = this.isSoftwareGl ? 2.5 : budget.shadowMoveThresholdM;
+      const frameCadence = this.isSoftwareGl ? 999 : budget.shadowUpdateFrames;
+      if (this._shadowFrame === 0 || moved >= moveThresh || this._shadowFrame % frameCadence === 0) {
         this.renderer.shadowMap.needsUpdate = true;
+        this._lastShadowX = this.camX;
+        this._lastShadowZ = this.camZ;
       }
+      this._shadowFrame++;
     }
     const isUltra = this.qualityName === 'ultra';
+    const isLow = this.qualityName === 'low';
     const dlssOn = this.dlssMode !== 'off';
     const usePost =
       this.rayTrace &&
       !this.isSoftwareGl &&
+      !isLow &&
       (this.rtxEnabled || this.motionBlurEnabled || this.slomoKillcam.grayscale > 0.01 || dlssOn || isUltra);
     if (usePost && this.rayTrace) {
       this._sunPosTmp.copy(this.sun.position).sub(this.sun.target.position);
@@ -3530,12 +3584,31 @@ export class Game {
       this.glbPropCluster.visible = !isInInterior;
     }
     if (!isInInterior) {
+      const perfBudget = QUALITY_PERF_BUDGETS[this.qualityName] ?? QUALITY_PERF_BUDGETS.high;
+      const pedLodSq = perfBudget.pedAnimLodDist * perfBudget.pedAnimLodDist;
+      const lodPhase = this._shadowFrame & 3;
       for (const v of this.vehicles) v.step(dt, this);
       this.collideVehicles();
       this.pedVehicle(dt);
       this.updateNpcLife(dt);
       this.updateGeminiNpcs(dt);
-      for (const pd of this.peds) pd.update(dt, this);
+      for (let pi = 0; pi < this.peds.length; pi++) {
+        const pd = this.peds[pi];
+        const dxp = pd.x - p.x;
+        const dzp = pd.z - p.z;
+        const d2 = dxp * dxp + dzp * dzp;
+        // Distant civilian LOD: step far ambient peds at 1/4 tick cadence (with 4x dt) to slash CPU skinning/AI overhead
+        if (
+          d2 > pedLodSq &&
+          !pd.mission &&
+          (pd.kind === 'civ' || pd.kind === 'tourist') &&
+          !pd.dead
+        ) {
+          if ((pi & 3) === lodPhase) pd.update(dt * 4, this);
+        } else {
+          pd.update(dt, this);
+        }
+      }
       for (const pr of this.props) pr.update(dt, this);
       this.updatePickups(dt);
       this.updateRandomEvents(dt);

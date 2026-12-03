@@ -37,6 +37,7 @@ interface AI {
   copsOut: boolean;
   honkT: number;
   finishAfter: boolean;
+  hwCorridor: { axis: 'x' | 'z'; dir: number; fixedLaneCoord: number; minBound: number; maxBound: number } | null;
 }
 const DIRS: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const redOff = new THREE.MeshStandardMaterial({ color: 0x330000 });
@@ -104,7 +105,7 @@ export class Vehicle {
     this.model = buildVehicle(type, paint, allowHeroSite);
     this.group = this.model.group;
     this.hp = this.maxHp = this.spec.hp;
-    this.ai = { nk: 0, nl: 0, dx: 1, dz: 0, lane: LANE_OUTER, next: null, turning: null, cruise: 14, route: null, routeIdx: 0, finished: false, direct: false, reverseT: 0, reverseSteer: 0, copsOut: false, honkT: 0, finishAfter: false };
+    this.ai = { nk: 0, nl: 0, dx: 1, dz: 0, lane: LANE_OUTER, next: null, turning: null, cruise: 14, route: null, routeIdx: 0, finished: false, direct: false, reverseT: 0, reverseSteer: 0, copsOut: false, honkT: 0, finishAfter: false, hwCorridor: null };
     if (this.spec.isAircraft) {
       this.flight = createFlightState(0, 0, 0, 0);
     }
@@ -315,6 +316,31 @@ export class Vehicle {
         a.direct = false;
         this.resnap(g);
       }
+    }
+
+    // Intercity highway corridor cruising (smooth multi-lane highway traffic between cities)
+    if (a.hwCorridor && !isCop) {
+      const hw = a.hwCorridor;
+      const look = clamp(8 + Math.abs(sp) * 0.55, 10, 26);
+      if (hw.axis === 'x') {
+        tx = this.x + hw.dir * look;
+        tz = hw.fixedLaneCoord;
+        if ((hw.dir > 0 && this.x > hw.maxBound) || (hw.dir < 0 && this.x < hw.minBound)) {
+          hw.dir = -hw.dir;
+          hw.fixedLaneCoord = hw.fixedLaneCoord + (hw.dir > 0 ? 10 : -10);
+        }
+      } else {
+        tx = hw.fixedLaneCoord;
+        tz = this.z + hw.dir * look;
+        if ((hw.dir > 0 && this.z > hw.maxBound) || (hw.dir < 0 && this.z < hw.minBound)) {
+          hw.dir = -hw.dir;
+          hw.fixedLaneCoord = hw.fixedLaneCoord + (hw.dir > 0 ? -10 : 10);
+        }
+      }
+      const ang = Math.atan2((tx - this.x) * this.fz - (tz - this.z) * this.fx, (tz - this.z) * this.fz + (tx - this.x) * this.fx);
+      this.steerIn = clamp(ang * 1.65, -0.7, 0.7);
+      this.followAdjust(g, vT, dt, false);
+      return;
     }
 
     // lane following
