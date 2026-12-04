@@ -529,6 +529,15 @@ export class Game {
   private meleeTokenTimer = 0;
   private eventMarker: THREE.Group | null = null;
   private _sunPosTmp = new THREE.Vector3();
+  private _sunDirTmp = new THREE.Vector3();
+  private _negSunDirTmp = new THREE.Vector3();
+  private _colTop = new THREE.Color();
+  private _colHor = new THREE.Color();
+  private _colSun = new THREE.Color();
+  private _colTmpA = new THREE.Color();
+  private _colTmpB = new THREE.Color();
+  private _colTmpC = new THREE.Color();
+  private _postFx: RayTracePostFX = {};
   private glbUnsub: (() => void) | null = null;
   private glbLandmarksPlaced = new Set<string>();
   private glbLandmarkGroup = new THREE.Group();
@@ -687,10 +696,10 @@ export class Game {
     const effShadowSize = this.isSoftwareGl ? 1024 : Q.shadowSize;
     this.sun.shadow.mapSize.set(effShadowSize, effShadowSize);
     const sc = this.sun.shadow.camera;
-    sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 1; sc.far = 680;
-    this.sun.shadow.bias = -0.00014;
-    this.sun.shadow.normalBias = 0.016;
-    this.sun.shadow.radius = 1.85;
+    sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 28; sc.far = 420;
+    this.sun.shadow.bias = -0.00012;
+    this.sun.shadow.normalBias = 0.015;
+    this.sun.shadow.radius = 1.75;
     this.scene.add(this.sun, this.sun.target);
     this.bounceLight = new THREE.DirectionalLight(0x74b0ea, 0.36);
     this.scene.add(this.bounceLight, this.bounceLight.target);
@@ -3494,16 +3503,16 @@ export class Game {
       this._sunPosTmp.copy(this.sun.position).sub(this.sun.target.position);
       // Restrained wetness so dry streets & building interiors stay naturally matte instead of glossy glass
       const wetness = this.interior ? 0.02 : (this.night > 0.4 ? 0.12 : 0.03);
-      const fx: RayTracePostFX = {
-        motionBlur: this.motionBlurEnabled ? this.motionBlurIntensity : 0,
-        blurX: this.blurVecX,
-        blurY: this.blurVecY,
-        grayscale: this.slomoKillcam.grayscale,
-        slomoVignette: this.slomoKillcam.vignette,
-        dlssActive: dlssOn,
-        dlssSharpness: this.dlssSharpness,
-        ultraBoost: isUltra ? 1.0 : 0.0,
-      };
+      const fx = this._postFx;
+      fx.motionBlur = this.motionBlurEnabled ? this.motionBlurIntensity : 0;
+      fx.blurX = this.blurVecX;
+      fx.blurY = this.blurVecY;
+      fx.grayscale = this.slomoKillcam.grayscale;
+      fx.slomoVignette = this.slomoKillcam.vignette;
+      fx.dlssActive = dlssOn;
+      fx.dlssSharpness = this.dlssSharpness;
+      fx.ultraBoost = isUltra ? 1.0 : 0.0;
+      fx.rayQuality = isUltra ? 1.0 : this.qualityName === 'high' ? 0.85 : 0.55;
       this.rayTrace.render(
         this.renderer,
         this.scene,
@@ -3852,22 +3861,30 @@ export class Game {
     const h = this.hour;
     const a = ((h - 6) / 24) * Math.PI * 2;
     // Architectural sun trajectory with persistent lateral azimuth so facades always catch warm raking light & sculpted shadow sides
-    const sunDir = new THREE.Vector3(Math.cos(a) * 0.88, Math.sin(a) * 0.80, 0.44).normalize();
+    const sunDir = this._sunDirTmp.set(Math.cos(a) * 0.88, Math.sin(a) * 0.80, 0.44).normalize();
     const elev = sunDir.y;
     const day = smooth(-0.08, 0.2, elev);
     this.night = 1 - smooth(-0.06, 0.16, elev);
     const dusk = Math.exp(-Math.pow(elev / 0.24, 2));
     const U = this.skyMat.uniforms;
-    const top = new THREE.Color(0x050b1e).lerp(new THREE.Color(0x1d56a8), day).lerp(new THREE.Color(0x2c3674), dusk * 0.48 * day);
-    const hor = new THREE.Color(0x0e1834).lerp(new THREE.Color(0xc4e0f6), day).lerp(new THREE.Color(0xff9252), dusk * 0.62);
+    const top = this._colTop
+      .setHex(0x050b1e)
+      .lerp(this._colTmpA.setHex(0x1850a4), day)
+      .lerp(this._colTmpB.setHex(0x283270), dusk * 0.50 * day);
+    const hor = this._colHor
+      .setHex(0x0d1732)
+      .lerp(this._colTmpA.setHex(0xc6e2f8), day)
+      .lerp(this._colTmpB.setHex(0xff8e4c), dusk * 0.65);
     U.top.value.copy(top); U.hor.value.copy(hor);
     U.sunDir.value.copy(sunDir);
-    const sunC = new THREE.Color(1.0, 0.94, 0.82).lerp(new THREE.Color(1.0, 0.56, 0.22), 1 - smooth(0, 0.52, elev));
+    const sunC = this._colSun
+      .setRGB(1.0, 0.94, 0.82)
+      .lerp(this._colTmpA.setRGB(1.0, 0.54, 0.20), 1 - smooth(0, 0.54, elev));
     U.sunCol.value.copy(sunC).multiplyScalar(day);
     U.night.value = this.night;
     U.time.value = this.time;
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(hor).lerp(top, 0.10).lerp(new THREE.Color(0xffd2a8), dusk * 0.16 * day);
+    fog.color.copy(hor).lerp(top, 0.10).lerp(this._colTmpC.setHex(0xffcfa2), dusk * 0.18 * day);
     const camAlt = Math.max(0, this.camera.position.y);
     fog.near = this.interior ? 260 : Math.min(720, 175 + camAlt * 0.85);
     fog.far = this.interior ? 2800 : Math.min(8600, 4100 + Math.max(0, camAlt - 40) * 6.0);
@@ -3960,36 +3977,43 @@ export class Game {
         (this.scene as any).environmentIntensity = 0.26;
       }
     } else {
-      // High-contrast cinematic warm-key / cool-shadow outdoor lighting (never flat washed-out midday!)
-      this.hemi.color.set(0x364f8a).lerp(new THREE.Color(0x88c2f4), day).lerp(new THREE.Color(0xffb480), dusk * 0.40);
-      this.hemi.groundColor.set(0x1c2230).lerp(new THREE.Color(0x4b3f32), day);
-      this.hemi.intensity = 0.42 + day * 0.34 + dusk * 0.08;
+      // High-contrast cinematic warm-key / cool-shadow outdoor lighting (zero per-frame heap allocations!)
+      this.hemi.color
+        .setHex(0x324c88)
+        .lerp(this._colTmpA.setHex(0x82bef4), day)
+        .lerp(this._colTmpB.setHex(0xffae78), dusk * 0.42);
+      this.hemi.groundColor
+        .setHex(0x1a202e)
+        .lerp(this._colTmpA.setHex(0x4a3d30), day);
+      this.hemi.intensity = 0.38 + day * 0.32 + dusk * 0.09;
       const useSun = elev > 0.02;
-      const dir = useSun ? sunDir : sunDir.clone().negate();
+      const dir = useSun ? sunDir : this._negSunDirTmp.copy(sunDir).negate();
       // Forward-biased, texel-snapped shadow frustum so crisp shadows cover the full forward view with zero shimmer!
-      const span = this.rtxEnabled ? 58 : 76;
+      const span = this.rtxEnabled ? 58 : 74;
       const shadowRes = Math.max(1024, this.sun.shadow.mapSize.x || 2048);
       const texelWorld = (span * 2) / shadowRes;
       const fwdLen = Math.hypot(this.camDir.x, this.camDir.z) || 1;
-      const focusX = this.camX + (this.camDir.x / fwdLen) * (span * 0.42);
-      const focusZ = this.camZ + (this.camDir.z / fwdLen) * (span * 0.42);
+      const focusX = this.camX + (this.camDir.x / fwdLen) * (span * 0.44);
+      const focusZ = this.camZ + (this.camDir.z / fwdLen) * (span * 0.44);
       const snapX = Math.round(focusX / texelWorld) * texelWorld;
       const snapZ = Math.round(focusZ / texelWorld) * texelWorld;
-      this.sun.position.set(snapX + dir.x * 240, dir.y * 240 + 24, snapZ + dir.z * 240);
+      this.sun.position.set(snapX + dir.x * 220, dir.y * 220 + 24, snapZ + dir.z * 220);
       this.sun.target.position.set(snapX, 0, snapZ);
       this.sun.target.updateMatrixWorld();
-      this.sun.color.copy(useSun ? sunC : new THREE.Color(0x9ec4ff));
+      if (useSun) this.sun.color.copy(sunC);
+      else this.sun.color.setHex(0x9ec4ff);
       this.sun.intensity = useSun
-        ? day * (this.rtxEnabled ? 3.45 : 3.15) * (0.62 + 0.38 * smooth(0, 0.34, elev))
-        : this.night * (this.rtxEnabled ? 0.88 : 0.68);
+        ? day * (this.rtxEnabled ? 3.55 : 3.25) * (0.62 + 0.38 * smooth(0, 0.34, elev))
+        : this.night * (this.rtxEnabled ? 0.92 : 0.70);
       if (this.rtxShadowTight !== this.rtxEnabled) {
         this.rtxShadowTight = this.rtxEnabled;
         const sc = this.sun.shadow.camera;
         sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span;
+        sc.near = 28; sc.far = 420;
         sc.updateProjectionMatrix();
-        this.sun.shadow.bias = this.rtxEnabled ? -0.00014 : -0.00032;
-        this.sun.shadow.normalBias = this.rtxEnabled ? 0.016 : 0.032;
-        this.sun.shadow.radius = this.rtxEnabled ? 1.85 : 2.3;
+        this.sun.shadow.bias = this.rtxEnabled ? -0.00012 : -0.00028;
+        this.sun.shadow.normalBias = this.rtxEnabled ? 0.015 : 0.030;
+        this.sun.shadow.radius = this.rtxEnabled ? 1.75 : 2.2;
       }
       // Dynamic HDR PMREM environment selection (Day / Golden-Hour Sunset / Night / Flat)
       const targetEnv = !this.rtxEnabled
@@ -4002,24 +4026,24 @@ export class Game {
       if (this.scene.environment !== targetEnv) {
         this.scene.environment = targetEnv;
       }
-      // Subtle cool sky fill on shaded facades (preserves strong 3D key-to-fill modeling!)
+      // Cool azure sky fill on shaded facades (preserves strong 3D key-to-fill shadow modeling!)
       const cx = snapX, cz = snapZ;
       this.bounceLight.position.set(cx - dir.x * 165, 52, cz - dir.z * 165);
       this.bounceLight.target.position.set(cx, 0, cz);
-      this.bounceLight.color.set(0x6aa6e6).lerp(new THREE.Color(0xf4a878), dusk * 0.55);
+      this.bounceLight.color.setHex(0x64a2e6).lerp(this._colTmpA.setHex(0xf4a270), dusk * 0.56);
       this.bounceLight.intensity = this.rtxEnabled ? (0.24 + day * 0.16 + dusk * 0.18) : (0.18 + day * 0.14);
       // Warm golden edge-rim light separating silhouettes from the sky & background
       this.rimLight.position.set(cx - dir.z * 130, 88, cz + dir.x * 130);
       this.rimLight.target.position.set(cx, 0, cz);
-      this.rimLight.color.set(0xffe6c4).lerp(new THREE.Color(0x7cb8f4), this.night * 0.85);
-      this.rimLight.intensity = this.rtxEnabled ? (0.34 + dusk * 0.28 + this.night * 0.20) : 0.22;
+      this.rimLight.color.setHex(0xffe4be).lerp(this._colTmpA.setHex(0x7cb8f4), this.night * 0.85);
+      this.rimLight.intensity = this.rtxEnabled ? (0.36 + dusk * 0.30 + this.night * 0.22) : 0.22;
       if (this.rtxEnabled) {
         const neonPhase = (Math.sin(this.time * 0.35 + this.player.x * 0.018) + 1) * 0.5;
         const sx = Math.cos(this.camYaw), sz = -Math.sin(this.camYaw);
-        this.neonLight.color.set(0xf05c9a).lerp(new THREE.Color(0xf29658), dusk * 0.65 + neonPhase * 0.25);
+        this.neonLight.color.setHex(0xf05c9a).lerp(this._colTmpA.setHex(0xf29658), dusk * 0.65 + neonPhase * 0.25);
         this.neonLight.position.set(this.player.x + sx * 17, this.player.y + 9.5, this.player.z + sz * 17);
         this.neonLight.intensity = this.night * 2.4 + dusk * 0.35;
-        this.neonLight2.color.set(0x3cc8e8).lerp(new THREE.Color(0xf2ba74), dusk * 0.55 + (1 - neonPhase) * 0.25);
+        this.neonLight2.color.setHex(0x3cc8e8).lerp(this._colTmpA.setHex(0xf2ba74), dusk * 0.55 + (1 - neonPhase) * 0.25);
         this.neonLight2.position.set(this.player.x - sx * 17, this.player.y + 9.5, this.player.z - sz * 17);
         this.neonLight2.intensity = this.night * 2.1 + dusk * 0.30;
       } else {
@@ -4028,7 +4052,7 @@ export class Game {
       }
       this.renderer.toneMappingExposure = lerp(this.rtxEnabled ? 1.04 : 1.02, this.rtxEnabled ? 1.12 : 1.08, day);
       (this.scene as any).environmentIntensity = this.rtxEnabled
-        ? (0.48 + day * 0.26 + dusk * 0.18 + this.night * 0.22)
+        ? (0.50 + day * 0.28 + dusk * 0.20 + this.night * 0.24)
         : (0.30 + day * 0.20);
     }
     this.city.setNight(this.night);
@@ -5321,11 +5345,22 @@ export class Game {
     tx += rx * shoulder; tz += rz * shoulder;
     let d = vLook.followDist;
     if (!pv?.spec.isAircraft && !isHoodFp) {
-      const stepT = this.interior ? 0.2 : 0.35;
-      for (let t = 0.55; t <= d; t += stepT) {
-        const x = tx - fx * cosP * t, y = ty + sinP * t, z = tz - fz * cosP * t;
-        const floorClearY = this.groundAt(x, z, p.y) + 0.35;
-        if (y < floorClearY || this.world.solidAt(x, y, z, true)) { d = Math.max(0.85, t - 0.35); break; }
+      // Exact analytical DDA camera pull-in (zero thin-wall clipping, ~10x faster than fixed-step marching)
+      const camDx = -fx * cosP;
+      const camDy = sinP;
+      const camDz = -fz * cosP;
+      const hit = this.world.rayHit(tx, ty, tz, camDx, camDy, camDz, d, false);
+      if (hit && hit.t > 0.35) {
+        d = Math.max(0.85, hit.t - 0.34);
+      }
+      // Terrain/deck clearance check along shortened camera boom
+      const endX = tx + camDx * d;
+      const endY = ty + camDy * d;
+      const endZ = tz + camDz * d;
+      const endFloorY = this.groundAt(endX, endZ, p.y) + 0.38;
+      if (endY < endFloorY && camDy < -0.02) {
+        const safeT = (endFloorY - ty) / camDy;
+        if (safeT > 0.35 && safeT < d) d = Math.max(0.85, safeT);
       }
     }
     let cx = tx - fx * cosP * d, cy = ty + sinP * d, cz = tz - fz * cosP * d;

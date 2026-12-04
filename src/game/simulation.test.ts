@@ -3490,7 +3490,42 @@ test('low-lag performance budgets scale monotonically across low, medium, high, 
   assert.ok(low.peds < medium.peds && medium.peds < high.peds && high.peds < ultra.peds);
 });
 
+test('analytical DDA raycasting (World.rayHit & World.ray) returns exact AABB/cylinder distances, surface normals, zero thin-wall tunneling, and balcony-railing pass-through', () => {
+  const w = new World();
+  // 1. Exact AABB slab intersection + surface normal
+  w.addBox(10, 14, -4, 4, 8, 'concrete_wall', 0);
+  const hitBox = w.rayHit(0, 2, 0, 1, 0, 0, 40, false);
+  assert.ok(hitBox !== null, 'Ray should hit AABB wall');
+  assert.ok(Math.abs(hitBox!.t - 10) < 1e-4, `Expected exact slab hit at t=10, got ${hitBox!.t}`);
+  assert.equal(hitBox!.nx, -1, 'Expected outward -X surface normal');
+  assert.equal(hitBox!.ny, 0);
+  assert.equal(hitBox!.nz, 0);
+  assert.equal(hitBox!.collider?.tag, 'concrete_wall');
 
+  // 2. Thin 0.12m partition wall — zero tunneling (old 0.6m march could skip right over it!)
+  w.addBox(24.0, 24.12, -3, 3, 6, 'thin_partition', 0);
+  const hitThin = w.rayHit(18, 1.5, 0, 1, 0, 0, 40, true);
+  assert.ok(hitThin !== null, 'Analytical ray must never tunnel through a 0.12m thin wall');
+  assert.ok(Math.abs(hitThin!.t - 6.0) < 1e-4, `Expected exact thin-wall hit at t=6.0, got ${hitThin!.t}`);
+  assert.equal(hitThin!.collider?.tag, 'thin_partition');
 
+  // 3. Analytical cylinder intersection + radial outward normal
+  w.addCircle(0, 20, 1.5, 10, 'steel_pillar', 0);
+  const hitCyl = w.rayHit(0, 2, 0, 0, 0, 1, 50, true);
+  assert.ok(hitCyl !== null, 'Ray should hit cylinder');
+  assert.ok(Math.abs(hitCyl!.t - 18.5) < 1e-4, `Expected exact cylinder hit at t=18.5, got ${hitCyl!.t}`);
+  assert.ok(hitCyl!.nz < -0.99, `Expected radial -Z cylinder normal, got (${hitCyl!.nx}, ${hitCyl!.ny}, ${hitCyl!.nz})`);
 
+  // 4. Balcony railing pass-through for projectiles vs solid for camera
+  w.addBox(-12, -11.6, -4, 4, 19.3, 'rooftop_fence', 18);
+  const projPass = w.rayHit(-8, 18.6, 0, -1, 0, 0, 20, true);
+  assert.equal(projPass, null, 'Bullets (forProjectile=true) must pass cleanly over balcony/rooftop railings');
+  const camHit = w.rayHit(-8, 18.6, 0, -1, 0, 0, 20, false);
+  assert.ok(camHit !== null && Math.abs(camHit.t - 3.6) < 1e-4, 'Camera ray must still collide with rooftop railing');
 
+  // 5. Analytical downward ground-plane intersection at y = 0.02
+  const groundHit = w.rayHit(0, 5.02, -40, 0, -1, 0, 20, true);
+  assert.ok(groundHit !== null, 'Downward ray should hit ground plane');
+  assert.ok(Math.abs(groundHit!.t - 5.0) < 1e-4 && groundHit!.ny === 1, 'Ground hit must return exact distance & +Y normal');
+  assert.ok(Math.abs(w.ray(0, 5.02, -40, 0, -1, 0, 20, 0.6, true) - 5.0) < 1e-4, 'World.ray() wrapper must match rayHit() distance');
+});

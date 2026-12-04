@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Game, HudState } from './game/Game';
 import { MobileControls } from './components/MobileControls';
 import { PhoneOverlay } from './components/PhoneOverlay';
@@ -10,6 +10,7 @@ import { GeminiNpcTalkModal } from './components/GeminiNpcTalkModal';
 import { GoogleMapsModal } from './components/GoogleMapsModal';
 import { OnlineOverlay } from './components/OnlineOverlay';
 import { TransitModal } from './components/TransitModal';
+import { TitleScreen } from './components/TitleScreen';
 import {
   DEFAULT_CAMERA_SETTINGS,
   DLSS_ORDER,
@@ -47,38 +48,6 @@ const CONTROLS: [string, string][] = [
   ['Esc / P', 'Pause · ULTRA / DLSS 5'],
 ];
 
-function Skyline() {
-  const rects = useMemo(() => {
-    let s = 12345;
-    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const out: { x: number; w: number; h: number; c: string; wins: { x: number; y: number; on: boolean }[] }[] = [];
-    let x = 0;
-    while (x < 1600) {
-      const w = 40 + r() * 70, h = 80 + r() * 330;
-      const wins: { x: number; y: number; on: boolean }[] = [];
-      for (let yy = 12; yy < h - 8; yy += 14) for (let xx = 8; xx < w - 10; xx += 12) if (r() < 0.8) wins.push({ x: xx, y: yy, on: r() < 0.45 });
-      out.push({ x, w, h, c: `hsl(${225 + r() * 30},${20 + r() * 20}%,${7 + r() * 9}%)`, wins });
-      x += w + r() * 8;
-    }
-    return out;
-  }, []);
-  return (
-    <svg className="absolute bottom-0 left-0 h-[60%] w-[200%] skyline-drift" viewBox="0 0 1600 420" preserveAspectRatio="none">
-      {[0, 1].map((k) => (
-        <g key={k} transform={`translate(${k * 1600},0)`}>
-          {rects.map((b, i) => (
-            <g key={i} transform={`translate(${b.x},${420 - b.h})`}>
-              <rect width={b.w} height={b.h} fill={b.c} />
-              {b.wins.map((w, j) => (
-                <rect key={j} x={w.x} y={w.y} width={6} height={8} fill={w.on ? '#ffd27a' : '#14182a'} opacity={w.on ? 0.9 : 0.6} />
-              ))}
-            </g>
-          ))}
-        </g>
-      ))}
-    </svg>
-  );
-}
 
 function Stars({ n, searching, compact = false }: { n: number; searching: boolean; compact?: boolean }) {
   return (
@@ -1766,204 +1735,30 @@ export default function App() {
 
       {/* ------------------------------------------------------------ title screen */}
       {phase !== 'playing' && (
-        <div className="absolute inset-0 z-40 overflow-y-auto bg-gradient-to-b from-[#1b1040] via-[#5b1d63] to-[#ff7a45]">
-          <div className="absolute left-1/2 top-[34%] h-56 w-56 -translate-x-1/2 rounded-full bg-gradient-to-b from-yellow-200 to-pink-500 blur-[1px]" />
-          <div className="absolute left-1/2 top-[34%] h-56 w-56 -translate-x-1/2 overflow-hidden rounded-full">
-            {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="absolute left-0 w-full bg-[#5b1d63]" style={{ top: 100 + i * 20, height: 2 + i * 1.6 }} />)}
-          </div>
-          <Skyline />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/45" />
-          <div className="relative z-10 flex min-h-full flex-col items-center justify-center px-4 py-6 text-center">
-            <div className="neon-flicker gta-font text-[clamp(58px,12vw,160px)] leading-none text-white drop-shadow-[0_0_30px_rgba(255,60,160,0.8)]" style={{ WebkitTextStroke: '3px #ff3da0' }}>
-              GTA STIX
-            </div>
-            <div className="mt-2 text-xs font-semibold tracking-[0.42em] text-cyan-200 sm:text-lg">15 MI × 15 MI COASTAL OPEN WORLD SANDBOX</div>
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-bold tracking-[0.18em] text-white/90">
-              {['3 FULL CITIES & 4 TOWNS', 'GREEN-DOME BUS HQ & STOPS', 'FLAT REGIONAL RAIL LINES', 'BOOKABLE AIRPORT FLIGHTS', 'COASTAL TOUR BOATS', 'KILN BRICK & TIMBER PBR', 'CATHEDRAL OF COMMERCE', 'ULTRA REALISM & DLSS 5'].map((f) => (
-                <span key={f} className="rounded border border-white/25 bg-black/55 px-2.5 py-1">{f}</span>
-              ))}
-            </div>
-
-            {phase === 'loading' ? (
-              <div className="mt-10 flex flex-col items-center gap-4">
-                <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-amber-300" />
-                <div className="gta-font text-xl tracking-widest text-amber-200">BUILDING GTA STIX…</div>
-                <div className="text-xs text-white/75">Generating 3 cities, 4 small towns, Green-Dome Bus HQ, flat rail lines, wooded highways & cruising clouds</div>
-              </div>
-            ) : (
-              <>
-                <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                  {/* Quality including ULTRA */}
-                  <div className="flex items-center gap-1 rounded-lg border border-white/20 bg-black/70 p-1">
-                    {(['low', 'medium', 'high', 'ultra'] as QualityTier[]).map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        data-quality-tier={q}
-                        onClick={() => setQuality(q)}
-                        className={`rounded-md px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider transition ${
-                          quality === q
-                            ? q === 'ultra'
-                              ? 'bg-gradient-to-b from-amber-300 to-orange-500 text-black shadow-[0_0_16px_rgba(251,191,36,0.55)]'
-                              : 'bg-amber-400 text-black'
-                            : q === 'ultra'
-                              ? 'border border-amber-400/50 text-amber-200 hover:bg-amber-400/20'
-                              : 'text-white/80 hover:bg-white/10'
-                        }`}
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Simulated DLSS 5 (Non-AI) Selector */}
-                  <div className="flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-black/70 p-1">
-                    <span className="px-2 text-[10px] font-black uppercase tracking-widest text-emerald-300">
-                      DLSS 5 SIM
-                    </span>
-                    {DLSS_ORDER.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        data-title-dlss={m}
-                        onClick={() => {
-                          setDlssMode(m);
-                          setDlssSharpness(DLSS_PRESETS[m].defaultSharpness);
-                        }}
-                        className={`rounded px-2 py-1.5 text-[10px] font-extrabold uppercase tracking-wider transition ${
-                          dlssMode === m
-                            ? 'bg-emerald-400 text-black'
-                            : 'text-white/75 hover:bg-white/10'
-                        }`}
-                      >
-                        {DLSS_PRESETS[m].shortLabel}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Mobile Mode Menu Toggle */}
-                  <button
-                    type="button"
-                    data-title-mobile="true"
-                    onClick={() => setMobileMode((v) => !v)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-extrabold tracking-widest transition ${
-                      mobileMode
-                        ? 'border-amber-300 bg-amber-400 text-black'
-                        : 'border-white/20 bg-black/65 text-white hover:bg-white/15'
-                    }`}
-                  >
-                    <span>MOBILE MODE:</span>
-                    <span>{mobileMode ? 'ON' : 'OFF'}</span>
-                  </button>
-
-                  {/* Ray-Traced RTX Menu Toggle */}
-                  <button
-                    type="button"
-                    data-title-rtx="true"
-                    onClick={() => setRtxEnabled((v) => !v)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-extrabold tracking-widest transition ${
-                      rtxEnabled
-                        ? 'border-fuchsia-300 bg-fuchsia-500 text-white'
-                        : 'border-white/20 bg-black/65 text-white/80 hover:bg-white/15'
-                    }`}
-                  >
-                    <span>RAY-TRACED RTX:</span>
-                    <span>{rtxEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-
-                  {/* Handcrafted .GLB Pack Toggle */}
-                  <button
-                    type="button"
-                    data-title-glb="true"
-                    onClick={() => setHdGlbMode((v) => !v)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-extrabold tracking-widest transition ${
-                      hdGlbMode
-                        ? 'border-cyan-300 bg-cyan-400 text-black'
-                        : 'border-white/20 bg-black/65 text-white/80 hover:bg-white/15'
-                    }`}
-                  >
-                    <span>HANDCRAFTED .GLB:</span>
-                    <span>{hdGlbMode ? 'ON' : 'OFF'}</span>
-                  </button>
-
-                  {/* Real PBR Microtextures Toggle */}
-                  <button
-                    type="button"
-                    data-title-micro="true"
-                    onClick={() => setMicrotexturesEnabled((v) => !v)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-extrabold tracking-widest transition ${
-                      microtexturesEnabled
-                        ? 'border-sky-300 bg-sky-400 text-black'
-                        : 'border-white/20 bg-black/65 text-white/80 hover:bg-white/15'
-                    }`}
-                  >
-                    <span>PBR MICROTEXTURES:</span>
-                    <span>{microtexturesEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-
-                  {/* Optional Beta Body-Logic NPCs Toggle */}
-                  <button
-                    type="button"
-                    data-title-beta-body="true"
-                    onClick={() => setExperimentalBodyLogic((v) => !v)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-extrabold tracking-widest transition ${
-                      experimentalBodyLogic
-                        ? 'border-amber-300 bg-amber-400 text-black'
-                        : 'border-white/20 bg-black/65 text-white/80 hover:bg-white/15'
-                    }`}
-                  >
-                    <span>BODY-LOGIC NPCS (BETA):</span>
-                    <span>{experimentalBodyLogic ? 'ON' : 'OFF'}</span>
-                  </button>
-
-                  {/* Optional Gemini AI NPCs Toggle */}
-                  <button
-                    type="button"
-                    data-title-gemini-npcs="true"
-                    onClick={() => setGeminiNpcsEnabled((v) => !v)}
-                    className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-extrabold tracking-widest transition ${
-                      geminiNpcsEnabled
-                        ? 'border-cyan-300 bg-cyan-400 text-black'
-                        : 'border-white/20 bg-black/65 text-white/80 hover:bg-white/15'
-                    }`}
-                  >
-                    <span>GEMINI AI NPCS:</span>
-                    <span>{geminiNpcsEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-                </div>
-
-                <div className="mt-1.5 text-[11px] text-white/75">Graphics quality · toggle Mobile Mode, Ray-Traced RTX, Handcrafted .GLB Pack, PBR Microtextures, Beta Body-Logic & Optional Gemini AI NPCs</div>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    data-start="true"
-                    onClick={() => start()}
-                    className="gta-font rounded-md bg-gradient-to-b from-amber-300 to-orange-500 px-12 py-3.5 text-3xl tracking-[0.2em] text-black shadow-[0_8px_40px_rgba(255,140,0,0.55)] transition hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    PLAY SOLO
-                  </button>
-                  <button
-                    type="button"
-                    data-start-online="true"
-                    onClick={() => start({ openLobby: true })}
-                    className="gta-font rounded-md border-2 border-sky-300 bg-gradient-to-b from-sky-400 to-blue-600 px-10 py-3.5 text-3xl tracking-[0.18em] text-white shadow-[0_8px_40px_rgba(56,189,248,0.45)] transition hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    PLAY ONLINE
-                  </button>
-                </div>
-                {error && <div className="mt-4 max-w-xl rounded bg-red-900/90 px-4 py-2 text-sm">Could not start: {error}</div>}
-                <div className="mt-6 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-black/65 px-5 py-3.5 text-left text-xs text-white/85 sm:grid-cols-3">
-                  {CONTROLS.slice(0, 12).map(([k, v]) => (
-                    <div key={k} className="flex items-center gap-2">
-                      <span className="min-w-[74px] rounded bg-white/10 px-1.5 py-0.5 text-center font-mono text-[10px] text-amber-200">{k}</span>
-                      <span className="truncate">{v}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <TitleScreen
+          phase={phase}
+          error={error}
+          quality={quality}
+          setQuality={setQuality}
+          dlssMode={dlssMode}
+          setDlssMode={setDlssMode}
+          setDlssSharpness={setDlssSharpness}
+          mobileMode={mobileMode}
+          setMobileMode={setMobileMode}
+          rtxEnabled={rtxEnabled}
+          setRtxEnabled={setRtxEnabled}
+          hdGlbMode={hdGlbMode}
+          setHdGlbMode={setHdGlbMode}
+          microtexturesEnabled={microtexturesEnabled}
+          setMicrotexturesEnabled={setMicrotexturesEnabled}
+          experimentalBodyLogic={experimentalBodyLogic}
+          setExperimentalBodyLogic={setExperimentalBodyLogic}
+          geminiNpcsEnabled={geminiNpcsEnabled}
+          setGeminiNpcsEnabled={setGeminiNpcsEnabled}
+          controls={CONTROLS}
+          onStartSolo={() => start()}
+          onStartOnline={() => start({ openLobby: true })}
+        />
       )}
     </div>
   );
